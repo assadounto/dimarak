@@ -1,8 +1,7 @@
-import {chooseGitHub,snapshot,verifyStack} from './stack-github.mjs';
+import {chooseGitHub,snapshot,verifyStack,temporaryWorkspace} from './stack-github.mjs';
 import {spawnSync} from 'node:child_process';
 import {randomBytes} from "node:crypto";
-import {existsSync,statSync,writeFileSync,readFileSync, mkdtempSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {existsSync,statSync,writeFileSync,readFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 
 function run(cmd,args,opts={}) {
@@ -28,7 +27,7 @@ export function deployStack(args,exec=run,selectedHost,previous=[],port){
      checks.some(url=>typeof url!=='string'||!/^https:\/\/[a-z0-9.-]+[a-z0-9./_-]*$/.test(url))) throw Error('Invalid stack manifest');
   if(!dry&&(!target||typeof target!=='string'||!/^([a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*$/.test(target)))
     throw Error('Set LAUNCHPAD_STACK_HOST to a trusted SSH alias or user@host.');
-  const dir=mkdtempSync(join(tmpdir(),'launchpad-'));
+  const {dir,cleanup}=temporaryWorkspace('launchpad-');
   try{
     const root=dirname(file);
     const plan=files===undefined?discover(root,name,exec):null;
@@ -61,7 +60,7 @@ export function deployStack(args,exec=run,selectedHost,previous=[],port){
     ].join('\n');
     exec('ssh',[...connection(target,port),script],{input:archive,stdio:['pipe','inherit','inherit']});
     console.log('Stack running. HTTPS checks passed.');
-  } finally {rmSync(dir,{recursive:true,force:true});}
+  } finally {cleanup();}
 }
 
 

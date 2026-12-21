@@ -229,3 +229,23 @@ test('one checkout for preview and confirmed release, with no branch refetch bet
  });
  assert.equal(count,1);assert.equal(uploads,1);
 });
+
+import {temporaryWorkspace} from './stack-github.mjs';
+test('Windows locks are retried and cleanup cannot replace a Git error',()=>{
+ let attempts=0,delays=[],warnings=[];
+ const lock=()=>{throw Object.assign(Error('in use'),{code:'EPERM'})};
+ const temp=temporaryWorkspace('launchpad-github-',(dir,opts)=>{
+   if(++attempts<3)lock();
+   rmSync(dir,opts);
+ },ms=>delays.push(ms),msg=>warnings.push(msg));
+ temp.cleanup();
+ assert.deepEqual(delays,[100,200]);
+ assert(!existsSync(temp.dir));
+ assert.equal(warnings.length,0);
+ const blocked=temporaryWorkspace('launchpad-',lock,()=>{},msg=>warnings.push(msg));
+ try{
+   assert.throws(()=>{try{throw Error('missing branch')}finally{blocked.cleanup()}},/missing branch/);
+   assert.equal(warnings.length,1);
+   assert(warnings[0].includes(blocked.dir));
+ }finally{rmSync(blocked.dir,{recursive:true,force:true})}
+});

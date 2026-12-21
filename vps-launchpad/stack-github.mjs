@@ -4,12 +4,34 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {scan,identify} from './stack-discovery.mjs';
 
+// Git and virus scanners can hold handles briefly after fetch on Windows.
+// Only the directory created here may be removed. Never mask a fetch error.
+export function temporaryWorkspace(prefix,remove=rmSync,wait=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms),warn=console.warn){
+  if(!['launchpad-','launchpad-github-'].includes(prefix))throw Error('Invalid workspace prefix');
+  const dir=mkdtempSync(join(tmpdir(),prefix));
+  return {dir,cleanup(){
+    for(let attempt=0;;attempt++){
+      try{remove(dir,{recursive:true,force:true});return;}
+      catch(error){
+        if(error.code==='ENOENT')return;
+        if(attempt<6&&['EBUSY','EPERM','EACCES','ENOTEMPTY'].includes(error.code)){
+          wait(100*(attempt+1));
+          continue;
+        }
+        warn('Temporary files remain in '+dir+' ('+(error.code||'cleanup error')+'). Close any programs using them and remove this folder later.');
+        return;
+      }
+    }
+  }};
+}
+
 const folderOK=name=>/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)&&!/[.]$/.test(name);
 const repoOK=name=>/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(name)&&!name.endsWith('/..')&&!name.endsWith('/.');
 function command(bin,args,cwd){
   const result=spawnSync(bin,args,{cwd,encoding:'utf8',maxBuffer:32*1024*1024,timeout:180000,
     env:{...process.env,GIT_TERMINAL_PROMPT:'0',GIT_LFS_SKIP_SMUDGE:'1',GH_HOST:'github.com'}});
   if(result.error)throw result.error;
+  if(result.status!==0&&/couldn't find remote ref/i.test(result.stderr))throw Error('The selected GitHub branch does not exist yet. Refresh the branch list and retry.');
   if(result.status!==0)throw Error(bin+' '+(args.includes('fetch')?'fetch':args[0])+' failed. Check the branch, access permissions and gh auth status.');
   return result.stdout;
 }
@@ -83,7 +105,7 @@ export async function chooseGitHub(ui,project){
 
 export async function snapshot(source,fn,fetch=exportBranch){
   if(!source?.repos?.length)throw Error('Missing GitHub sources. Reopen setup.');
-  const tmp=mkdtempSync(join(tmpdir(),'launchpad-github-'));
+  const {dir:tmp,cleanup}=temporaryWorkspace('launchpad-github-');
   const root=join(tmp,'stack');
   const commits=[];
   try{
@@ -114,7 +136,7 @@ export async function snapshot(source,fn,fetch=exportBranch){
       if(source.layout.compose)writeFileSync(compose,source.layout.compose,{flag:'wx'});
     }
     return await fn({file,compose,commits});
-  }finally{rmSync(tmp,{recursive:true,force:true});}
+  }finally{cleanup();}
 }
 
 export function verifyStack(stack,manifest,services){
