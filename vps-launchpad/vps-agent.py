@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""Dimarak VPS agent. Install on a dedicated, supported Ubuntu/Debian VPS."""
+import argparse
+import base64
+import getpass
+import contextlib
+import fcntl
+import importlib.util
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path("/opt/dimarak-vps-agent")
+UNIT = Path("/etc/systemd/system/dimarak-vps-agent.service")
+STATE = Path("/var/lib/dimarak-vps-agent")
+AGENT_USER = "dimarak-agent"
+BUILD_USER = "dimarak-build"
+
+
+def safe_url(url):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
+        raise ValueError("Use the Launchpad origin only.")
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost")):
+        raise ValueError("A publicly reachable HTTPS Launchpad URL is required.")
+    return url.rstrip("/")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class GitHubArchiveRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlparse(newurl)
+        if target.scheme != "https" or target.hostname not in ("codeload.github.com", "api.github.com"):
+            raise ValueError("Unexpected GitHub archive redirect.")
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected and target.hostname != "api.github.com":
+            redirected.remove_header("Authorization")
+        return redirected
+
+
+def post(url, path, body, credential=None):
+    headers = {"Content-Type": "application/json"}
+    if credential:
+        headers["Authorization"] = "Bearer " + credential
+    request = urllib.request.Request(url + path, json.dumps(body).encode(), headers, method="POST")
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+        return json.load(response)
+
+
+def write_private(path, value):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        stream.write(value)
+    os.chmod(path, 0o600)
+
+
+def install(args):
+    if os.geteuid() != 0:
+        raise ValueError("Run installation with sudo.")
+    if ROOT.exists() or UNIT.exists():
+        raise ValueError("An agent installation already exists. Inspect it before reinstalling.")
+    url = safe_url(args.url)
+    enrollment = getpass.getpass("One-time enrollment token: ")
+    for tool in ("sudo", "visudo", "openssl", "useradd", "systemctl"):
+        if not shutil.which(tool):
+            raise ValueError("Install " + tool + " before installing the agent.")
+    for user in (AGENT_USER, BUILD_USER):
+        try:
+            pwd.getpwnam(user)
+        except KeyError:
+            continue
+        raise ValueError("An account named " + user + " already exists. Inspect it before installation.")
+    if STATE.exists() or Path("/etc/sudoers.d/dimarak-vps-helper").exists():
+        raise ValueError("Previous agent state exists. Inspect it before installation.")
+    registration = post(url, "/agent/enroll", {"token": enrollment})
+    if not registration.get("signingPublicKey"):
+        raise ValueError("Launchpad must support signed jobs before installation.")
+    ROOT.mkdir(mode=0o755, parents=True, exist_ok=False)
+    os.chmod(ROOT, 0o755)
+    shutil.copyfile(Path(__file__).resolve(), ROOT / "agent.py")
+    os.chmod(ROOT / "agent.py", 0o644)
+    for name in ("deploy", "manage"):
+        write_private(ROOT / (name + ".sh"), registration["scripts"][name])
+    write_private(ROOT / "backup.py", registration["scripts"]["backup"])
+    for user in (AGENT_USER, BUILD_USER):
+        subprocess.run(["useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", user], check=True)
+    account = pwd.getpwnam(AGENT_USER)
+    STATE.mkdir(mode=0o700)
+    os.chown(STATE, account.pw_uid, account.pw_gid)
+    github = getpass.getpass("GitHub token for private repositories (leave empty for public repos): ")
+    write_private(ROOT / "helper-config.json", json.dumps({
+        "id": registration["id"], "signingPublicKey": registration["signingPublicKey"], "github": github
+    }))
+    write_private(STATE / "config.json", json.dumps({
+        "url": url, "id": registration["id"], "credential": registration["credential"]
+    }))
+    os.chown(STATE / "config.json", account.pw_uid, account.pw_gid)
+    helper = ROOT / "helper"
+    helper.write_text("#!/bin/sh\nexec /usr/bin/python3 -I /opt/dimarak-vps-agent/agent.py helper\n")
+    os.chmod(helper, 0o755)
+    rule = "dimarak-agent ALL=(root) NOPASSWD: /opt/dimarak-vps-agent/helper \"\"\n"
+    with tempfile.NamedTemporaryFile(mode="w", prefix="dimarak-sudoers-", delete=False) as stream:
+        stream.write(rule)
+        rule_path = Path(stream.name)
+    try:
+        os.chmod(rule_path, 0o440)
+        subprocess.run(["visudo", "-cf", str(rule_path)], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["install", "-o", "root", "-g", "root", "-m", "0440", str(rule_path),
+                        "/etc/sudoers.d/dimarak-vps-helper"], check=True)
+    finally:
+        rule_path.unlink(missing_ok=True)
+    UNIT.write_text("""[Unit]
+Description=Dimarak VPS Launchpad agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dimarak-agent
+ExecStart=/usr/bin/python3 /opt/dimarak-vps-agent/agent.py run
+Restart=always
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+""")
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "--now", "dimarak-vps-agent"], check=True)
+    print("Dimarak restricted VPS agent installed and started.")
+
+
+def checked_payload(payload):
+    app = payload["app"]
+    repo = payload["repository"]
+    env = payload["environment"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", app):
+        raise ValueError("Invalid app.")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo):
+        raise ValueError("Invalid repository.")
+    if env["name"] not in ("production", "development"):
+        raise ValueError("Invalid environment.")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", env["domain"]):
+        raise ValueError("Invalid domain.")
+    for port in (payload["appPort"], env["hostPort"]):
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError("Invalid port.")
+    if not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", env["branch"]) or ".." in env["branch"]:
+        raise ValueError("Invalid branch.")
+    email = payload.get("email", "")
+    if email and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.!_+%-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", email):
+        raise ValueError("Invalid certificate contact.")
+    return app, repo, env, email
+
+
+def github_source(repo, branch, config, archive):
+    if config.get("scopedToken"):
+        headers = {"User-Agent": "Dimarak-VPS-Agent", "Accept": "application/vnd.github+json",
+                   "Authorization": "Bearer " + config["scopedToken"]}
+        opener = urllib.request.build_opener(GitHubArchiveRedirect)
+        url = "https://api.github.com/repos/" + repo + "/commits?" + urllib.parse.urlencode({"sha": branch, "per_page": 1})
+        with opener.open(urllib.request.Request(url, headers=headers), timeout=60) as response:
+            commit = json.load(response)[0]["sha"]
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError("GitHub returned an invalid commit.")
+        request = urllib.request.Request("https://api.github.com/repos/" + repo + "/tarball/" + commit, headers=headers)
+        with opener.open(request, timeout=120) as response, archive.open("wb") as output:
+            shutil.copyfileobj(response, output)
+        return commit
+    # GitHub CLI handles authenticated API requests for private repositories.
+    if config.get("github"):
+        env = dict(os.environ, GH_TOKEN=config["github"], GH_HOST="github.com")
+        commit = subprocess.check_output(
+            ["gh", "api", "--method", "GET", "repos/" + repo + "/commits",
+             "-f", "sha=" + branch, "-f", "per_page=1", "--jq", ".[0].sha"],
+            env=env, timeout=60, text=True).strip()
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError("GitHub returned an invalid commit.")
+        with archive.open("wb") as output:
+            subprocess.run(["gh", "api", "repos/" + repo + "/tarball/" + commit],
+                           env=env, stdout=output, timeout=300, check=True)
+        return commit
+    headers = {"User-Agent": "Dimarak-VPS-Agent", "Accept": "application/vnd.github+json"}
+    url = "https://api.github.com/repos/" + repo + "/commits?" + urllib.parse.urlencode({"sha": branch, "per_page": 1})
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+        commit = json.load(response)[0]["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("GitHub returned an invalid commit.")
+    request = urllib.request.Request("https://api.github.com/repos/" + repo + "/tarball/" + commit, headers=headers)
+    with urllib.request.urlopen(request, timeout=120) as response, archive.open("wb") as output:
+        shutil.copyfileobj(response, output)
+    return commit
+
+
+def discover_projects(root=Path("/opt/apps")):
+    """Read Launchpad deployment metadata only. Never return compose contents or secrets."""
+    projects = []
+    if not root.is_dir() or root.is_symlink():
+        return projects
+    for app_dir in sorted(root.iterdir()):
+        if len(projects) >= 30:
+            break
+        if app_dir.is_symlink() or not app_dir.is_dir() or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", app_dir.name):
+            continue
+        environments, repository, app_port = [], None, None
+        for name in ("production", "development"):
+            directory = app_dir / name
+            owner, compose = directory / ".launchpad-owner", directory / "compose.yml"
+            if directory.is_symlink() or owner.is_symlink() or compose.is_symlink() or not owner.is_file() or not compose.is_file():
+                continue
+            try:
+                with owner.open() as stream:
+                    lines = [stream.readline(256).strip() for _ in range(3)]
+                repo, domain, recorded_port = lines
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repo) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", domain):
+                    continue
+                if compose.stat().st_size > 1024 * 1024:
+                    continue
+                content = compose.read_text()
+                mappings = re.findall(r'^\s*-\s*"127\.0\.0\.1:(\d+):(\d+)"\s*$', content, re.MULTILINE)
+                if not mappings or len({int(p[1]) for p in mappings}) != 1:
+                    continue
+                host_port, container_port = map(int, mappings[0])
+                if not 1024 <= host_port <= 65535 or not 1 <= container_port <= 65535:
+                    continue
+                if repository and (repo != repository or container_port != app_port):
+                    continue
+                repository, app_port = repo, container_port
+                environments.append({"name": name, "branch": "", "domain": domain, "hostPort": host_port,
+                                     "postgres": bool(re.search(r"^  db:$", content, re.MULTILINE)),
+                                     "redis": bool(re.search(r"^  redis:$", content, re.MULTILINE)),
+                                     "prisma": False, "actions": False})
+            except (OSError, UnicodeError, ValueError):
+                continue
+        if environments and environments[0]["name"] == "production":
+            projects.append({"app": app_dir.name, "repository": repository, "appPort": app_port, "environments": environments})
+    return projects
+
+
+def execute(job, config):
+    payload, operation = job["payload"], job["operation"]
+    if operation == "discover":
+        return True, json.dumps(discover_projects())
+    app, repo, env, email = checked_payload(payload)
+    common = [app, env["name"], env["domain"], str(env["hostPort"]), str(payload["appPort"]), repo]
+    with tempfile.TemporaryDirectory(prefix="dimarak-job-") as directory:
+        directory = Path(directory)
+        if operation == "backup":
+            recipient = payload.get("recipient", "")
+            if not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", recipient):
+                raise ValueError("Invalid age recipient.")
+            if not shutil.which("age"):
+                return False, "Install the age encryption tool on the VPS before creating a backup."
+            spec = importlib.util.spec_from_file_location("dimarak_backup", ROOT / "backup.py")
+            backup = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(backup)
+            destination = ROOT / "backups"
+            destination.mkdir(mode=0o700, exist_ok=True)
+            target = app + "-" + env["name"]
+            with open("/run/lock/vps-launchpad.lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result = backup.prepare(target, {"app": app, "repository": repo}, env,
+                                        {"recipient": recipient}, Path("/opt/apps") / app / env["name"],
+                                        destination, contextlib.nullcontext)
+            return True, "Encrypted backup saved on the VPS: " + result["path"]
+        if operation == "monitor":
+            disk = shutil.disk_usage("/")
+            memory = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                key, _, value = line.partition(":")
+                if key in ("MemTotal", "MemAvailable"):
+                    memory[key] = int(value.strip().split()[0]) * 1024
+            return True, json.dumps({
+                "loadAverage": os.getloadavg(),
+                "diskTotalGiB": round(disk.total / 2**30, 2),
+                "diskFreeGiB": round(disk.free / 2**30, 2),
+                "memoryTotalMiB": round(memory.get("MemTotal", 0) / 2**20),
+                "memoryAvailableMiB": round(memory.get("MemAvailable", 0) / 2**20)
+            }, indent=2)
+        if operation == "deploy":
+            archive = directory / "source.tar.gz"
+            scoped_token = payload.get("githubToken")
+            source_config = {**config, "scopedToken": scoped_token} if scoped_token else config
+            commit = github_source(repo, env["branch"], source_config, archive)
+            args = ["bash", str(ROOT / "deploy.sh"), *common, commit, email,
+                    str(int(env.get("postgres") is True)), str(int(env.get("redis") is True)),
+                    str(int(env.get("prisma") is True))]
+            log = ROOT / ("job-" + job["id"] + ".log")
+            with archive.open("rb") as source, log.open("wb") as output:
+                os.chmod(log, 0o600)
+                result = subprocess.run(args, stdin=source, stdout=output, stderr=subprocess.STDOUT, timeout=3600)
+            return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
+                                             "Deployment failed. Inspect the local agent job log on the VPS.")
+        if operation == "scale":
+            count = payload.get("count")
+            if type(count) is not int or not 1 <= count <= 8:
+                raise ValueError("Invalid replica count.")
+            compose = Path("/opt/apps") / app / env["name"] / "compose.yml"
+            text = compose.read_text()
+            previous = len(re.findall(r"^  app(?:_[1-9][0-9]*)?:$", text, re.MULTILINE))
+            if not 1 <= previous <= 8:
+                raise ValueError("Could not determine the current replica count.")
+            runtime = dict(os.environ, LAUNCHPAD_PREVIOUS_REPLICAS=str(previous), LAUNCHPAD_DEPLOY_SUMMARY="1")
+            result = subprocess.run(["bash", str(ROOT / "deploy.sh"), *common, "0" * 40, "", "0", "0", "0",
+                                     "scale", str(count)], env=runtime, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
+            return result.returncode == 0, ("Configured " + str(count) + " replicas." if result.returncode == 0
+                                             else "Scaling failed. Inspect the VPS deployment log.")
+        if operation == "env-set":
+            name, value = payload.get("name"), payload.get("value")
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name) or name in ("PORT", "NODE_ENV") or not isinstance(value, str):
+                raise ValueError("Invalid environment variable.")
+            encoded = base64.b64encode(value.encode()).decode()
+            record = name + (":" + encoded if encoded else "=") + "\n"
+            result = subprocess.run(["bash", str(ROOT / "manage.sh"), *common, "env-merge"],
+                                    input=record, text=True, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=90)
+            return result.returncode == 0, ("Variable saved. Redeploy to apply it." if result.returncode == 0
+                                             else "Could not save the variable.")
+        if operation in ("info", "doctor", "logs"):
+            def manage(op, data=""):
+                return subprocess.run(["bash", str(ROOT / "manage.sh"), *common, op],
+                                      input=data, text=True, capture_output=True, timeout=90)
+            if operation == "doctor":
+                result = manage("doctor", str(env["hostPort"]) + "\n")
+            elif operation == "info":
+                result = manage("info")
+            else:
+                listing = manage("logs-list")
+                if listing.returncode:
+                    return False, "Could not list deployment containers."
+                outputs = []
+                for line in listing.stdout.splitlines()[:20]:
+                    container = line.split("\t")[0]
+                    if re.fullmatch(r"[a-f0-9]{12,64}", container):
+                        logs = manage("logs-read", container + "\n100\n0\n")
+                        outputs.append(line + "\n" + logs.stdout)
+                return True, "\n".join(outputs)[:60000] or "No deployment containers found."
+            return result.returncode == 0, (result.stdout + result.stderr)[:60000]
+    return False, "Unsupported operation."
+
+
+def privileged_helper():
+    if os.geteuid() != 0:
+        raise ValueError("The helper requires root.")
+    os.environ.clear()
+    os.environ.update({"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+                       "LANG": "C.UTF-8", "LAUNCHPAD_BUILD_USER": BUILD_USER})
+    config = json.loads((ROOT / "helper-config.json").read_text())
+    raw = sys.stdin.buffer.read(131073)
+    if len(raw) > 131072:
+        raise ValueError("Job too large.")
+    envelope = json.loads(raw)
+    message = envelope["message"].encode("ascii")
+    signature = base64.b64decode(envelope["signature"], validate=True)
+    with tempfile.TemporaryDirectory(prefix="dimarak-verify-") as directory:
+        directory = Path(directory)
+        (directory / "public.pem").write_text(config["signingPublicKey"])
+        (directory / "message").write_bytes(message)
+        (directory / "signature").write_bytes(signature)
+        verified = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey",
+                                   str(directory / "public.pem"), "-rawin", "-in", str(directory / "message"),
+                                   "-sigfile", str(directory / "signature")],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        if verified.returncode:
+            raise ValueError("Invalid job signature.")
+    job = json.loads(base64.b64decode(message, validate=True))
+    now = int(time.time())
+    if (job.get("version") != 2 or job.get("agentId") != config["id"] or
+            type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
+            not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
+            job.get("operation") not in ("discover", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+        raise ValueError("Invalid or expired job.")
+    receipts = ROOT / "receipts"
+    receipts.mkdir(mode=0o700, exist_ok=True)
+    # Mark before execution. Interrupted jobs require a fresh authorization.
+    fd = os.open(receipts / job["id"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
+    success, result = execute(job, config)
+    print(json.dumps({"success": success, "result": result}))
+
+
+def run():
+    config = json.loads((STATE / "config.json").read_text())
+    identity = {"id": config["id"]}
+    pending = STATE / "pending-result.json"
+    while True:
+        try:
+            if pending.exists():
+                result = json.loads(pending.read_text())
+                post(config["url"], "/agent/finish", {**identity, **result}, config["credential"])
+                pending.unlink()
+            job = post(config["url"], "/agent/poll", identity, config["credential"]).get("job")
+            if job:
+                try:
+                    if not job.get("envelope"):
+                        raise ValueError("A signed job is required.")
+                    result = subprocess.run(["sudo", "-n", "--", str(ROOT / "helper")],
+                                            input=json.dumps(job["envelope"]), text=True, capture_output=True,
+                                            timeout=4000, check=True)
+                    response = json.loads(result.stdout)
+                    success, output = response["success"], response["result"]
+                except Exception:
+                    success, output = False, "Agent operation failed. Inspect the VPS service journal and local deployment logs."
+                write_private(pending, json.dumps({"jobId": job["id"], "success": success, "result": output}))
+                continue
+        except (OSError, ValueError, urllib.error.URLError) as error:
+            print("Agent connection error:", type(error).__name__, flush=True)
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    installer = commands.add_parser("install")
+    installer.add_argument("--url", required=True)
+    commands.add_parser("run")
+    commands.add_parser("helper")
+    args = parser.parse_args()
+    try:
+        if args.command == "install":
+            install(args)
+        elif args.command == "helper":
+            privileged_helper()
+        else:
+            run()
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

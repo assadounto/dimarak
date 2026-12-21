@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env*
+**/.env*
+data
+node_modules
+*.log
+.next
+dist-api
+*.tsbuildinfo
+README.md
+*.test.mjs
+test-*.py
+.gitattributes

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VPS Launchpad · Dimarak</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/shell.css">
+</head>
+<body>
+  <div id="boot-loading" class="boot-loading" role="status"><div class="view-skeleton" aria-label="Loading VPS Launchpad"><i></i><i></i><i></i></div></div>
+  <main id="signin" class="signin" hidden>
+    <div class="signin-card"><div class="brand"><span class="brand-mark">D<span>.</span></span> dimarak.</div><h1>Sign in to VPS Launchpad</h1><p>Open Launchpad from your Dimarak workspace to manage your deployment plans.</p><a id="continue" class="button primary" href="http://127.0.0.1:3040/#apps">Continue with Dimarak Accounts →</a></div>
+  </main>
+  <div id="shell" class="shell" hidden>
+    <header id="dimarak-shell" class="dimarak-bar" data-app="vpspad" data-name="VPS Launchpad" hidden></header>
+    <aside class="sidebar">
+      <div class="workspace-label">WORKSPACE</div><div class="workspace"><span class="workspace-icon">▦</span><div><strong id="workspace-name">Workspace</strong><small id="workspace-role">Owner</small></div></div>
+      <nav><span class="nav-label">DEPLOYMENT</span><a href="#overview" data-page="overview"><span>◫</span> Overview</a><a href="#projects" data-page="projects"><span>▤</span> Projects</a><a href="#agents" data-page="agents"><span>▥</span> VPS servers</a><a href="#github" data-page="github"><span>⑂</span> GitHub</a><a href="#guide" data-page="guide"><span>⌘</span> Setup guide</a></nav>
+      <div class="sidebar-footer"><span class="dot"></span><div><strong>Bring your own VPS</strong><small>Launchpad CLI · SSH</small></div></div>
+    </aside>
+    <main class="main"><div class="breadcrumb">VPS Launchpad <span>›</span> <strong id="crumb">Overview</strong></div><div class="content"><div id="notice" class="notice" role="status" hidden></div><section id="view" aria-live="polite"></section></div><footer>© 2026 Dimarak Software & Electronics <span>VPS Launchpad · Developer preview</span></footer></main>
+  </div>
+  <dialog id="dialog"><div id="dialog-body" class="dialog-body"></div></dialog>
+  <script src="/app.js" defer></script>
+  <script src="/shell.js" defer></script>
+</body>
+</html>

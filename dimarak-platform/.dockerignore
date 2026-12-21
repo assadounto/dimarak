@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env*
+**/.env*
+data
+node_modules
+*.log
+.next
+dist-api
+*.tsbuildinfo
+README.md
+test
+infra/*.ps1
+infra/compose.yaml
+infra/dimarak-realm.json
+next-env.d.ts
+sync-brand.mjs

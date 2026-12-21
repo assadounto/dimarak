@@ -1,0 +1,7 @@
+{
+  "appId": "GITHUB_APP_ID",
+  "clientId": "GITHUB_APP_CLIENT_ID",
+  "clientSecret": "GITHUB_APP_CLIENT_SECRET",
+  "slug": "github-app-slug",
+  "privateKey": "-----BEGIN RSA PRIVATE KEY-----\nREPLACE_WITH_PEM\n-----END RSA PRIVATE KEY-----\n"
+}

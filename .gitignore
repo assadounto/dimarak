@@ -1,0 +1,13 @@
+.env*
+*.pem
+*.key
+*.local.json
+*.sqlite*
+*.db
+data/
+node_modules/
+.next/
+*.log
+dist-api/
+*.tsbuildinfo
+*.tgz

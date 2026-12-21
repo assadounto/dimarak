@@ -1,0 +1,11 @@
+{
+  "name": "dimarak",
+  "checks": [
+    "https://dimarak.com/",
+    "https://apps.dimarak.com/",
+    "https://apps.dimarak.com/api/health",
+    "https://accounts.dimarak.com/realms/dimarak/.well-known/openid-configuration",
+    "https://emailpad.dimarak.com/api/session",
+    "https://vps.dimarak.com/health"
+  ]
+}

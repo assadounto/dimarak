@@ -1,0 +1,92 @@
+@import url("./sky.css");
+:root{--dimarak-grain:url(../brand/grain.svg);}
+@font-face{font-family:Round;src:url(../brand/quicksand.woff2) format("woff2");font-weight:300 700;font-display:swap}
+@font-face{font-family:BodyText;src:url(../brand/body.woff2) format("woff2");font-weight:100 1000;font-display:swap}
+:root {
+  --pf-v5-global--FontFamily--sans-serif: BodyText, sans-serif;
+  --pf-v5-global--primary-color--100: #2259d6;
+  --pf-v5-global--primary-color--200: #193fab;
+  --pf-v5-global--link--Color: #234ec7;
+  --pf-v5-global--link--Color--hover: #193fab;
+}
+html.login-pf,.login-pf body{background:#f6fafa!important}
+.pf-v5-c-login {
+  background:url(../brand/traces.svg) center 40%/100% auto no-repeat,var(--dimarak-sky)!important;
+  background-blend-mode:normal,var(--dimarak-sky-blend)!important;
+  color:#17283e;min-height:100svh;
+}
+.pf-v5-c-login__container { width:min(100%,480px);margin:auto;grid-template-columns:minmax(0,1fr) }
+.pf-v5-c-login__header { margin:0 0 24px;text-align:center }
+#kc-header-wrapper,#kc-header-wrapper * {
+  color:white!important;font:700 28px/1.2 Round,sans-serif;letter-spacing:-.05em;text-transform:none;
+}
+#kc-header-wrapper::before {
+  content:"";display:inline-block;width:19px;height:36px;margin-right:9px;
+  background:url(../brand/mark-light.svg) center/contain no-repeat;vertical-align:middle;
+}
+.pf-v5-c-login__main {
+  background:white;border:0;border-radius:26px;box-shadow:0 20px 70px #0f32782b;overflow:hidden;
+}
+.pf-v5-c-login__main::before {display:none}
+.pf-v5-c-login__main-header .pf-v5-c-title {
+  color:#17283e;font:700 30px/1.15 Round,sans-serif;letter-spacing:-.045em;
+}
+.pf-v5-c-form-control,.pf-v5-c-form-control:before,.pf-v5-c-form-control:after {border-radius:10px}
+.pf-v5-c-button.pf-m-primary,.pf-v5-c-button.pf-m-secondary {
+  border-radius:99px;min-height:48px;font:700 16px Round,sans-serif;
+}
+.pf-v5-c-button.pf-m-primary {background:linear-gradient(112deg,#2855de,#007fa9)}
+.pf-v5-c-button.pf-m-primary:hover {background:#193fab}
+.pf-v5-c-button.pf-m-secondary:after {border-radius:99px}
+@media(max-width:600px){
+ .pf-v5-c-login__container{width:100%;padding:14px}
+ #kc-header-wrapper{font-size:24px}
+}
+.pf-v5-c-login .pf-v5-c-login__container {padding:0 14px}
+.pf-v5-c-login .pf-v5-c-login__header {margin:0 0 20px;padding:0}
+.pf-v5-c-login__main-header {padding:30px 32px 18px;border-top:0}
+.pf-v5-c-login__main-body {padding:0 32px 28px}
+.pf-v5-c-login__main-header .pf-v5-c-title {text-align:center;width:100%}
+.pf-v5-c-button.pf-m-tertiary.pf-m-block {
+  min-height:44px;justify-content:center!important;gap:12px;
+  font:700 15px Round,sans-serif;border-radius:99px;
+}
+.pf-v5-c-button.pf-m-tertiary.pf-m-block:after {border-radius:99px}
+.pf-v5-c-form-control input,.pf-v5-c-button.pf-m-control {min-height:42px}
+.pf-v5-c-form-control input {border-radius:10px}
+.pf-v5-c-button.pf-m-control:after {border-radius:0 10px 10px 0}
+.pf-v5-c-form {row-gap:16px}
+@media(max-width:500px){
+ .pf-v5-c-login__main-header,.pf-v5-c-login__main-body {padding-inline:22px}
+ .pf-v5-c-login__main-header .pf-v5-c-title{font-size:24px}
+}
+
+/* Keep the account creation form independent of the compact sign-in card. */
+.pf-v5-c-login .pf-v5-c-login__container:has(#kc-register-form) {
+  width:min(100%, 668px);
+  min-width:0;
+  grid-template-columns:minmax(0,1fr);
+}
+.pf-v5-c-login__main:has(#kc-register-form) {
+  width:100%;
+  min-width:0;
+  --register-inset:clamp(22px, 5vw, 48px);
+}
+.pf-v5-c-login__main:has(#kc-register-form) :is(.pf-v5-c-login__main-header,.pf-v5-c-login__main-body) {
+  padding-inline:var(--register-inset);
+}
+#kc-register-form {row-gap:21px;min-width:0}
+#kc-register-form .pf-v5-c-form-control input {
+  min-height:48px;
+  font-size:16px;
+  padding-inline:14px;
+}
+#kc-register-form .pf-v5-c-form-control:before {border:1px solid #c4d2e2}
+#kc-register-form .pf-v5-c-form-control:focus-within {
+  outline:2px solid #2855de;
+  outline-offset:2px;
+}
+#kc-register-form input:focus-visible {outline:none}
+@media(max-width:500px){
+  #kc-register-form{row-gap:16px}
+}

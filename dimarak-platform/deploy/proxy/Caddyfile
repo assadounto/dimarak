@@ -1,0 +1,19 @@
+dimarak.com {
+ reverse_proxy website:3050
+}
+www.dimarak.com {
+ redir https://dimarak.com{uri} permanent
+}
+apps.dimarak.com {
+ reverse_proxy /api/* api:4100
+ reverse_proxy console:3040
+}
+accounts.dimarak.com {
+ reverse_proxy accounts:8080
+}
+emailpad.dimarak.com {
+ reverse_proxy emailpad:3042
+}
+vps.dimarak.com {
+ reverse_proxy launchpad:3044
+}

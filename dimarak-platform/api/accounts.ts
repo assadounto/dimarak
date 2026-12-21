@@ -1,0 +1,343 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnauthorizedException,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
+import type { Database, Queryable } from "./database.js";
+import { products } from "./catalog.js";
+
+export type Account = {
+  id: string;
+  email: string;
+  name: string;
+  issuer: string;
+  subject: string;
+  created_at: Date;
+  password_hash?: string;
+};
+type Workspace = {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+  created_at: Date;
+};
+export const digest = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+const clean = (value: unknown, label: string, max = 80) => {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+    throw new BadRequestException(
+      `${label} is required (up to ${max} characters).`,
+    );
+  return value.trim();
+};
+const emailAddress = (value: unknown) => {
+  const email = clean(value, "Email", 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new BadRequestException("Enter a valid email address.");
+  return email;
+};
+const publicAccount = (account: Account) => ({
+  id: account.id,
+  name: account.name,
+  email: account.email,
+  created_at: account.created_at,
+  provider:
+    account.issuer === "local" || account.issuer === "demo"
+      ? "local"
+      : "Dimarak Accounts",
+});
+
+async function activity(db: Queryable, workspaceId: string, label: string) {
+  await db.query(
+    "INSERT INTO activity(id,workspace_id,label) VALUES($1,$2,$3)",
+    [randomUUID(), workspaceId, label],
+  );
+}
+async function newWorkspace(db: Queryable, accountId: string, name: string) {
+  const id = randomUUID();
+  await db.query("INSERT INTO workspaces(id,name) VALUES($1,$2)", [id, name]);
+  await db.query(
+    "INSERT INTO memberships(workspace_id,account_id,role) VALUES($1,$2,$3)",
+    [id, accountId, "owner"],
+  );
+  await activity(db, id, "Workspace created");
+  return id;
+}
+
+export class Accounts {
+  constructor(private readonly db: Database) {}
+
+  async ensureIdentity(
+    issuer: string,
+    subject: string,
+    email: string,
+    name: string,
+  ) {
+    return this.db.transaction(async (tx) => {
+      const inserted = await tx.query<Account>(
+        "INSERT INTO accounts(id,issuer,subject,email,name) VALUES($1,$2,$3,$4,$5) ON CONFLICT(issuer,subject) DO NOTHING RETURNING *",
+        [randomUUID(), issuer, subject, email, name],
+      );
+      const account =
+        inserted[0] ||
+        (
+          await tx.query<Account>(
+            "SELECT * FROM accounts WHERE issuer=$1 AND subject=$2",
+            [issuer, subject],
+          )
+        )[0];
+      if (inserted.length)
+        await newWorkspace(
+          tx,
+          account.id,
+          `${name.split(" ")[0] || "Personal"} Workspace`,
+        );
+      return account;
+    });
+  }
+
+  async register(input: Record<string, unknown>) {
+    const name = clean(input.name, "Name");
+    const email = emailAddress(input.email);
+    const password = input.password;
+    if (
+      typeof password !== "string" ||
+      password.length < 10 ||
+      password.length > 200
+    )
+      throw new BadRequestException("Use a password with 10–200 characters.");
+    const salt = randomBytes(16).toString("hex");
+    const passwordHash = `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [account] = await tx.query<Account>(
+          "INSERT INTO accounts(id,issuer,subject,email,name,password_hash) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+          [randomUUID(), "local", randomUUID(), email, name, passwordHash],
+        );
+        await newWorkspace(tx, account.id, `${name.split(" ")[0]} Workspace`);
+        return account;
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505")
+        throw new ConflictException(
+          "An account already exists for this email.",
+        );
+      throw error;
+    }
+  }
+  async signIn(input: Record<string, unknown>) {
+    const email = emailAddress(input.email);
+    if (typeof input.password !== "string" || input.password.length > 200)
+      throw new UnauthorizedException("Invalid email or password.");
+    const [account] = await this.db.query<Account>(
+      "SELECT * FROM accounts WHERE issuer=$1 AND lower(email)=$2",
+      ["local", email],
+    );
+    const [salt, stored] = (
+      account?.password_hash || `${"0".repeat(32)}:${"0".repeat(128)}`
+    ).split(":");
+    const valid = timingSafeEqual(
+      scryptSync(input.password, salt, 64),
+      Buffer.from(stored, "hex"),
+    );
+    if (!account || !valid)
+      throw new UnauthorizedException("Invalid email or password.");
+    return account;
+  }
+  async demo() {
+    return this.ensureIdentity(
+      "demo",
+      "demo-user",
+      "demo@dimarak.test",
+      "Dimarak Demo",
+    );
+  }
+  async createSession(account: Account) {
+    const token = randomBytes(32).toString("base64url");
+    await this.db.query("DELETE FROM sessions WHERE expires_at <= now()");
+    await this.db.query(
+      "INSERT INTO sessions(digest,account_id,expires_at) VALUES($1,$2,now()+interval '12 hours')",
+      [digest(token), account.id],
+    );
+    return token;
+  }
+  async session(token?: string): Promise<Account | null> {
+    if (!token) return null;
+    return (
+      (
+        await this.db.query<Account>(
+          "SELECT a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.digest=$1 AND s.expires_at>now()",
+          [digest(token)],
+        )
+      )[0] || null
+    );
+  }
+  async logout(token?: string) {
+    if (token)
+      await this.db.query("DELETE FROM sessions WHERE digest=$1", [
+        digest(token),
+      ]);
+  }
+  async profile(account: Account) {
+    return publicAccount(account);
+  }
+  async updateProfile(account: Account, input: Record<string, unknown>) {
+    const [updated] = await this.db.query<Account>(
+      "UPDATE accounts SET name=$1 WHERE id=$2 RETURNING *",
+      [clean(input.name, "Display name"), account.id],
+    );
+    return publicAccount(updated);
+  }
+  async membership(account: Account, workspaceId: string, owner = false) {
+    const [result] = await this.db.query<Workspace>(
+      "SELECT w.id,w.name,w.created_at,m.role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.account_id=$1 AND w.id=$2",
+      [account.id, workspaceId],
+    );
+    if (!result) throw new NotFoundException("Workspace not found.");
+    if (owner && result.role !== "owner")
+      throw new ForbiddenException("Workspace owner access is required.");
+    return result;
+  }
+  async dashboard(account: Account, workspaceId?: string) {
+    const workspaces = await this.db.query<Workspace>(
+      "SELECT w.id,w.name,w.created_at,m.role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.account_id=$1 ORDER BY w.created_at",
+      [account.id],
+    );
+    const workspace = workspaceId
+      ? await this.membership(account, workspaceId)
+      : workspaces[0];
+    if (!workspace) throw new NotFoundException("No workspace found.");
+    const installed = await this.db.query<{ slug: string; created_at: Date }>(
+      "SELECT slug,created_at FROM applications WHERE workspace_id=$1",
+      [workspace.id],
+    );
+    const members = await this.db.query<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      created_at: Date;
+    }>(
+      "SELECT a.id,a.name,a.email,m.role,m.created_at FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 ORDER BY m.created_at",
+      [workspace.id],
+    );
+    const invites =
+      workspace.role === "owner"
+        ? await this.db.query(
+            "SELECT digest AS id,email,created_at,expires_at,accepted_at FROM invitations WHERE workspace_id=$1 AND accepted_at IS NULL AND expires_at>now() ORDER BY created_at DESC",
+            [workspace.id],
+          )
+        : [];
+    const recent = await this.db.query(
+      "SELECT id,label,created_at FROM activity WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 10",
+      [workspace.id],
+    );
+    return {
+      account: publicAccount(account),
+      workspaces,
+      workspace,
+      products: products.map((product) => ({
+        ...product,
+        enabled: installed.some((item) => item.slug === product.slug),
+      })),
+      members,
+      invites,
+      recent,
+    };
+  }
+  async createWorkspace(account: Account, input: Record<string, unknown>) {
+    const name = clean(input.name, "Workspace name");
+    const id = await this.db.transaction((tx) =>
+      newWorkspace(tx, account.id, name),
+    );
+    return { id, name };
+  }
+  async renameWorkspace(
+    account: Account,
+    id: string,
+    input: Record<string, unknown>,
+  ) {
+    await this.membership(account, id, true);
+    const name = clean(input.name, "Workspace name");
+    await this.db.transaction(async (tx) => {
+      await tx.query("UPDATE workspaces SET name=$1 WHERE id=$2", [name, id]);
+      await activity(tx, id, "Workspace renamed");
+    });
+    return { id, name };
+  }
+  async enableApplication(account: Account, id: string, slug: string) {
+    await this.membership(account, id, true);
+    const product = products.find((item) => item.slug === slug);
+    if (!product || !product.available)
+      throw new BadRequestException("This application is not yet available.");
+    await this.db.transaction(async (tx) => {
+      const enabled = await tx.query(
+        "INSERT INTO applications(workspace_id,slug) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING slug",
+        [id, slug],
+      );
+      if (enabled.length)
+        await activity(tx, id, `${product.name} preview enabled`);
+    });
+    return { enabled: true };
+  }
+  async invite(account: Account, id: string, input: Record<string, unknown>) {
+    await this.membership(account, id, true);
+    const email = emailAddress(input.email);
+    const existing = await this.db.query(
+      "SELECT 1 FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND lower(a.email)=$2",
+      [id, email],
+    );
+    if (existing.length)
+      throw new ConflictException("This person is already a member.");
+    const token = randomBytes(32).toString("base64url");
+    await this.db.transaction(async (tx) => {
+      await tx.query(
+        "INSERT INTO invitations(digest,workspace_id,email,created_by,expires_at) VALUES($1,$2,$3,$4,now()+interval '7 days')",
+        [digest(token), id, email, account.id],
+      );
+      await activity(tx, id, `Invitation created for ${email}`);
+    });
+    return { token, email };
+  }
+  async revokeInvite(account: Account, id: string, inviteId: string) {
+    await this.membership(account, id, true);
+    await this.db.query(
+      "DELETE FROM invitations WHERE digest=$1 AND workspace_id=$2 AND accepted_at IS NULL",
+      [inviteId, id],
+    );
+    return { revoked: true };
+  }
+  async acceptInvite(account: Account, token: unknown) {
+    if (typeof token !== "string" || token.length > 100)
+      throw new BadRequestException("Invalid invitation.");
+    return this.db.transaction(async (tx) => {
+      const [invite] = await tx.query<{ workspace_id: string; email: string }>(
+        "UPDATE invitations SET accepted_at=now() WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() RETURNING workspace_id,email",
+        [digest(token), account.email.toLowerCase()],
+      );
+      if (!invite)
+        throw new BadRequestException(
+          "Invitation expired, was already accepted, or belongs to a different email address.",
+        );
+      await tx.query(
+        "INSERT INTO memberships(workspace_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+        [invite.workspace_id, account.id, "member"],
+      );
+      await activity(
+        tx,
+        invite.workspace_id,
+        `${account.name} joined the workspace`,
+      );
+      return { workspaceId: invite.workspace_id };
+    });
+  }
+}

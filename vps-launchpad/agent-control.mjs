@@ -1,0 +1,150 @@
+import { randomBytes, randomUUID, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
+import { teamFiles } from './deploy.mjs';
+import { jobSigner } from './job-signing.mjs';
+
+const hash = value => createHash('sha256').update(value).digest('hex');
+const token = () => randomBytes(32).toString('base64url');
+const now = () => new Date().toISOString();
+const matches = (value, digest) => {
+  if (!value || !digest) return false;
+  return timingSafeEqual(Buffer.from(hash(value)), Buffer.from(digest));
+};
+export function agentControl(db, serviceSecret) {
+  const signer = jobSigner(serviceSecret);
+  const key = createHash('sha256').update('dimarak-vps-job-v1:' + serviceSecret).digest();
+  function seal(value) {
+    const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
+    const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64');
+  }
+  function unseal(value) {
+    const data = Buffer.from(value, 'base64'), cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
+    cipher.setAuthTag(data.subarray(12, 28));
+    return Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString('utf8');
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS agents (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, address TEXT NOT NULL,
+      enroll_hash TEXT, enroll_expires INTEGER, auth_hash TEXT, last_seen TEXT,
+      UNIQUE(workspace_id,address)
+    );
+    CREATE TABLE IF NOT EXISTS agent_jobs (
+      id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+      plan_id TEXT NOT NULL, operation TEXT NOT NULL, payload TEXT NOT NULL,
+      status TEXT NOT NULL, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+      result TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS agent_jobs_queue ON agent_jobs(agent_id,status,created_at);
+  `);
+  function list(workspace) {
+    return db.prepare('SELECT id,address,last_seen,enroll_expires FROM agents WHERE workspace_id=? ORDER BY address').all(workspace)
+      .map(a => ({ id: a.id, address: a.address, lastSeen: a.last_seen, pending: !a.last_seen && a.enroll_expires > Date.now() }));
+  }
+  function enroll(workspace, address) {
+    const existing = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND address=?').get(workspace, address);
+    if (existing) throw new Error('This VPS already has a registration. Revoke it before enrolling again.');
+    const id = randomUUID(), enrollment = token();
+    db.prepare('INSERT INTO agents(id,workspace_id,address,enroll_hash,enroll_expires) VALUES(?,?,?,?,?)')
+      .run(id, workspace, address, hash(enrollment), Date.now() + 30 * 60 * 1000);
+    return { id, enrollment, expiresIn: 1800 };
+  }
+  function redeem(enrollment) {
+    if (typeof enrollment !== 'string' || enrollment.length > 100) return null;
+    const a = db.prepare('SELECT * FROM agents WHERE enroll_hash=? AND enroll_expires>?').get(hash(enrollment), Date.now());
+    if (!a || !matches(enrollment, a.enroll_hash)) return null;
+    const credential = token();
+    const changed = db.prepare('UPDATE agents SET auth_hash=?,enroll_hash=NULL,enroll_expires=NULL,last_seen=? WHERE id=? AND enroll_hash=?')
+      .run(hash(credential), now(), a.id, a.enroll_hash);
+    if (!changed.changes) return null;
+    return { id: a.id, credential, signingPublicKey: signer.publicKey, scripts: {
+      deploy: teamFiles['deploy-remote.sh'], manage: teamFiles['manage-remote.sh'], backup: teamFiles['team-backup.py']
+    } };
+  }
+  function authenticate(id, credential) {
+    if (typeof id !== 'string' || typeof credential !== 'string' || credential.length > 100) return null;
+    const a = db.prepare('SELECT * FROM agents WHERE id=?').get(id);
+    if (!a || !matches(credential, a.auth_hash)) return null;
+    db.prepare('UPDATE agents SET last_seen=? WHERE id=?').run(now(), id);
+    return a;
+  }
+  function poll(agent) {
+    // An interrupted execution is never automatically retried.
+    db.prepare("UPDATE agent_jobs SET status='unknown',finished_at=?,result='Agent stopped reporting during execution. Inspect the VPS before retrying.' WHERE agent_id=? AND status='running' AND started_at<?")
+      .run(now(), agent.id, new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());
+    const running = db.prepare("SELECT id FROM agent_jobs WHERE agent_id=? AND status='running' LIMIT 1").get(agent.id);
+    if (running) return null;
+    const job = db.prepare("SELECT * FROM agent_jobs WHERE agent_id=? AND status='queued' ORDER BY created_at,id LIMIT 1").get(agent.id);
+    if (!job) return null;
+    const changed = db.prepare("UPDATE agent_jobs SET status='running',started_at=? WHERE id=? AND status='queued'").run(now(), job.id);
+    if (!changed.changes) return null;
+    const payload = JSON.parse(job.payload);
+    if (payload.sealedValue) { payload.value = unseal(payload.sealedValue); delete payload.sealedValue; }
+    return { id: job.id, operation: job.operation, payload };
+  }
+  function finish(agent, id, success, result) {
+    const row = db.prepare("SELECT payload,operation FROM agent_jobs WHERE id=? AND agent_id=? AND status='running'").get(id, agent.id);
+    if (!row) return false;
+    const payload = JSON.parse(row.payload);
+    delete payload.sealedValue;
+    const output = row.operation === 'env-set' ? (success === true ? 'Variable saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    return Boolean(db.prepare("UPDATE agent_jobs SET status=?,finished_at=?,result=?,payload=? WHERE id=? AND agent_id=? AND status='running'")
+      .run(success === true ? 'succeeded' : 'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
+  }
+  function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
+    if (!['deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    const env = plan.environments.find(e => e.name === environment);
+    if (!env) throw new Error('Environment not found.');
+    if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
+    const agent = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND address=? AND auth_hash IS NOT NULL').get(workspace, plan.vps);
+    if (!agent || !agent.last_seen || Date.now() - Date.parse(agent.last_seen) > 120000) throw new Error('Connect the VPS agent and wait for it to come online.');
+    const id = randomUUID();
+    const payload = { app: plan.app, repository: plan.repository, appPort: plan.appPort, environment: env, email: email || '' };
+    if (githubSource) payload.github = githubSource;
+    if (operation === 'scale') {
+      if (!Number.isInteger(options.count) || options.count < 1 || options.count > 8) throw new Error('Choose 1–8 replicas.');
+      payload.count = options.count;
+    }
+    if (operation === 'backup') {
+      if (typeof options.recipient !== 'string' || !/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(options.recipient)) {
+        throw new Error('Enter a valid public age recipient.');
+      }
+      payload.recipient = options.recipient;
+    }
+    if (operation === 'env-set') {
+      if (typeof options.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(options.name) ||
+          ['PORT','NODE_ENV'].includes(options.name) || typeof options.value !== 'string' || Buffer.byteLength(options.value) > 16000) {
+        throw new Error('Enter a valid variable name and value. PORT and NODE_ENV are managed by Launchpad.');
+      }
+      payload.name = options.name;
+      payload.sealedValue = seal(options.value);
+    }
+    db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,?,?,?,'queued',?)")
+      .run(id, workspace, agent.id, planId, operation, JSON.stringify(payload), now());
+    return id;
+  }
+  function discover(workspace, agentId) {
+    const agent = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NOT NULL').get(workspace, agentId);
+    if (!agent || !agent.last_seen || Date.now() - Date.parse(agent.last_seen) > 120000)
+      throw new Error('Connect the VPS agent and wait for it to come online.');
+    const id = randomUUID();
+    db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,?,'discover','{}','queued',?)")
+      .run(id, workspace, agent.id, 'discovery', now());
+    return id;
+  }
+  function discovery(workspace, id) {
+    const row = db.prepare("SELECT j.status,j.result,a.address FROM agent_jobs j JOIN agents a ON a.id=j.agent_id WHERE j.workspace_id=? AND j.id=? AND j.operation='discover'").get(workspace, id);
+    return row || null;
+  }
+  function jobs(workspace, planId) {
+    return db.prepare('SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs WHERE workspace_id=? AND plan_id=? ORDER BY created_at DESC,id DESC LIMIT 50')
+      .all(workspace, planId).map(({ payload, ...job }) => ({ ...job, environment: JSON.parse(payload).environment.name }));
+  }
+  function revoke(workspace, id) {
+    const a = db.prepare('SELECT id FROM agents WHERE workspace_id=? AND id=?').get(workspace, id);
+    if (!a) return false;
+    const active = db.prepare("SELECT id FROM agent_jobs WHERE agent_id=? AND status IN ('queued','running') LIMIT 1").get(id);
+    if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
+    return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
+  }
+  return { list, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+}

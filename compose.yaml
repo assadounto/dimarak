@@ -1,0 +1,145 @@
+x-base: &base
+  restart: unless-stopped
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 15
+  start_period: 15s
+x-product: &product
+  HOST: 0.0.0.0
+  DIMARAK_PORTAL_URL: https://apps.dimarak.com/#apps
+  DIMARAK_API_URL: http://api:4100
+  COOKIE_SECURE: "true"
+services:
+  proxy:
+    <<: *base
+    build: ./dimarak-platform/deploy/proxy
+    ports: ["80:80", "443:443"]
+    volumes: [certificates:/data, caddy-config:/config]
+  postgres:
+    <<: *base
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: dimarak
+      POSTGRES_DB: dimarak
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
+    volumes: [platform-db:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-U", "dimarak"]
+  identity-db:
+    <<: *base
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?required}
+    volumes: [identity-db:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-U", "keycloak"]
+  accounts:
+    <<: *base
+    build:
+      context: ./dimarak-platform
+      dockerfile: deploy/Accounts.Dockerfile
+    depends_on:
+      identity-db: {condition: service_healthy}
+    command: ["start","--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://identity-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?required}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?required}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: https://accounts.dimarak.com
+      SMTP_HOST: ${SMTP_HOST:?required}
+      SMTP_USER: ${SMTP_USER:?required}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /realms/dimarak/.well-known/openid-configuration HTTP/1.1\\r\\nHost: accounts.dimarak.com\\r\\nX-Forwarded-Proto: https\\r\\nConnection: close\\r\\n\\r\\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+      start_period: 45s
+  api:
+    <<: *base
+    build:
+      context: ./dimarak-platform
+      dockerfile: deploy/Platform.Dockerfile
+      target: api
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      AUTH_MODE: oidc
+      API_HOST: 0.0.0.0
+      PUBLIC_ORIGIN: https://apps.dimarak.com
+      DATABASE_URL: postgresql://dimarak:${DB_PASSWORD:?required}@postgres:5432/dimarak
+      OIDC_ISSUER: https://accounts.dimarak.com/realms/dimarak
+      OIDC_CLIENT_ID: dimarak-console
+      OIDC_SOCIAL_PROVIDERS: ${OIDC_SOCIAL_PROVIDERS:-}
+      COOKIE_SECURE: "true"
+      EMAILPAD_URL: https://emailpad.dimarak.com
+      VPSPAD_URL: https://vps.dimarak.com
+      EMAILPAD_SERVICE_SECRET: ${EMAILPAD_SECRET:?required}
+      VPSPAD_SERVICE_SECRET: ${VPSPAD_SECRET:?required}
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4100/api/health').then(r=>process.exit(r.ok?0:1))"]
+  console:
+    <<: *base
+    build:
+      context: ./dimarak-platform
+      dockerfile: deploy/Platform.Dockerfile
+      target: console
+    depends_on:
+      api: {condition: service_healthy}
+  website:
+    <<: *base
+    build: {context: ./dimarak-public, dockerfile: Stack.Dockerfile}
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3050"
+      CONSOLE_URL: https://apps.dimarak.com/
+  emailpad:
+    <<: *base
+    build: {context: ./emailpad, dockerfile: Stack.Dockerfile}
+    volumes: [mail-data:/app/data]
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      <<: *product
+      PORT: "3042"
+      AUTH_MODE: dimarak
+      DIMARAK_SERVICE_SECRET: ${EMAILPAD_SECRET:?required}
+      EMAILPAD_MODE: aws
+      AWS_REGION: ${AWS_REGION:?required}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?required}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?required}
+      SES_CONFIGURATION_SET: ${SES_CONFIGURATION_SET:?required}
+      SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:?required}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:?required}
+  launchpad:
+    <<: *base
+    build: {context: ./vps-launchpad, dockerfile: Stack.Dockerfile}
+    volumes: [launch-data:/app/data]
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      <<: *product
+      PUBLIC_ORIGIN: https://vps.dimarak.com
+      PORT: "3044"
+      DIMARAK_SERVICE_SECRET: ${VPSPAD_SECRET:?required}
+      CLI_PACKAGE_PATH: /app/vps-launchpad-0.20.0.tgz
+volumes:
+  platform-db:
+  identity-db:
+  mail-data:
+  launch-data:
+  certificates:
+  caddy-config:
+
+
