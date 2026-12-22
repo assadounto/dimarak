@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 560" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" opacity=".46">
+ <g id="traces"><path d="M-10 258H130l93-93h92m-325 122h153l93-93h27m-273 122h166l93-93h48m-307 122h180l93-93h74"/><circle cx="321" cy="165" r="6"/><circle cx="269" cy="194" r="6"/><circle cx="303" cy="223" r="6"/><circle cx="343" cy="252" r="6"/></g>
+ <use href="#traces" transform="rotate(180 720 280)"/>
+ <path d="M350 390l5 15 15 5-15 5-5 15-5-15-15-5 15-5zM1070 86l4 12 12 4-12 4-4 12-4-12-12-4 12-4zM1180 170v16m-8-8h16M218 465v16m-8-8h16"/>
+</svg>

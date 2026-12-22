@@ -1,5 +1,5 @@
 import { useState, useEffect, type FormEvent } from "react";
-import { request } from "../../shared/Dashboard";
+import { request } from "../../../packages/ui/Dashboard";
 export const services = {
   postgres: "PostgreSQL",
   redis: "Redis",

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type MouseEvent } from "react";
-import { request } from "../../shared/Dashboard";
+import { request } from "../../../packages/ui/Dashboard";
 import { PlanForm, change, type Draft, type Project } from "./PlanForm";
 import { Operations } from "./Operations";
 import { ImportPlan } from "./ImportPlan";

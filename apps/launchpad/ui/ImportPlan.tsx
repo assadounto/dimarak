@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "../../shared/Dashboard";
+import { request } from "../../../packages/ui/Dashboard";
 import type { Project, Draft, Plan } from "./PlanForm";
 export function ImportPlan({
   plans,

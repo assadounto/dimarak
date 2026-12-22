@@ -5,16 +5,47 @@
     "node": ">=24"
   },
   "scripts": {
-    "setup": "npm --prefix apps/platform ci && npm --prefix apps/emailpad ci && npm --prefix apps ci && npm run build:web",
+    "setup": "npm ci && npm --prefix apps/emailpad ci && npm run build:web",
     "dev:website": "node apps/website/server.mjs",
-    "dev:console": "npm --prefix apps/platform run dev:web",
-    "dev:api": "npm --prefix apps/platform run dev:api",
+    "dev:console": "next dev apps/console --hostname 127.0.0.1 --port 3040",
+    "dev:api": "cd apps/api && tsx --tsconfig tsconfig.json src/main.ts",
     "dev:emailpad": "npm --prefix apps/emailpad start",
     "dev:launchpad": "npm --prefix apps/launchpad run start:web",
-    "typecheck": "npm --prefix apps/platform run typecheck && npm --prefix apps run typecheck",
-    "test": "node --test test/*.test.mjs && npm --prefix apps/platform test && npm --prefix apps/emailpad test && npm --prefix apps/launchpad test",
+    "build:web": "next build apps/website --webpack && node packages/config/distribute.mjs",
+    "build:console": "next build apps/console",
+    "build:api": "tsc -p apps/api",
+    "typecheck": "tsc --noEmit -p apps/website && tsc --noEmit -p apps/console && tsc --noEmit -p apps/api",
+    "test:api": "npm run build:api && cd apps/api && node --test test/*.test.mjs",
+    "test:console": "cd apps/console && node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs && npm run test:api && npm run test:console && npm --prefix apps/emailpad test && npm --prefix apps/launchpad test",
     "check": "npm run build:web && npm run typecheck && npm test",
-    "check:stack": "docker compose config --no-interpolate --quiet",
-    "build:web": "npm --prefix apps run build"
+    "check:stack": "docker compose config --no-interpolate --quiet"
+  },
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.15",
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "cookie": "^1.0.2",
+    "dotenv": "^17.2.0",
+    "lucide-react": "^0.577.0",
+    "next": "^16.0.0",
+    "openid-client": "^6.8.0",
+    "pg": "^8.16.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
   }
 }

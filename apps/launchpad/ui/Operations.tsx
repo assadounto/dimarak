@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { request, Table } from "../../shared/Dashboard";
+import { request, Table } from "../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
 type Job = {
   id: string;

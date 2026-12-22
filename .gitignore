@@ -9,10 +9,10 @@ data/
 node_modules/
 .next/
 *.log
-dist-api/
+dist/
 *.tsbuildinfo
 *.tgz
 next-env.d.ts
 
-/apps/out/
+/apps/website/out/
 /apps/*/web-dist/

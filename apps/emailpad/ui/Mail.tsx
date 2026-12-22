@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Heading, Table, type Workspace } from "../../shared/Dashboard";
+import { Heading, Table, type Workspace } from "../../../packages/ui/Dashboard";
 import { Guide } from "./Guide";
 export type Mail = {
   id: string;

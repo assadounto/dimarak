@@ -41,8 +41,7 @@ services:
   accounts:
     <<: *base
     build:
-      context: ./apps/platform
-      dockerfile: deploy/Accounts.Dockerfile
+      context: ./apps/accounts
     depends_on:
       identity-db: {condition: service_healthy}
     command: ["start","--import-realm"]
@@ -74,8 +73,8 @@ services:
   api:
     <<: *base
     build:
-      context: ./apps/platform
-      dockerfile: deploy/Platform.Dockerfile
+      context: .
+      dockerfile: infra/Dockerfile
       target: api
     depends_on:
       postgres: {condition: service_healthy}
@@ -98,20 +97,20 @@ services:
   console:
     <<: *base
     build:
-      context: ./apps/platform
-      dockerfile: deploy/Platform.Dockerfile
+      context: .
+      dockerfile: infra/Dockerfile
       target: console
     depends_on:
       api: {condition: service_healthy}
   website:
     <<: *base
-    build: {context: ./apps, dockerfile: Frontend.Dockerfile, target: website}
+    build: {context: ., dockerfile: infra/Dockerfile, target: website}
     environment:
       HOST: 0.0.0.0
       PORT: "3050"
   emailpad:
     <<: *base
-    build: {context: ./apps, dockerfile: Frontend.Dockerfile, target: emailpad}
+    build: {context: ., dockerfile: infra/Dockerfile, target: emailpad}
     volumes: [mail-data:/app/data]
     depends_on:
       api: {condition: service_healthy}
@@ -129,7 +128,7 @@ services:
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:?required}
   launchpad:
     <<: *base
-    build: {context: ./apps, dockerfile: Frontend.Dockerfile, target: launchpad}
+    build: {context: ., dockerfile: infra/Dockerfile, target: launchpad}
     volumes: [launch-data:/app/data]
     depends_on:
       api: {condition: service_healthy}

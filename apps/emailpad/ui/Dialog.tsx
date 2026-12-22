@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "../../shared/Dashboard";
+import { request } from "../../../packages/ui/Dashboard";
 import { Badge, date, type Action, type Dashboard, type Incoming } from "./Mail";
 
 const forms = {
