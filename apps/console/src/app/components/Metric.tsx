@@ -1,4 +1,4 @@
-import { ArrowUpRight, type LucideIcon } from "lucide-react";
+import { type LucideIcon } from "lucide-react";
 
 type Props = {
   icon: LucideIcon;
@@ -11,7 +11,7 @@ type Props = {
 
 export function Metric({ icon: Icon, tone, label, count, action, onClick }: Props) {
   return (
-    <article className="metric">
+    <button className="metric" onClick={onClick} aria-label={action + ", " + count}>
       <span className={tone ? "metric-icon " + tone : "metric-icon"}>
         <Icon size={19} />
       </span>
@@ -19,9 +19,6 @@ export function Metric({ icon: Icon, tone, label, count, action, onClick }: Prop
         <small>{label}</small>
         <strong>{count}</strong>
       </div>
-      <button onClick={onClick} aria-label={action}>
-        <ArrowUpRight size={17} />
-      </button>
-    </article>
+    </button>
   );
 }

@@ -33,6 +33,7 @@ export type Member = {
 };
 export type Invitation = { id: string; email: string; expires_at: string };
 export type Activity = { id: string; label: string; created_at: string };
+export type DailyActivity = { day: string; total: number; apps: number; team: number };
 export type Dashboard = {
   account: Account;
   workspaces: Workspace[];
@@ -41,6 +42,7 @@ export type Dashboard = {
   members: Member[];
   invites: Invitation[];
   recent: Activity[];
+  daily?: DailyActivity[];
 };
 export type View = "overview" | "apps" | "workspaces" | "team" | "settings" | "help";
 export type Dialog = {

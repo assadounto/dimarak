@@ -237,6 +237,16 @@ export class Accounts {
             [workspace.id],
           )
         : [];
+    const daily = await this.db.query(
+      `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+        count(*) FILTER (WHERE label LIKE '% preview enabled')::int AS apps,
+        count(*) FILTER (WHERE label LIKE 'Invitation created for %' OR label LIKE '% joined the workspace')::int AS team,
+        count(*)::int AS total
+       FROM activity WHERE workspace_id=$1
+         AND created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') - interval '29 days') AT TIME ZONE 'UTC'
+       GROUP BY 1 ORDER BY 1`,
+      [workspace.id],
+    );
     const recent = await this.db.query(
       "SELECT id,label,created_at FROM activity WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 10",
       [workspace.id],
@@ -252,6 +262,7 @@ export class Accounts {
       members,
       invites,
       recent,
+      daily,
     };
   }
   async createWorkspace(account: Account, input: Record<string, unknown>) {

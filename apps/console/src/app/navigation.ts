@@ -5,14 +5,14 @@ type NavItem = { id: View; label: string; icon: LucideIcon };
 
 export const groups: { label: string; items: NavItem[] }[] = [
   {
-    label: "CONSOLE",
+    label: "Console",
     items: [
-      { id: "overview", label: "Console home", icon: House },
+      { id: "overview", label: "Dashboard", icon: House },
       { id: "apps", label: "Application catalog", icon: Grid2X2 },
     ],
   },
   {
-    label: "MANAGEMENT",
+    label: "Management",
     items: [
       { id: "workspaces", label: "Workspaces", icon: Building2 },
       { id: "team", label: "Team & access", icon: Users },

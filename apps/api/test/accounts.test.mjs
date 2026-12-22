@@ -135,6 +135,8 @@ test(
       b.cookie,
     );
     assert.equal(joined.body.workspace.role, "member");
+    assert.ok(joined.body.daily.some(day => day.team >= 1 && day.total >= day.team));
+    assert.ok(joined.body.daily.some(day => day.apps >= 1));
     const launched = await call(`/workspaces/${id}/apps/emailpad/launch`, "POST", {}, b.cookie);
     assert.equal(launched.status, 201);
     const code = new URL(launched.body.url).searchParams.get('code');
