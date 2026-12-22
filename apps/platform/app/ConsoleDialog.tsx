@@ -1,0 +1,297 @@
+import { ArrowRight, ExternalLink, LockKeyhole, Search, ShieldCheck, Users } from "lucide-react";
+import type { Workspace, Product, Dashboard, View, Dialog } from "./types";
+import { request } from "./request";
+import { ProductIcon, Status, Modal } from "./ui";
+import { nav } from "./navigation";
+
+type Props = {
+  error: string;
+  setError: (message: string) => void;
+  data: Dashboard;
+  workspace: Workspace;
+  owner: boolean;
+  busy: boolean;
+  search: string;
+  createdLink: string;
+  dialog: Dialog;
+  openDialog: (value: Dialog) => void;
+  setDialog: (value: Dialog | null) => void;
+  navigate: (view: View) => void;
+  load: (workspaceId?: string) => Promise<void>;
+  mutate: (action: () => Promise<void>) => Promise<void>;
+  openProduct: (product: Product, workspaceId: string) => Promise<void>;
+  flash: (message: string) => void;
+  setSearch: (value: string) => void;
+  setCreatedLink: (link: string) => void;
+};
+
+export function ConsoleDialog({
+  error,
+  setError,
+  data,
+  workspace,
+  owner,
+  busy,
+  search,
+  createdLink,
+  dialog,
+  openDialog,
+  setDialog,
+  navigate,
+  load,
+  mutate,
+  openProduct,
+  flash,
+  setSearch,
+  setCreatedLink,
+}: Props) {
+  return (
+    <Modal
+      title={
+        dialog.type === "workspace"
+          ? "Create workspace"
+          : dialog.type === "invite"
+            ? "Invite a member"
+            : dialog.type === "search"
+              ? "Search Dimarak"
+              : dialog.product?.name || "Application"
+      }
+      onClose={() => {
+        setDialog(null);
+        setSearch("");
+        setError("");
+      }}
+    >
+      {dialog.type === "workspace" && (
+        <form
+          className="dialog-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const body = Object.fromEntries(new FormData(event.currentTarget));
+            void mutate(async () => {
+              const result = await request<{ id: string }>("/workspaces", "POST", body);
+              setDialog(null);
+              await load(result.id);
+              navigate("overview");
+              flash("Workspace created.");
+            });
+          }}
+        >
+          <p>A workspace keeps your applications and team organized.</p>
+          <label>
+            Workspace name
+            <input name="name" placeholder="e.g. Acme Labs" autoFocus required maxLength={80} />
+          </label>
+          {error && <p className="form-error">{error}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="button secondary" onClick={() => setDialog(null)}>
+              Cancel
+            </button>
+            <button className="button primary" disabled={busy}>
+              Create workspace
+            </button>
+          </div>
+        </form>
+      )}
+      {dialog.type === "invite" &&
+        (createdLink ? (
+          <div className="dialog-form">
+            <p>
+              The invitation is valid for seven days and can be accepted only by the invited email
+              address.
+            </p>
+            <label>
+              Invitation link
+              <input readOnly value={createdLink} />
+            </label>
+            <button
+              className="button primary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(createdLink);
+                flash("Invitation link copied.");
+              }}
+            >
+              Copy invitation link
+            </button>
+          </div>
+        ) : (
+          <form
+            className="dialog-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const body = Object.fromEntries(new FormData(event.currentTarget));
+              void mutate(async () => {
+                const result = await request<{ token: string }>(
+                  `/workspaces/${workspace.id}/invites`,
+                  "POST",
+                  body,
+                );
+                setCreatedLink(`${location.origin}/?invite=${result.token}`);
+                await load(workspace.id);
+              });
+            }}
+          >
+            <p>Create a secure invitation link for a teammate.</p>
+            <label>
+              Email address
+              <input type="email" name="email" placeholder="team@example.com" autoFocus required />
+            </label>
+            <div className="role-info">
+              <Users size={18} /> Member · Can access enabled workspace applications.
+            </div>
+            {error && <p className="form-error">{error}</p>}
+            <div className="dialog-actions">
+              <button type="button" className="button secondary" onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+              <button className="button primary" disabled={busy}>
+                Create invitation
+              </button>
+            </div>
+          </form>
+        ))}
+      {dialog.type === "product" && dialog.product && (
+        <div className="dialog-form product-detail">
+          <div className="product-detail-head">
+            <ProductIcon product={dialog.product} />
+            <div>
+              <p className="product-category">{dialog.product.category}</p>
+              <h3>{dialog.product.name}</h3>
+            </div>
+            <Status
+              tone={
+                dialog.product.enabled ? "green" : dialog.product.available ? "amber" : "neutral"
+              }
+            >
+              {dialog.product.enabled ? "Enabled" : dialog.product.stage}
+            </Status>
+          </div>
+          <p>{dialog.product.description}</p>
+          <div className="detail-status">
+            <strong>Workspace</strong>
+            <span>{workspace.name}</span>
+          </div>
+          <div className="detail-status">
+            <strong>Access</strong>
+            <span>
+              {dialog.product.enabled
+                ? "Preview enabled"
+                : dialog.product.available
+                  ? "Available to enable"
+                  : "In development"}
+            </span>
+          </div>
+          {dialog.product.connected ? (
+            <p className="dev-note">
+              <ShieldCheck size={16} /> Secure sign-in with Dimarak Accounts. Each workspace has its
+              own application data.
+            </p>
+          ) : (
+            dialog.product.available && (
+              <p className="dev-note">
+                <LockKeyhole size={16} /> App previews use their existing authentication until
+                single sign-on integration is completed.
+              </p>
+            )
+          )}
+          {error && <p className="form-error">{error}</p>}
+          <div className="dialog-actions">
+            <button className="button secondary" onClick={() => setDialog(null)}>
+              Close
+            </button>
+            {dialog.product.enabled && dialog.product.connected ? (
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() => openProduct(dialog.product!, workspace.id)}
+              >
+                Open {dialog.product.name} <ExternalLink size={16} />
+              </button>
+            ) : dialog.product.enabled && dialog.product.url ? (
+              <a
+                href={dialog.product.url}
+                target="_blank"
+                rel="noreferrer"
+                className="button primary"
+              >
+                Open preview <ExternalLink size={16} />
+              </a>
+            ) : dialog.product.available && !dialog.product.enabled && owner ? (
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() =>
+                  mutate(async () => {
+                    await request(
+                      `/workspaces/${workspace.id}/apps/${dialog.product!.slug}`,
+                      "POST",
+                      {},
+                    );
+                    const active = { ...dialog.product!, enabled: true };
+                    await load(workspace.id);
+                    setDialog({ type: "product", product: active });
+                    flash(`${active.name} preview enabled.`);
+                  })
+                }
+              >
+                Enable preview
+              </button>
+            ) : (
+              <span className="small-note">
+                {dialog.product.enabled
+                  ? "Preview URL pending"
+                  : dialog.product.available
+                    ? "Ask your workspace owner"
+                    : "Coming soon"}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+      {dialog.type === "search" && (
+        <div className="dialog-form">
+          <label className="search-input dialog-search">
+            <Search size={18} />
+            <input
+              autoFocus
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search apps or console pages"
+            />
+          </label>
+          <div className="search-results">
+            {nav
+              .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
+              .map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setDialog(null);
+                    navigate(item.id);
+                  }}
+                >
+                  <item.icon size={18} />
+                  <span>{item.label}</span>
+                  <ArrowRight size={15} />
+                </button>
+              ))}
+            {data.products
+              .filter((product) =>
+                `${product.name} ${product.category}`.toLowerCase().includes(search.toLowerCase()),
+              )
+              .map((product) => (
+                <button key={product.slug} onClick={() => openDialog({ type: "product", product })}>
+                  <ProductIcon product={product} />
+                  <span>
+                    {product.name}
+                    <small>{product.category}</small>
+                  </span>
+                  <ArrowRight size={15} />
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}

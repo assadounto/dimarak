@@ -1,12 +1,9 @@
-import "dotenv/config";
-import "reflect-metadata";
 import {
   BadRequestException,
   Body,
   Controller,
   Get,
   Inject,
-  Module,
   Param,
   Patch,
   Post,
@@ -15,27 +12,18 @@ import {
   Res,
   UnauthorizedException,
 } from "@nestjs/common";
-import { NestFactory } from "@nestjs/core";
 import { parse, serialize } from "cookie";
 import { Accounts, type Account } from "./accounts.js";
-import { openDatabase } from "./database.js";
 import { IdentityProvider } from "./oidc.js";
 import { AppAccess } from "./app-access.js";
-import {
-  mode,
-  origin,
-  secureCookie,
-  cookieName,
-  oidcCookie,
-  socialProviders,
-} from "./config.js";
+import { mode, origin, secureCookie, cookieName, oidcCookie, socialProviders } from "./config.js";
 
-type Request = {
+export type Request = {
   headers: Record<string, string | undefined>;
   originalUrl: string;
   method: string;
 };
-type Response = {
+export type Response = {
   setHeader(name: string, value: string | string[]): void;
   redirect(url: string): void;
   status(code: number): Response;
@@ -65,7 +53,7 @@ const objectBody = (input: unknown): Record<string, unknown> => {
 };
 
 @Controller("api")
-class PlatformController {
+export class PlatformController {
   constructor(
     @Inject("ACCOUNTS") private readonly accounts: Accounts,
     @Inject("OIDC") private readonly oidc: IdentityProvider,
@@ -73,20 +61,15 @@ class PlatformController {
   ) {}
   private async user(req: Request) {
     const account = await this.accounts.session(cookies(req)[cookieName]);
-    if (!account)
-      throw new UnauthorizedException("Sign in to Dimarak Accounts.");
+    if (!account) throw new UnauthorizedException("Sign in to Dimarak Accounts.");
     return account;
   }
   private async login(account: Account, res: Response) {
-    res.setHeader(
-      "Set-Cookie",
-      sessionCookie(await this.accounts.createSession(account)),
-    );
+    res.setHeader("Set-Cookie", sessionCookie(await this.accounts.createSession(account)));
     return { account: await this.accounts.profile(account) };
   }
   private requireDemo() {
-    if (mode !== "demo")
-      throw new BadRequestException("Use Dimarak Accounts sign-in.");
+    if (mode !== "demo") throw new BadRequestException("Use Dimarak Accounts sign-in.");
   }
 
   @Get("health") health() {
@@ -123,22 +106,14 @@ class PlatformController {
     @Query("provider") provider: string,
     @Res() res: Response,
   ) {
-    if (mode !== "oidc")
-      throw new BadRequestException("OIDC is not configured in demo mode.");
+    if (mode !== "oidc") throw new BadRequestException("OIDC is not configured in demo mode.");
     const result = await this.oidc.begin(returnPath, provider);
     res.setHeader("Set-Cookie", flowCookie(result.state));
     res.redirect(result.url);
   }
-  @Get("auth/oidc/callback") async finishOidc(
-    @Req() req: Request,
-    @Res() res: Response,
-  ) {
-    if (mode !== "oidc")
-      throw new BadRequestException("OIDC is not configured in demo mode.");
-    const result = await this.oidc.finish(
-      req.originalUrl,
-      cookies(req)[oidcCookie],
-    );
+  @Get("auth/oidc/callback") async finishOidc(@Req() req: Request, @Res() res: Response) {
+    if (mode !== "oidc") throw new BadRequestException("OIDC is not configured in demo mode.");
+    const result = await this.oidc.finish(req.originalUrl, cookies(req)[oidcCookie]);
     const account = await this.accounts.ensureIdentity(
       result.issuer,
       result.subject,
@@ -159,37 +134,21 @@ class PlatformController {
     res.setHeader("Set-Cookie", sessionCookie("", 0));
     return { redirect: mode === "oidc" ? await this.oidc.logoutUrl() : null };
   }
-  @Get("dashboard") async dashboard(
-    @Req() req: Request,
-    @Query("workspace") workspace?: string,
-  ) {
+  @Get("dashboard") async dashboard(@Req() req: Request, @Query("workspace") workspace?: string) {
     return this.accounts.dashboard(await this.user(req), workspace);
   }
-  @Patch("account") async updateProfile(
-    @Req() req: Request,
-    @Body() body: unknown,
-  ) {
+  @Patch("account") async updateProfile(@Req() req: Request, @Body() body: unknown) {
     return this.accounts.updateProfile(await this.user(req), objectBody(body));
   }
-  @Post("workspaces") async createWorkspace(
-    @Req() req: Request,
-    @Body() body: unknown,
-  ) {
-    return this.accounts.createWorkspace(
-      await this.user(req),
-      objectBody(body),
-    );
+  @Post("workspaces") async createWorkspace(@Req() req: Request, @Body() body: unknown) {
+    return this.accounts.createWorkspace(await this.user(req), objectBody(body));
   }
   @Patch("workspaces/:id") async renameWorkspace(
     @Req() req: Request,
     @Param("id") id: string,
     @Body() body: unknown,
   ) {
-    return this.accounts.renameWorkspace(
-      await this.user(req),
-      id,
-      objectBody(body),
-    );
+    return this.accounts.renameWorkspace(await this.user(req), id, objectBody(body));
   }
   @Post("workspaces/:id/apps/:slug") async enableApplication(
     @Req() req: Request,
@@ -198,27 +157,51 @@ class PlatformController {
   ) {
     return this.accounts.enableApplication(await this.user(req), id, slug);
   }
-  @Post("workspaces/:id/apps/:slug/launch") async launch(@Req() req:Request,@Param("id") id:string,@Param("slug") slug:string) {
-    return this.appAccess.launch(cookies(req)[cookieName],id,slug);
+  @Post("workspaces/:id/apps/:slug/launch") async launch(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Param("slug") slug: string,
+  ) {
+    return this.appAccess.launch(cookies(req)[cookieName], id, slug);
   }
-  @Post("internal/:slug/redeem") async redeem(@Req() req:Request,@Param("slug") slug:string,@Body() body:unknown) {
+  @Post("internal/:slug/redeem") async redeem(
+    @Req() req: Request,
+    @Param("slug") slug: string,
+    @Body() body: unknown,
+  ) {
     this.appAccess.authorize(slug, req.headers.authorization);
     return this.appAccess.redeem(slug, objectBody(body).code);
   }
-  @Post("internal/:slug/access") async access(@Req() req:Request,@Param("slug") slug:string,@Body() body:unknown) {
+  @Post("internal/:slug/access") async access(
+    @Req() req: Request,
+    @Param("slug") slug: string,
+    @Body() body: unknown,
+  ) {
     this.appAccess.authorize(slug, req.headers.authorization);
     return this.appAccess.check(slug, objectBody(body).grant);
   }
-  @Post("internal/:slug/navigation") async navigation(@Req() req:Request,@Param("slug") slug:string,@Body() body:unknown) {
+  @Post("internal/:slug/navigation") async navigation(
+    @Req() req: Request,
+    @Param("slug") slug: string,
+    @Body() body: unknown,
+  ) {
     this.appAccess.authorize(slug, req.headers.authorization);
     return this.appAccess.navigation(slug, objectBody(body).grant);
   }
-  @Post("internal/:slug/switch") async switchApp(@Req() req:Request,@Param("slug") slug:string,@Body() body:unknown) {
+  @Post("internal/:slug/switch") async switchApp(
+    @Req() req: Request,
+    @Param("slug") slug: string,
+    @Body() body: unknown,
+  ) {
     this.appAccess.authorize(slug, req.headers.authorization);
     const input = objectBody(body);
     return this.appAccess.switchApp(slug, input.grant, input.target);
   }
-  @Post("internal/:slug/workspace") async workspaceAccess(@Req() req:Request,@Param("slug") slug:string,@Body() body:unknown) {
+  @Post("internal/:slug/workspace") async workspaceAccess(
+    @Req() req: Request,
+    @Param("slug") slug: string,
+    @Body() body: unknown,
+  ) {
     this.appAccess.authorize(slug, req.headers.authorization);
     return this.appAccess.checkWorkspace(slug, objectBody(body).workspaceId);
   }
@@ -236,69 +219,7 @@ class PlatformController {
   ) {
     return this.accounts.revokeInvite(await this.user(req), id, inviteId);
   }
-  @Post("invites/accept") async accept(
-    @Req() req: Request,
-    @Body() body: unknown,
-  ) {
-    return this.accounts.acceptInvite(
-      await this.user(req),
-      objectBody(body).token,
-    );
+  @Post("invites/accept") async accept(@Req() req: Request, @Body() body: unknown) {
+    return this.accounts.acceptInvite(await this.user(req), objectBody(body).token);
   }
 }
-
-async function bootstrap() {
-  const host = process.env.API_HOST || "127.0.0.1";
-  if (mode === "demo" && host !== "127.0.0.1" && host !== "localhost")
-    throw new Error("Demo authentication must bind to loopback.");
-  if (mode === "oidc" && !process.env.DATABASE_URL)
-    throw new Error("OIDC mode requires DATABASE_URL.");
-  const db = await openDatabase();
-  @Module({
-    controllers: [PlatformController],
-    providers: [
-      { provide: "ACCOUNTS", useValue: new Accounts(db) },
-      { provide: "OIDC", useValue: new IdentityProvider(db) },
-      { provide: "APP_ACCESS", useValue: new AppAccess(db) },
-    ],
-  })
-  class PlatformModule {}
-  const app = await NestFactory.create(PlatformModule, {
-    logger: ["error", "warn", "log"],
-  });
-  app.use((req: Request, res: Response, next: () => void) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    if (
-      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.headers.origin &&
-      req.headers.origin !== origin
-    ) {
-      res.status(403).json({ message: "Invalid request origin." });
-      return;
-    }
-    if (
-      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.headers["sec-fetch-site"] === "cross-site"
-    ) {
-      res.status(403).json({ message: "Cross-site request blocked." });
-      return;
-    }
-    next();
-  });
-  await app.listen(Number(process.env.API_PORT || 4100), host);
-  console.log(
-    `Dimarak API (${mode}) at http://${host}:${process.env.API_PORT || 4100}`,
-  );
-  const stop = async () => {
-    await app.close();
-    await db.close();
-    process.exit(0);
-  };
-  process.on("SIGTERM", stop);
-  process.on("SIGINT", stop);
-}
-bootstrap().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});

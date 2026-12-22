@@ -1,0 +1,64 @@
+import "dotenv/config";
+import "reflect-metadata";
+import { Module } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { Accounts } from "./accounts.js";
+import { openDatabase } from "./database.js";
+import { IdentityProvider } from "./oidc.js";
+import { AppAccess } from "./app-access.js";
+import { mode, origin } from "./config.js";
+import { PlatformController, type Request, type Response } from "./controller.js";
+
+async function bootstrap() {
+  const host = process.env.API_HOST || "127.0.0.1";
+  if (mode === "demo" && host !== "127.0.0.1" && host !== "localhost")
+    throw new Error("Demo authentication must bind to loopback.");
+  if (mode === "oidc" && !process.env.DATABASE_URL)
+    throw new Error("OIDC mode requires DATABASE_URL.");
+  const db = await openDatabase();
+  @Module({
+    controllers: [PlatformController],
+    providers: [
+      { provide: "ACCOUNTS", useValue: new Accounts(db) },
+      { provide: "OIDC", useValue: new IdentityProvider(db) },
+      { provide: "APP_ACCESS", useValue: new AppAccess(db) },
+    ],
+  })
+  class PlatformModule {}
+  const app = await NestFactory.create(PlatformModule, {
+    logger: ["error", "warn", "log"],
+  });
+  app.use((req: Request, res: Response, next: () => void) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      req.headers.origin &&
+      req.headers.origin !== origin
+    ) {
+      res.status(403).json({ message: "Invalid request origin." });
+      return;
+    }
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      req.headers["sec-fetch-site"] === "cross-site"
+    ) {
+      res.status(403).json({ message: "Cross-site request blocked." });
+      return;
+    }
+    next();
+  });
+  await app.listen(Number(process.env.API_PORT || 4100), host);
+  console.log(`Dimarak API (${mode}) at http://${host}:${process.env.API_PORT || 4100}`);
+  const stop = async () => {
+    await app.close();
+    await db.close();
+    process.exit(0);
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+}
+bootstrap().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
