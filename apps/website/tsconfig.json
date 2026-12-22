@@ -9,9 +9,8 @@
   },
   "include": [
     "next-env.d.ts",
-    "pages/**/*.tsx",
-    "*.tsx",
-    "*.ts",
+    "src/**/*.tsx",
+    "src/**/*.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

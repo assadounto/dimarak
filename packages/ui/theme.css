@@ -1,10 +1,6 @@
 @layer theme, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../apps/website/pages";
-@source "../../apps/website/*.tsx";
-@source "../../apps/emailpad/ui";
-@source "../../apps/launchpad/ui";
 @source "./*.tsx";
 @theme {
   --color-dimarak: #1659c7;

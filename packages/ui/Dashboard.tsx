@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
-import Head from "next/head";
 import type { Workspace, Navigation, Session, Product } from "../types/dashboard";
 export type { Workspace } from "../types/dashboard";
 const names = { emailpad: "EmailPad", vpspad: "VPS Launchpad" };
@@ -339,15 +338,5 @@ export function AppBar({ product }: { product: Product }) {
         </div>
       </div>
     </header>
-  );
-}
-export function ProductPage({ product, children }: { product: Product; children: ReactNode }) {
-  return (
-    <>
-      <Head>
-        <title>{names[product] + " | Dimarak"}</title>
-      </Head>
-      {children}
-    </>
   );
 }

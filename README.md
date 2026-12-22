@@ -16,24 +16,24 @@ Start the API and console in separate terminals. With the default local settings
 | `npm run dev:emailpad` | EmailPad server |
 | `npm run dev:launchpad` | Launchpad web app |
 
-After editing the website or product UIs, run `npm run build:web` and refresh the page. The Next.js Pages Router generates the public site, EmailPad and Launchpad with TypeScript and Tailwind 4. Each Node server serves its own export at the root of its domain. For new pages, add a route to `packages/config/distribute.mjs`. Exports in `apps/*/web-dist` are generated and excluded from Git.
+All four frontends use the Next.js App Router, TypeScript and Tailwind 4. Add a route in the relevant app’s `src/app/<route>/page.tsx`. The console runs with Next.js. The website, EmailPad and Launchpad each export to their own generated `web-dist/` folder, served by their Node server.
 
-The product screens start in `apps/emailpad/ui/App.tsx` and `apps/launchpad/ui/App.tsx`. Their entry files in `apps/website/pages/` let Next.js build all three static frontends together.
+After editing a static frontend, run `npm run build:website`, `npm run build:emailpad` or `npm run build:launchpad` and restart that server to pick up the new assets. Use `npm run build:web` to build all three.
 
-The account console uses its own Next.js App Router build. Launchpad's web server requires `DIMARAK_SERVICE_SECRET` and a working account API. For local development use separate test credentials.
+Launchpad's web server requires `DIMARAK_SERVICE_SECRET` and a working account API. For local development use separate test credentials.
 
 ## Where to make changes
 
 | Directory | Responsibility |
 | --- | --- |
-| [apps/website/pages](apps/website/pages) | Public routes, EmailPad and Launchpad page entry points |
+| [apps/website/src/app](apps/website/src/app) | Public website routes and metadata |
 | [packages/ui](packages/ui) | Shared sign-in, navigation, tables and Tailwind theme |
-| [apps/website](apps/website) | Public pages, site styles and assets |
-| [apps/console/app](apps/console/app) | Console navigation and session state in `page.tsx`, screens in `views/`, reusable controls in `components/` |
+| [apps/website](apps/website) | Components in `src/components/`, styles in `src/styles/` and assets in `public/` |
+| [apps/console/src/app](apps/console/src/app) | Console navigation and session state in `page.tsx`, screens in `views/`, reusable controls in `components/` |
 | [apps/api/src](apps/api/src) | Server startup in `main.ts`, HTTP endpoints in `controller.ts`, account and access rules in separate modules |
 | [apps/accounts](apps/accounts) | Keycloak realm, themes and login checks |
-| [apps/emailpad](apps/emailpad) | React mail screens in `ui/`, delivery and mailbox APIs in `src/` |
-| [apps/launchpad](apps/launchpad) | CLI in `cli/`, backend in `web/`, React screens and forms in `ui/`, VPS helpers in `server/` |
+| [apps/emailpad](apps/emailpad) | React mail screens in `src/components/`, delivery and mailbox APIs in `src/` |
+| [apps/launchpad](apps/launchpad) | CLI in `cli/`, backend in `web/`, React screens and forms in `src/components/`, VPS helpers in `server/` |
 | [packages/config](packages/config) | Shared TypeScript and PostCSS settings, static export and serving helpers |
 | [packages/types](packages/types) | Shared workspace, session and navigation types |
 | [infra/Dockerfile](infra/Dockerfile) | Docker targets for the five Node services |
@@ -41,7 +41,7 @@ The account console uses its own Next.js App Router build. Launchpad's web serve
 
 ## Extending the console
 
-- Build a screen in `apps/console/app/views/`. Use the shared panels, tables, metrics and product grid in `components/`. Navigation groups live in `navigation.ts`.
+- Build a screen in `apps/console/src/app/views/`. Use the shared panels, tables, metrics and product grid in `components/`. Navigation groups live in `navigation.ts`.
 - Register products in `apps/api/src/catalog.ts`. Use the environment variable name in `secretKey`, or `null` for an unconnected product. Keep the value on the server. A live integration also needs a service, matching environment variables, routing and deployment checks.
 - Run Launchpad through its existing entry points, `launchpad.mjs` and `web.mjs`. Its Node tests live under `apps/launchpad/test/`. Run the Python scripts there on Linux to check VPS helpers.
 

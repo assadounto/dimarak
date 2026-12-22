@@ -2,7 +2,7 @@
   "files.exclude": {
     "**/.next": true,
     "**/node_modules": true,
-    "apps/website/out": true,
+    "apps/*/out": true,
     "apps/*/web-dist": true,
     "apps/api/dist": true,
     "**/next-env.d.ts": true,

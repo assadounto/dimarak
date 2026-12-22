@@ -37,10 +37,14 @@ test('dashboard and API send, idempotency, suppression and key revocation', asyn
   });
   const url = await listening;
   const post = (path,data,headers={}) => fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
-  assert.equal((await fetch(url)).status,200);
-  const html = await (await fetch(url)).text();
+  const home = await fetch(url);
+  assert.equal(home.status,200);
+  const policy = home.headers.get('content-security-policy');
+  assert.match(policy, /script-src 'self' 'sha256-/);
+  assert.doesNotMatch(policy, /unsafe-inline/);
+  const html = await home.text();
   assert.match(html,/EmailPad/);
-  const chunk = html.match(/src="(\/_next\/static\/chunks\/pages\/emailpad-[^"]+\.js)"/);
+  const chunk = html.match(/src="(\/_next\/static\/chunks\/app\/page-[^"]+\.js)"/);
   assert.ok(chunk);
   assert.equal((await fetch(url+chunk[1])).status,200);
   const key=await (await post('/api/keys',{name:'Test'})).json();

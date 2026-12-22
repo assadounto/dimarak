@@ -4,8 +4,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "tsx/esm";
 
-const { Auth } = await import("../app/views/Auth.tsx");
-const { ConsoleDialog } = await import("../app/components/ConsoleDialog.tsx");
+const { Auth } = await import("../src/app/views/Auth.tsx");
+const { ConsoleDialog } = await import("../src/app/components/ConsoleDialog.tsx");
 
 const account = { name: "Alex Smith", email: "alex@example.com", created_at: "2026-01-01" };
 const workspace = { id: "demo", name: "Demo", role: "owner", created_at: "2026-01-01" };
@@ -38,7 +38,7 @@ for (const [name, heading] of Object.entries({
   Help: "Using the console",
 })) {
   test("renders " + name, async () => {
-    const view = await import("../app/views/" + name + ".tsx");
+    const view = await import("../src/app/views/" + name + ".tsx");
     const html = renderToStaticMarkup(createElement(view[name], props));
     assert.ok(html.includes(heading), heading);
   });
@@ -69,7 +69,7 @@ test("search dialog lists matching navigation links", () => {
 });
 
 test("navigation shows only the requested menu", async () => {
-  const { ConsoleNavigation } = await import("../app/components/ConsoleNavigation.tsx");
+  const { ConsoleNavigation } = await import("../src/app/components/ConsoleNavigation.tsx");
   for (const [menu, heading] of [
     ["apps", "app-switch-menu"],
     ["activity", "activity-popover"],
@@ -83,7 +83,7 @@ test("navigation shows only the requested menu", async () => {
 });
 
 test("workspace members cannot edit the workspace name", async () => {
-  const { Settings } = await import("../app/views/Settings.tsx");
+  const { Settings } = await import("../src/app/views/Settings.tsx");
   const html = renderToStaticMarkup(
     createElement(Settings, {
       ...props,
@@ -105,7 +105,7 @@ test("overview and catalog use the same product card", async () => {
     icon: "mail",
   };
   for (const name of ["Overview", "Catalog"]) {
-    const view = await import("../app/views/" + name + ".tsx");
+    const view = await import("../src/app/views/" + name + ".tsx");
     const html = renderToStaticMarkup(
       createElement(view[name], { ...props, enabled: [product], filtered: [product] }),
     );

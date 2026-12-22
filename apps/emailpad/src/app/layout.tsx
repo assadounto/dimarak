@@ -1,0 +1,14 @@
+import type { Metadata } from "next";
+import "../styles/globals.css";
+import "../styles/style.css";
+import "../../../../packages/ui/shell.css";
+
+export const metadata: Metadata = { title: "EmailPad | Dimarak" };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body id="top">{children}</body>
+    </html>
+  );
+}

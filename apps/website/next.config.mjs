@@ -1,7 +1,1 @@
-export default {
-  experimental: { externalDir: true },
-  output: "export",
-  poweredByHeader: false,
-  reactStrictMode: true,
-  images: { unoptimized: true },
-};
+export { default } from "../../packages/config/static-next.mjs";

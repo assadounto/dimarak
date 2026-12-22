@@ -8,8 +8,9 @@ for (const app of ["website", "emailpad", "launchpad"]) {
     test(app + " exports " + page + " with local assets", () => {
       const dir = new URL("../apps/" + app + "/web-dist/", import.meta.url);
       const html = readFileSync(new URL(page + ".html", dir), "utf8");
-      assert.match(html, /<title[^>]*>[^<]+<\/title>/);
-      assert.match(html, /__NEXT_DATA__/);
+      assert.match(html, /<title[^>]*>[^<]+ \| Dimarak<\/title>/);
+      assert.match(html, /self\.__next_f/);
+      assert.match(html, /href="\/_next\/static\/[^"]+\.css"/);
       if (app === "website") assert.match(html, /<h1\b/);
       for (const [, file] of html.matchAll(
         /(?:src|href)="\/((?:assets\/|_next\/)[^"?#]+|[^"/]+\.css)"/g,
