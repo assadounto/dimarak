@@ -1,0 +1,19 @@
+{
+  "name": "dimarak",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "npm --prefix apps/platform ci && npm --prefix apps/emailpad ci",
+    "dev:website": "node apps/website/server.mjs",
+    "dev:console": "npm --prefix apps/platform run dev:web",
+    "dev:api": "npm --prefix apps/platform run dev:api",
+    "dev:emailpad": "npm --prefix apps/emailpad start",
+    "dev:launchpad": "npm --prefix apps/launchpad run start:web",
+    "typecheck": "npm --prefix apps/platform run typecheck",
+    "test": "node --test test/*.test.mjs && npm --prefix apps/platform test && npm --prefix apps/emailpad test && npm --prefix apps/launchpad test",
+    "check": "npm run typecheck && npm test",
+    "check:stack": "docker compose config --no-interpolate --quiet"
+  }
+}

@@ -12,3 +12,4 @@ node_modules/
 dist-api/
 *.tsbuildinfo
 *.tgz
+next-env.d.ts

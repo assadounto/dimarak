@@ -13,7 +13,7 @@ x-product: &product
 services:
   proxy:
     <<: *base
-    build: ./dimarak-platform/deploy/proxy
+    build: ./infra/proxy
     ports: ["80:80", "443:443"]
     volumes: [certificates:/data, caddy-config:/config]
   postgres:
@@ -41,7 +41,7 @@ services:
   accounts:
     <<: *base
     build:
-      context: ./dimarak-platform
+      context: ./apps/platform
       dockerfile: deploy/Accounts.Dockerfile
     depends_on:
       identity-db: {condition: service_healthy}
@@ -74,7 +74,7 @@ services:
   api:
     <<: *base
     build:
-      context: ./dimarak-platform
+      context: ./apps/platform
       dockerfile: deploy/Platform.Dockerfile
       target: api
     depends_on:
@@ -98,21 +98,21 @@ services:
   console:
     <<: *base
     build:
-      context: ./dimarak-platform
+      context: ./apps/platform
       dockerfile: deploy/Platform.Dockerfile
       target: console
     depends_on:
       api: {condition: service_healthy}
   website:
     <<: *base
-    build: {context: ./dimarak-public, dockerfile: Stack.Dockerfile}
+    build: {context: ./apps/website, dockerfile: Stack.Dockerfile}
     environment:
       HOST: 0.0.0.0
       PORT: "3050"
       CONSOLE_URL: https://apps.dimarak.com/
   emailpad:
     <<: *base
-    build: {context: ./emailpad, dockerfile: Stack.Dockerfile}
+    build: {context: ./apps/emailpad, dockerfile: Stack.Dockerfile}
     volumes: [mail-data:/app/data]
     depends_on:
       api: {condition: service_healthy}
@@ -130,7 +130,7 @@ services:
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:?required}
   launchpad:
     <<: *base
-    build: {context: ./vps-launchpad, dockerfile: Stack.Dockerfile}
+    build: {context: ./apps/launchpad, dockerfile: Stack.Dockerfile}
     volumes: [launch-data:/app/data]
     depends_on:
       api: {condition: service_healthy}

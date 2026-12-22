@@ -1,39 +1,37 @@
-# Dimarak deployment sources
+# Dimarak
 
-This repository contains the deployment sources for Dimarak's website, console, accounts, API, EmailPad, VPS Launchpad, proxy and two databases. It excludes live data, server credentials, Git history and local build products.
+Dimarak runs the public website, account console, EmailPad and VPS Launchpad from one repository.
 
-## First release
+## Run locally
 
-Keep compose.yaml and launchpad.stack.json at the repository root. With the updated VPS Launchpad CLI, run `vps-launchpad setup`, select **Multi-service project → GitHub repository → Monorepo**, then choose this repository and its deployment branch. Confirm all nine services and the expected hostnames. Select the VPS, save the project, check the proxy and configure the server environment.
+Use Node.js 24 or later and npm. From the repository root, run `npm run setup` once to install the platform and EmailPad dependencies from their lockfiles. Each app keeps its own Docker build context.
 
-Run `vps-launchpad deploy --all --project=dimarak --dry-run` to fetch and preview the saved GitHub stack. For an interactive release use `vps-launchpad deploy` and review the commit before confirming. The CLI uses the GitHub CLI login and normal SSH access. No automated release runs when you push.
+Start the API and console in separate terminals. With the default local settings you can sign in using demo mode at [127.0.0.1:3040](http://127.0.0.1:3040). Keep demo mode on loopback.
 
-## Layout
+| Command | Starts |
+| --- | --- |
+| `npm run dev:api` | NestJS API on port 4100 |
+| `npm run dev:console` | Next.js console on port 3040 |
+| `npm run dev:website` | Public website on port 3050 |
+| `npm run dev:emailpad` | EmailPad server |
+| `npm run dev:launchpad` | Launchpad web app |
 
-- dimarak-public serves the public site.
-- dimarak-platform contains the Next.js console, NestJS API, Keycloak realm, theme and proxy routes.
-- emailpad contains the email service.
-- vps-launchpad contains the connected web app and CLI.
+## Where to make changes
 
-Keep production values on the VPS in ~/.vps-launchpad/stacks/dimarak/.env. Configure DNS, verified account mail, AWS email delivery and authentication providers separately. Use the CLI to stage and deploy. Direct Compose invocation bypasses shared-proxy detection. The deployment sources do not include production data, migrations from the local demo, or offsite backups.
+| Directory | Responsibility |
+| --- | --- |
+| [apps/website](apps/website) | Public pages, site styles and assets |
+| [apps/platform/app](apps/platform/app) | Console navigation and session state in `page.tsx`, one component per view, shared controls in `ui.tsx` |
+| [apps/platform/api](apps/platform/api) | Server startup in `main.ts`, HTTP endpoints in `controller.ts`, account and access rules in separate modules |
+| [apps/platform/deploy](apps/platform/deploy) | Platform builds, account realm and login checks |
+| [apps/emailpad](apps/emailpad) | Email service and delivery integrations |
+| [apps/launchpad](apps/launchpad) | Launchpad CLI and web app |
+| [infra/proxy](infra/proxy) | Shared Caddy gateway |
 
-## Upgrade an existing installation to 0.21.0
+## Check changes
 
-Use the updated Launchpad CLI and run `vps-launchpad deploy`. Select the saved GitHub project. Review the deployment files and select **Set up or refresh Server Owner access** once to approve the updated Compose and Dockerfiles. Keep the existing owner, host and SSH port. Then choose **Deploy everything**. Launchpad detects an existing shared proxy automatically. Preserve the server environment and the PostgreSQL volumes. Back up settings and persistent data before rolling out a release.
+- `npm run check` type-checks the platform and runs website, platform, EmailPad and Launchpad tests.
+- `npm run check:stack` validates the Compose file with Docker Compose.
+- `vps-launchpad deploy --all --dry-run` previews the local stack from this directory without connecting to a VPS.
 
-After approval, preview with `vps-launchpad deploy --all --project=dimarak --dry-run`. Deploy the approved source with `vps-launchpad deploy --all --project=dimarak`. Future changes to pinned Dockerfiles, Compose, Caddy or HTTPS checks require fresh approval.
-
-## Accounts and first-time setup
-
-Use the root `.env.example` as a private input template. Copy it outside the repository and import it with **Check or fill server settings (.env)**. For a fresh stack the CLI generates four internal secrets. Supply a strong Keycloak administrator password, SMTP credentials, and the EmailPad AWS settings. The sender must be verified in the SMTP service. Keep SMTP credentials separate from AWS API keys.
-
-For a new Keycloak database, configure the desired providers before first boot. Use the following callback URLs in the provider consoles.
-
-| Provider | Settings | Authorized callback |
-| --- | --- | --- |
-| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://accounts.dimarak.com/realms/dimarak/broker/google/endpoint` |
-| GitHub | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `https://accounts.dimarak.com/realms/dimarak/broker/github/endpoint` |
-
-Set `OIDC_SOCIAL_PROVIDERS=google,github` to display both buttons. For one provider, enter only that alias and its credential pair. For email-only login leave all five settings blank. Incomplete pairs stop startup. Keycloak imports the realm once. After onboarding, protect and back up the identity database and manage provider rotations through the Keycloak administration console.
-
-On an existing VPS, keep the current provider list and existing Keycloak database. No new client secrets are required for already configured providers. Adding credentials to the import template will not modify an existing realm. The accounts health check requests the actual login form and checks for the advertised providers. This does not verify OAuth consent, email delivery or AWS permissions.
+Keep `compose.yaml` and `launchpad.stack.json` at the root. Use the [deployment guide](docs/deployment.md) for GitHub releases, existing VPS upgrades and social login setup. Keep live settings and credentials outside Git.
