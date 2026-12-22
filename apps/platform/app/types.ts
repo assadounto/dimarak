@@ -47,3 +47,20 @@ export type Dialog = {
   type: "workspace" | "invite" | "product" | "search";
   product?: Product;
 };
+
+export type ConsoleProps = {
+  data: Dashboard;
+  account: Account;
+  workspace: Workspace;
+  owner: boolean;
+  enabled: Product[];
+  busy: boolean;
+  mode: "demo" | "oidc";
+  navigate: (view: View) => void;
+  openDialog: (value: Dialog) => void;
+  openProduct: (product: Product, workspaceId: string) => Promise<void>;
+  load: (workspaceId?: string) => Promise<void>;
+  logout: () => Promise<void>;
+  mutate: (action: () => Promise<void>) => Promise<void>;
+  flash: (message: string) => void;
+};

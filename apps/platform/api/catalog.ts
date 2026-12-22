@@ -1,4 +1,4 @@
-export const products = [
+const catalog = [
   {
     slug: "emailpad",
     name: "EmailPad",
@@ -10,7 +10,7 @@ export const products = [
     stage: "Developer preview",
     available: true,
     url: process.env.EMAILPAD_URL || "http://127.0.0.1:3042",
-    connected: (process.env.EMAILPAD_SERVICE_SECRET || "").length >= 32,
+    secretKey: "EMAILPAD_SERVICE_SECRET",
   },
   {
     slug: "vpspad",
@@ -23,32 +23,41 @@ export const products = [
     stage: "Developer preview",
     available: true,
     url: process.env.VPSPAD_URL || "http://127.0.0.1:3044",
-    connected: (process.env.VPSPAD_SERVICE_SECRET || "").length >= 32,
+    secretKey: "VPSPAD_SERVICE_SECRET",
   },
   {
     slug: "storage",
     name: "Cloud Storage",
     category: "Storage",
-    description:
-      "Secure object storage, file management and access control for your applications.",
+    description: "Secure object storage, file management and access control for your applications.",
     icon: "database",
     color: "violet",
     stage: "Planned",
     available: false,
     url: "",
-    connected: false,
+    secretKey: null,
   },
   {
     slug: "iot",
     name: "IoT Cloud",
     category: "Electronics & IoT",
-    description:
-      "Connect devices, manage telemetry, automate workflows and monitor your hardware.",
+    description: "Connect devices, manage telemetry, automate workflows and monitor your hardware.",
     icon: "cpu",
     color: "teal",
     stage: "Planned",
     available: false,
     url: "",
-    connected: false,
+    secretKey: null,
   },
 ] as const;
+
+// Only the server reads service credentials. Public catalog entries contain no keys or secrets.
+export function serviceSecret(slug: string) {
+  const key = catalog.find((item) => item.slug === slug)?.secretKey;
+  return key ? (process.env[key] ?? "") : "";
+}
+
+export const products = catalog.map(({ secretKey, ...product }) => ({
+  ...product,
+  connected: secretKey !== null && (process.env[secretKey] ?? "").length >= 32,
+}));

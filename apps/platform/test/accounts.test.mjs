@@ -156,6 +156,10 @@ test(
     assert.equal((await internal('redeem', { code })).status, 401);
     assert.equal((await internal('access', { grant: redeemed.body.grant })).status, 201);
     assert.equal((await internal('access', { grant: redeemed.body.grant }, true, 'vpspad')).status, 401);
+    for (const product of joined.body.products) {
+      assert.equal(Object.hasOwn(product, "secretKey"), false);
+      assert.equal(product.connected, ["emailpad", "vpspad"].includes(product.slug));
+    }
     assert.equal(
       joined.body.products.find((app) => app.slug === "emailpad").enabled,
       true,

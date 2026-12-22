@@ -4,13 +4,30 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "tsx/esm";
 
-const { Auth } = await import("../app/Auth.tsx");
-const { ConsoleDialog } = await import("../app/ConsoleDialog.tsx");
+const { Auth } = await import("../app/views/Auth.tsx");
+const { ConsoleDialog } = await import("../app/components/ConsoleDialog.tsx");
 
 const account = { name: "Alex Smith", email: "alex@example.com", created_at: "2026-01-01" };
 const workspace = { id: "demo", name: "Demo", role: "owner", created_at: "2026-01-01" };
-const data = { account, workspace, workspaces: [workspace], products: [], members: [], invites: [], recent: [] };
-const props = { data, account, workspace, owner: true, enabled: [], filtered: [], search: "", mode: "oidc" };
+const data = {
+  account,
+  workspace,
+  workspaces: [workspace],
+  products: [],
+  members: [],
+  invites: [],
+  recent: [],
+};
+const props = {
+  data,
+  account,
+  workspace,
+  owner: true,
+  enabled: [],
+  filtered: [],
+  search: "",
+  mode: "oidc",
+};
 
 for (const [name, heading] of Object.entries({
   Overview: "Welcome, Alex",
@@ -21,7 +38,7 @@ for (const [name, heading] of Object.entries({
   Help: "Using the console",
 })) {
   test("renders " + name, async () => {
-    const view = await import("../app/" + name + ".tsx");
+    const view = await import("../app/views/" + name + ".tsx");
     const html = renderToStaticMarkup(createElement(view[name], props));
     assert.ok(html.includes(heading), heading);
   });
@@ -29,7 +46,9 @@ for (const [name, heading] of Object.entries({
 
 test("login only offers configured social providers", () => {
   for (const provider of ["google", "github"]) {
-    const html = renderToStaticMarkup(createElement(Auth, { mode: "oidc", socialProviders: [provider] }));
+    const html = renderToStaticMarkup(
+      createElement(Auth, { mode: "oidc", socialProviders: [provider] }),
+    );
     assert.equal(html.includes("Google"), provider === "google");
     assert.equal(html.includes("GitHub"), provider === "github");
     assert.ok(html.includes("provider=" + provider));
@@ -38,9 +57,59 @@ test("login only offers configured social providers", () => {
 });
 
 test("search dialog lists matching navigation links", () => {
-  const html = renderToStaticMarkup(createElement(ConsoleDialog, {
-    ...props, dialog: { type: "search" }, search: "catalog",
-  }));
+  const html = renderToStaticMarkup(
+    createElement(ConsoleDialog, {
+      ...props,
+      dialog: { type: "search" },
+      search: "catalog",
+    }),
+  );
   assert.match(html, /Application catalog/);
   assert.doesNotMatch(html, /Account settings/);
+});
+
+test("navigation shows only the requested menu", async () => {
+  const { ConsoleNavigation } = await import("../app/components/ConsoleNavigation.tsx");
+  for (const [menu, heading] of [
+    ["apps", "app-switch-menu"],
+    ["activity", "activity-popover"],
+    ["workspace", "workspace-popover"],
+    ["account", "account-popover"],
+  ]) {
+    const html = renderToStaticMarkup(createElement(ConsoleNavigation, { ...props, menu }));
+    assert.ok(html.includes(heading));
+    assert.equal(html.match(/aria-expanded="true"/g)?.length, 1);
+  }
+});
+
+test("workspace members cannot edit the workspace name", async () => {
+  const { Settings } = await import("../app/views/Settings.tsx");
+  const html = renderToStaticMarkup(
+    createElement(Settings, {
+      ...props,
+      owner: false,
+      workspace: { ...workspace, role: "member" },
+    }),
+  );
+  assert.match(html, /Save profile/);
+  assert.doesNotMatch(html, /Save workspace/);
+});
+
+test("overview and catalog use the same product card", async () => {
+  const product = {
+    slug: "sample",
+    name: "Sample product",
+    category: "Tools",
+    enabled: true,
+    connected: true,
+    icon: "mail",
+  };
+  for (const name of ["Overview", "Catalog"]) {
+    const view = await import("../app/views/" + name + ".tsx");
+    const html = renderToStaticMarkup(
+      createElement(view[name], { ...props, enabled: [product], filtered: [product] }),
+    );
+    assert.match(html, /Sample product/);
+    assert.match(html, /Open application/);
+  }
 });

@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, UnauthorizedException, Service
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { digest } from './accounts.js';
 import type { Database } from './database.js';
-import { products } from './catalog.js';
+import { products, serviceSecret } from './catalog.js';
 
 type Grant = { workspace_id: string; workspace_name: string; account_id: string; account_name: string; email: string; role: string; session_digest: string; expires_at: Date };
 const accessQuery = `SELECT w.id AS workspace_id,w.name AS workspace_name,a.id AS account_id,a.name AS account_name,a.email,m.role,s.digest AS session_digest,s.expires_at
@@ -12,20 +12,15 @@ const accessQuery = `SELECT w.id AS workspace_id,w.name AS workspace_name,a.id A
 const safeGrant = (row: Grant) => ({ workspaceId: row.workspace_id, workspaceName: row.workspace_name, accountId: row.account_id, name: row.account_name, email: row.email, role: row.role, expiresAt: row.expires_at });
 export class AppAccess {
   constructor(private readonly db: Database) {}
-  private secret(slug: string) {
-    if (slug === 'emailpad') return process.env.EMAILPAD_SERVICE_SECRET || '';
-    if (slug === 'vpspad') return process.env.VPSPAD_SERVICE_SECRET || '';
-    return '';
-  }
   authorize(slug: string, value?: string) {
-    const secret=this.secret(slug);
+    const secret=serviceSecret(slug);
     if(secret.length<32) throw new ServiceUnavailableException('Application service integration is not configured.');
     const supplied=value?.startsWith('Bearer ')?value.slice(7):'';
     if(!timingSafeEqual(Buffer.from(digest(supplied)),Buffer.from(digest(secret)))) throw new UnauthorizedException('Invalid service credentials.');
   }
   async launch(session: string | undefined, workspaceId: string, slug: string) {
     if(!session) throw new UnauthorizedException('Sign in to Dimarak Accounts.');
-    if(this.secret(slug).length<32) throw new ServiceUnavailableException('This application is not connected to Dimarak Accounts yet.');
+    if(serviceSecret(slug).length<32) throw new ServiceUnavailableException('This application is not connected to Dimarak Accounts yet.');
     const product=products.find(p=>p.slug===slug);
     if(!product?.url) throw new ServiceUnavailableException('Application URL is not configured.');
     const [access]=await this.db.query<Grant>(accessQuery,[digest(session),workspaceId,slug]);
