@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { serve } from '../web-dist/static.mjs';
 import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { resolveTxt } from 'node:dns/promises';
 import { openStore, now, hash, LEGACY } from './store.js';
@@ -21,7 +21,6 @@ const store = openStore(env.DATA_PATH || `./data/${platform.enabled?'platform-':
 const provider = await createProvider(mode, store, env);
 const inbound = mode === 'aws' ? await startInboundWorker(store,env) : {stop(){}};
 const sessions = new Map();
-const staticFiles = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/shell.js': ['shell.js', 'text/javascript'], '/shell.css': ['shell.css', 'text/css'] };
 const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const emailPattern = /^[^\s<>@,;]+@[^\s<>@,;]+$/;
 class ApiError extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -121,11 +120,7 @@ const server = createServer(async (req, res) => {
       const valid=typeof code==='string'&&await platform.consume(code,res);
       res.writeHead(303,{Location:valid?'/':platform.portal,'Cache-Control':'no-store'});return res.end();
     }
-    if (method === 'GET' && staticFiles[path]) {
-      const [file, contentType] = staticFiles[path];
-      res.writeHead(200, { 'Content-Type': `${contentType}; charset=utf-8`, 'Cache-Control': 'no-store' });
-      return res.end(readFileSync(new URL(`../public/${file}`, import.meta.url)));
-    }
+    if (serve(req,res,path)) return;
     if (path === '/api/session' && method === 'GET') {
       const access=platform.enabled?await platform.context(req):null;
       return json(res,200,{authenticated:platform.enabled?Boolean(access):isAdmin(req),mode,integrated:platform.enabled,portal:platform.portal,workspace:access});

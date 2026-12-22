@@ -1,0 +1,46 @@
+{
+  "realm": "dimarak",
+  "displayName": "Dimarak Accounts",
+  "loginTheme": "dimarak",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "verifyEmail": true,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12)",
+  "clients": [
+    {
+      "clientId": "dimarak-console",
+      "name": "Dimarak Console",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "https://apps.dimarak.com/api/auth/oidc/callback"
+      ],
+      "webOrigins": [
+        "https://apps.dimarak.com"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://apps.dimarak.com/"
+      }
+    }
+  ],
+  "smtpServer": {
+    "host": "${SMTP_HOST}",
+    "auth": "true",
+    "password": "${SMTP_PASSWORD}",
+    "from": "accounts@dimarak.com",
+    "starttls": "true",
+    "port": "587",
+    "user": "${SMTP_USER}"
+  }
+}

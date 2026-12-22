@@ -1,0 +1,19 @@
+import type { Metadata } from "next";
+import "../styles/globals.css";
+import "../styles/site.css";
+
+export const metadata: Metadata = {
+  title: { default: "Dimarak", template: "%s | Dimarak" },
+  icons: { icon: "/assets/favicon.svg" },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <link rel="preload" href="/assets/quicksand.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </head>
+      <body id="top">{children}</body>
+    </html>
+  );
+}

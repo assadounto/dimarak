@@ -1,0 +1,263 @@
+import { useState, useEffect } from "react";
+import { request, Table } from "../../../../packages/ui/Dashboard";
+import { services, type Project } from "./PlanForm";
+type Job = {
+  id: string;
+  operation: string;
+  environment: string;
+  status: string;
+  created_at: string;
+  result?: string;
+};
+const operations = {
+  doctor: "Run checks",
+  info: "Status",
+  logs: "Logs",
+  monitor: "Resources",
+  scale: "Scale",
+  "env-set": "Set variable",
+  backup: "Backup",
+  deploy: "Deploy",
+};
+type Operation = keyof typeof operations;
+export function Operations({
+  project,
+  owner,
+  connect,
+  edit,
+  remove,
+}: {
+  project: Project;
+  owner: boolean;
+  connect: () => void;
+  edit: () => void;
+  remove: () => void;
+}) {
+  const { id, plan, dns } = project;
+  const [jobs, setJobs] = useState<Job[]>(),
+    [environment, setEnvironment] = useState(plan.environments[0].name),
+    [email, setEmail] = useState("");
+  const [kind, select] = useState<Operation>(),
+    [busy, wait] = useState(false),
+    [notice, notify] = useState(""),
+    [revision, refresh] = useState(0);
+  const url = "/api/plans/" + id + "/jobs";
+  useEffect(() => {
+    let alive = true;
+    async function poll() {
+      try {
+        const result = await request<{ jobs: Job[] }>(url);
+        if (alive) setJobs(result.jobs);
+      } catch (e) {
+        if (alive) notify((e as Error).message);
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [url, revision]);
+  async function queue(operation: Operation, fields?: FormData) {
+    if (
+      operation === "deploy" &&
+      !confirm(
+        "Deploy " +
+          environment +
+          " to this VPS? This can change running services and install server software.",
+      )
+    )
+      return;
+    if (!fields && ["scale", "env-set", "backup"].includes(operation)) {
+      select(operation);
+      return;
+    }
+    const input = fields
+      ? operation === "scale"
+        ? { count: Number(fields.get("count")) }
+        : Object.fromEntries(fields)
+      : { email: email.trim() };
+    wait(true);
+    notify("");
+    try {
+      await request(url, { operation, environment, ...input });
+      refresh((n) => n + 1);
+      notify("Operation queued for the VPS agent.");
+      select(undefined);
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <p>
+        {plan.repository} · {plan.vps}
+      </p>
+      <div className="detail-grid">
+        <div>
+          <small>App port</small>
+          <strong>{plan.appPort}</strong>
+        </div>
+        <div>
+          <small>SSH port</small>
+          <strong>{plan.sshPort}</strong>
+        </div>
+        <div>
+          <small>Services</small>
+          {(Object.keys(services) as (keyof typeof services)[])
+            .filter((key) => plan.environments.some((env) => env[key]))
+            .map((key) => (
+              <span key={key} className="chip">
+                {services[key]}
+              </span>
+            ))}
+        </div>
+      </div>
+      <h3>Environments</h3>
+      <Table columns={["Environment", "Branch", "Hostname", "VPS port"]}>
+        {plan.environments.map((env) => (
+          <tr key={env.name}>
+            <td>{env.name}</td>
+            <td>{env.branch}</td>
+            <td>{env.domain}</td>
+            <td>{env.hostPort}</td>
+          </tr>
+        ))}
+      </Table>
+      <h3>DNS records</h3>
+      <Table columns={["Name", "Type", "Value"]}>
+        {dns.map((row, i) => (
+          <tr key={i}>
+            <td>{row.domain}</td>
+            <td>{row.type}</td>
+            <td>{row.value}</td>
+          </tr>
+        ))}
+      </Table>
+      <div className="dialog-actions">
+        {owner && (
+          <>
+            <button className="button danger" onClick={remove}>
+              Delete plan
+            </button>
+            <button className="button secondary" onClick={edit}>
+              Edit plan
+            </button>
+          </>
+        )}
+        <a
+          className="button primary"
+          href={"/api/plans/" + id + "/export"}
+          download={plan.app + ".dimarak-vps.json"}
+        >
+          ↓ Download deployment plan
+        </a>
+      </div>
+      <section className="operations">
+        <h3>Web deployment</h3>
+        {owner && (
+          <>
+            <div className="field-grid">
+              <label>
+                Environment
+                <select
+                  value={environment}
+                  disabled={busy || !!kind}
+                  onChange={(e) => setEnvironment(e.target.value as typeof environment)}
+                >
+                  {plan.environments.map((env) => (
+                    <option key={env.name}>{env.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                HTTPS certificate email
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
+            </div>
+            {kind ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void queue(kind, new FormData(e.currentTarget));
+                }}
+              >
+                <h3>
+                  {operations[kind]} · {environment}
+                </h3>
+                {kind === "scale" ? (
+                  <label>
+                    Replicas
+                    <input name="count" type="number" min={1} max={8} defaultValue={2} required />
+                  </label>
+                ) : kind === "backup" ? (
+                  <>
+                    <label>
+                      Public age recipient
+                      <input name="recipient" placeholder="age1…" required />
+                    </label>
+                    <p>Install age on the VPS and keep the recovery key elsewhere.</p>
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      Variable name
+                      <input name="name" required autoComplete="off" />
+                    </label>
+                    <label>
+                      Value
+                      <input name="value" type="password" autoComplete="new-password" />
+                    </label>
+                    <p>Redeploy after saving to apply the variable.</p>
+                  </>
+                )}
+                <div className="dialog-actions">
+                  <button className="button secondary" type="button" onClick={() => select(undefined)}>
+                    Cancel
+                  </button>
+                  <button className="button primary" disabled={busy}>
+                    {operations[kind]}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="dialog-actions">
+                <button className="button secondary" onClick={connect}>
+                  Connect VPS
+                </button>
+                {(Object.keys(operations) as Operation[]).map((op) => (
+                  <button
+                    key={op}
+                    className={"button " + (op === "deploy" ? "primary" : "secondary")}
+                    disabled={busy}
+                    onClick={() => queue(op)}
+                  >
+                    {operations[op]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        <h3>Operation history</h3>
+        {!jobs
+          ? "Loading…"
+          : jobs.length
+            ? jobs.map((job) => (
+                <details className="job" key={job.id}>
+                  <summary>
+                    {job.operation} · {job.environment} · <strong>{job.status}</strong> ·{" "}
+                    {new Date(job.created_at).toLocaleString()}
+                  </summary>
+                  <pre>{job.result || "Waiting for the VPS agent."}</pre>
+                </details>
+              ))
+            : "No operations yet."}
+      </section>
+    </>
+  );
+}

@@ -1,0 +1,11 @@
+/* Shared by the console, Keycloak and the public homepage.
+   Run node sync-brand.mjs from dimarak-platform after changing this file. */
+:root {
+  --dimarak-sky:
+    linear-gradient(transparent 35%, #f6fafa 95%),
+    var(--dimarak-grain, none),
+    radial-gradient(ellipse at 95% 0%, #08abb7, transparent 48%),
+    radial-gradient(ellipse at 0% 62%, #87ccff, transparent 58%),
+    linear-gradient(120deg, #3943ce, #135ccc 65%, #007eb3);
+  --dimarak-sky-blend: normal, soft-light, normal, normal, normal;
+}

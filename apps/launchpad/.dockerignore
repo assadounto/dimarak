@@ -12,3 +12,5 @@ README.md
 *.test.mjs
 test-*.py
 .gitattributes
+
+test

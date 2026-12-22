@@ -10,7 +10,9 @@ Keep production values on the VPS in ~/.vps-launchpad/stacks/dimarak/.env. Confi
 
 ## Upgrade an existing installation
 
-The move into `apps/` and `infra/` changes the Compose build paths. Use the updated Launchpad CLI and run `vps-launchpad deploy`. Select the saved GitHub project. Review the deployment files and select **Set up or refresh Server Owner access** once to approve the updated Compose and Dockerfiles. Keep the existing owner, host and SSH port. Then choose **Deploy everything**. Launchpad detects an existing shared proxy automatically. Preserve the server environment and the PostgreSQL volumes. Back up settings and persistent data before rolling out a release.
+The repository root is the build context for the website, EmailPad, Launchpad, API and console targets in `infra/Dockerfile`. Keycloak and Caddy have separate contexts in `apps/accounts` and `infra/proxy`. The frontend builder uses BuildKit for its npm cache. Public links default to `https://apps.dimarak.com/` and `hello@dimarak.com` in Docker. To customize them set the public build arguments `NEXT_PUBLIC_CONSOLE_URL` and `NEXT_PUBLIC_CONTACT_EMAIL` on the website build. Keep all secrets in server settings.
+
+The changed Compose and Dockerfile paths require a one-time approval. Use the updated Launchpad CLI and run `vps-launchpad deploy`. Select the saved GitHub project. Review the deployment files and select **Set up or refresh Server Owner access** once to approve the updated Compose and Dockerfiles. Keep the existing owner, host and SSH port. Then choose **Deploy everything**. Launchpad detects an existing shared proxy automatically. Preserve the server environment and the PostgreSQL volumes. Back up settings and persistent data before rolling out a release.
 
 After approval, preview with `vps-launchpad deploy --all --project=dimarak --dry-run`. Deploy the approved source with `vps-launchpad deploy --all --project=dimarak`. Future changes to pinned Dockerfiles, Compose, Caddy or HTTPS checks require fresh approval.
 
