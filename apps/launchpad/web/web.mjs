@@ -1,3 +1,4 @@
+import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -32,7 +33,6 @@ db.exec(`CREATE TABLE IF NOT EXISTS plans (
 const agents = agentControl(db, secret);
 const github = githubApp(db, secret, origin);
 const sessions = new Map();
-const assets = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/shell.js': ['shell.js', 'text/javascript'], '/shell.css': ['shell.css', 'text/css'] };
 const timestamp = () => new Date().toISOString();
 const cookieName = 'vps_launchpad_session';
 const sessionKey = req => (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
@@ -135,11 +135,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(303, { Location: grant ? '/' : portal, 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (req.method === 'GET' && assets[path]) {
-      const [file, type] = assets[path];
-      res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-store' });
-      return res.end(readFileSync(new URL(`../web-public/${file}`, import.meta.url)));
-    }
+    if (serve(req,res,path)) return;
     if (!path.startsWith('/api/')) return json(res, 404, { error: 'Not found.' });
     const workspace = await access(req);
     if (req.method === 'GET' && path === '/api/session') return json(res, 200, { authenticated: Boolean(workspace), workspace, portal });

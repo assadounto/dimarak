@@ -38,7 +38,11 @@ test('dashboard and API send, idempotency, suppression and key revocation', asyn
   const url = await listening;
   const post = (path,data,headers={}) => fetch(url+path,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
   assert.equal((await fetch(url)).status,200);
-  assert.match(await (await fetch(url+'/app.js')).text(),/EmailPad/);
+  const html = await (await fetch(url)).text();
+  assert.match(html,/EmailPad/);
+  const chunk = html.match(/src="(\/_next\/static\/chunks\/pages\/emailpad-[^"]+\.js)"/);
+  assert.ok(chunk);
+  assert.equal((await fetch(url+chunk[1])).status,200);
   const key=await (await post('/api/keys',{name:'Test'})).json();
   const headers={Authorization:`Bearer ${key.key}`,'Idempotency-Key':'first'};
   const message={from:'hello@emailpad.test',to:'bounce@example.com',subject:'Hello',text:'Message'};

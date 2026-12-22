@@ -2,7 +2,7 @@
   "name": "dimarak-frontends",
   "private": true,
   "scripts": {
-    "build": "next build && node distribute.mjs",
+    "build": "next build --webpack && node distribute.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

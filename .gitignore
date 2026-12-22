@@ -13,3 +13,6 @@ dist-api/
 *.tsbuildinfo
 *.tgz
 next-env.d.ts
+
+/apps/out/
+/apps/*/web-dist/

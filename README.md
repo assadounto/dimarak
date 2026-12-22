@@ -4,7 +4,7 @@ Dimarak runs the public website, account console, EmailPad and VPS Launchpad fro
 
 ## Run locally
 
-Use Node.js 24 or later and npm. From the repository root, run `npm run setup` once to install the platform and EmailPad dependencies from their lockfiles. Each app keeps its own Docker build context.
+Use Node.js 24 or later and npm. From the repository root, run `npm run setup` once to install locked dependencies for the frontends, platform and EmailPad, then build the three static frontends.
 
 Start the API and console in separate terminals. With the default local settings you can sign in using demo mode at [127.0.0.1:3040](http://127.0.0.1:3040). Keep demo mode on loopback.
 
@@ -16,16 +16,22 @@ Start the API and console in separate terminals. With the default local settings
 | `npm run dev:emailpad` | EmailPad server |
 | `npm run dev:launchpad` | Launchpad web app |
 
+After editing the website or product UIs, run `npm run build:web` and refresh the page. The Next.js Pages Router generates the public site, EmailPad and Launchpad with TypeScript and Tailwind 4. Each Node server serves its own export at the root of its domain. For new pages, add a route to `apps/distribute.mjs`. Exports in `apps/*/web-dist` are generated and excluded from Git.
+
+The account console uses its own Next.js App Router build. Launchpad's web server requires `DIMARAK_SERVICE_SECRET` and a working account API. For local development use separate test credentials.
+
 ## Where to make changes
 
 | Directory | Responsibility |
 | --- | --- |
+| [apps/pages](apps/pages) | Public routes, EmailPad and Launchpad page entry points |
+| [apps/shared](apps/shared) | Shared sign-in, navigation, tables, Tailwind theme and static file handling |
 | [apps/website](apps/website) | Public pages, site styles and assets |
 | [apps/platform/app](apps/platform/app) | Console navigation and session state in `page.tsx`, screens in `views/`, reusable controls in `components/` |
 | [apps/platform/api](apps/platform/api) | Server startup in `main.ts`, HTTP endpoints in `controller.ts`, account and access rules in separate modules |
 | [apps/platform/deploy](apps/platform/deploy) | Platform builds, account realm and login checks |
-| [apps/emailpad](apps/emailpad) | Email service and delivery integrations |
-| [apps/launchpad](apps/launchpad) | CLI in `cli/`, backend in `web/`, browser assets in `web-public/`, VPS helpers in `server/` |
+| [apps/emailpad](apps/emailpad) | React mail screens in `ui/`, delivery and mailbox APIs in `src/` |
+| [apps/launchpad](apps/launchpad) | CLI in `cli/`, backend in `web/`, React screens and forms in `ui/`, VPS helpers in `server/` |
 | [infra/proxy](infra/proxy) | Shared Caddy gateway |
 
 ## Extending the console
@@ -36,7 +42,7 @@ Start the API and console in separate terminals. With the default local settings
 
 ## Check changes
 
-- `npm run check` type-checks the platform and runs website, platform, EmailPad and Launchpad tests.
+- `npm run check` exports the three frontends, checks TypeScript and runs website, platform, EmailPad and Launchpad tests.
 - `npm run check:stack` validates the Compose file with Docker Compose.
 - `vps-launchpad deploy --all --dry-run` previews the local stack from this directory without connecting to a VPS.
 

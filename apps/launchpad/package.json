@@ -20,7 +20,7 @@
     "cli",
     "server",
     "web",
-    "web-public",
+    "web-dist",
     "github-app.example.json",
     "WEB-DEPLOYMENT.md"
   ]

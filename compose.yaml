@@ -105,14 +105,13 @@ services:
       api: {condition: service_healthy}
   website:
     <<: *base
-    build: {context: ./apps/website, dockerfile: Stack.Dockerfile}
+    build: {context: ./apps, dockerfile: Frontend.Dockerfile, target: website}
     environment:
       HOST: 0.0.0.0
       PORT: "3050"
-      CONSOLE_URL: https://apps.dimarak.com/
   emailpad:
     <<: *base
-    build: {context: ./apps/emailpad, dockerfile: Stack.Dockerfile}
+    build: {context: ./apps, dockerfile: Frontend.Dockerfile, target: emailpad}
     volumes: [mail-data:/app/data]
     depends_on:
       api: {condition: service_healthy}
@@ -130,7 +129,7 @@ services:
       SQS_QUEUE_URL: ${SQS_QUEUE_URL:?required}
   launchpad:
     <<: *base
-    build: {context: ./apps/launchpad, dockerfile: Stack.Dockerfile}
+    build: {context: ./apps, dockerfile: Frontend.Dockerfile, target: launchpad}
     volumes: [launch-data:/app/data]
     depends_on:
       api: {condition: service_healthy}
