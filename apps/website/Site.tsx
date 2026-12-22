@@ -1,0 +1,41 @@
+import Head from 'next/head'
+import {useEffect,useRef,useState,type ReactNode} from 'react'
+import {pages,intros,consoleUrl,contact} from './content'
+
+type Path=keyof typeof pages
+function Brand(){return <a className="brand" href="/"><span className="brand-mark" aria-hidden="true"/>Dimarak</a>}
+function Cover({path}:{path:Exclude<Path,"/">}){
+ const [label,title,text,image,links]=intros[path]
+ const [line,second]=title.split('<br>')
+ return <><section className={'cover '+path.slice(1)}><img src={'/assets/'+image+'.jpg'} alt=""/><div className="wrap"><small>{label}</small><h1>{line}{second&&<><br/>{second}</>}</h1><p>{text}</p>
+ <svg viewBox="0 0 400 155" fill="none" stroke="currentColor" aria-hidden="true">{[0,1,2,3].map(i=><g key={i} transform={'translate('+i*34+' '+i*12+')'}><path d="M10 111h74l95-95h130"/><circle cx="6" cy="111" r="4"/></g>)}</svg></div></section>
+ <div className="jump"><div className="wrap">{links.map(([t,url])=><a key={url} href={url}>{t} <span>{url.startsWith('#')?'↓':'↗'}</span></a>)}</div></div></>
+}
+const groups={
+ Products:[['EmailPad','/products#emailpad'],['VPS Launchpad','/products#vpspad'],['Open console ↗',consoleUrl]],
+ Services:[['Software development','/services#area-0'],['Electronics design','/services#area-1'],['Connected systems','/services#area-2']],
+ Dimarak:[['About us','/about'],['Developer guides','/developers'],['Contact us','/contact']]
+}
+export function Site({path,children}:{path:Path;children:ReactNode}){
+ const footer=useRef<HTMLElement>(null)
+ const [up,setUp]=useState(false)
+ useEffect(()=>{
+ const watch=new IntersectionObserver(([entry])=>entry.target.classList.toggle('in-view',entry.isIntersecting),{rootMargin:'0px 0px -90px'})
+ if(footer.current)watch.observe(footer.current)
+ const scroll=()=>setUp(scrollY>=500)
+ scroll();window.addEventListener('scroll',scroll,{passive:true})
+ return ()=>{watch.disconnect();window.removeEventListener('scroll',scroll)}
+ },[])
+ return <>
+ <Head><title>{pages[path].title+" | Dimarak"}</title><meta name="description" content={pages[path].description}/></Head>
+ <header><Brand/><nav>{Object.entries(pages).slice(1).map(([url,{title}])=><a key={url} href={url} aria-current={url===path?'page':undefined}>{title}</a>)}</nav><a className="pill" href={consoleUrl}>Open Console</a></header>
+ <main>{path!=='/'&&<Cover path={path}/>}{children}</main>
+ <footer ref={footer} id="footer"><div className="foot-inner"><div className="foot-invite">
+ <svg viewBox="0 0 640 240" preserveAspectRatio="none" aria-hidden="true">{Array.from({length:30},(_,i)=><path key={i} d={`M0 ${203+i*2} C185 ${230-i*7} 195 ${-110+i*11} 640 ${80+i*5}`}/>)}</svg>
+ <div><small>Work with Dimarak</small><h2>{path==='/contact'?'Tell us about your idea':'Have a project in mind?'}</h2></div>
+ <a className="project-link" href="/contact#brief">Start a project <span>↗</span></a></div>
+ <div className="foot-grid"><div className="foot-brand"><Brand/><p>Software &amp; electronics</p><a href={'mailto:'+contact}>{contact}</a></div>
+ {Object.entries(groups).map(([label,links])=><div className="foot-group" key={label}><h3>{label}</h3>{links.map(([t,url])=><a key={url} href={url}>{t}</a>)}</div>)}</div>
+ <div className="foot-base"><span>© {new Date().getFullYear()} Dimarak</span><a href="#top">Back to top ↑</a></div></div></footer>
+ <aside><a href={path==='/contact'?'mailto:'+contact:'/contact'} aria-label="Contact Dimarak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M5 17C-1 10 5 3 12 3s10 4 10 9-6 10-13 8l-5 2z"/></svg></a><a href="#top" aria-label="Back to top" hidden={!up}>↑</a></aside></>
+}
