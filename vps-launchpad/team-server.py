@@ -1251,6 +1251,26 @@ def serve(request, actor, fingerprint=None, ci_target=None, release=None, ci_gen
     if request.get("operation") == "monitor" and not ci_target:
         return monitor_server(actor, fingerprint, request.get("storage") is True)
     operation = request.get("operation")
+    if operation.startswith("stack-"):
+        name = request.get("name")
+        require(not ci_target and isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name),
+                "Invalid stack request.")
+        with lock("team"):
+            require_owner_key(actor, fingerprint, "to manage stacks")
+            policy = load(TEAM / ("stack-" + name + ".json"), {})
+            require(policy.get("user") == actor and policy.get("key") == fingerprint,
+                    "Use Server Owner setup to authorize this stack and device.")
+            if operation in ("stack-deploy","stack-switch"):
+                require(request.get("checks") == policy["checks"], "HTTPS checks changed. Refresh Server Owner access.")
+            if operation == "stack-switch":
+                action = policy.pop("switchAction", None)
+                until = policy.pop("switchUntil", 0)
+                require(action in ("disable","remove","migrate") and request.get("switchAction")==action and time.time()<until,
+                        "Administrator approval for this proxy switch is missing or expired.")
+                save(TEAM / ("stack-" + name + ".json"), policy)
+                policy["switchAction"] = action
+                audit(actor, operation, action, target=name)
+        return diagnostic_asset("stack").handle(operation, policy, INPUT)
     if not ci_target and operation in {"restore-import", "restore-sources", "restore-fetch"}:
         with lock("team"):
             require_owner_key(actor, fingerprint, "to restore encrypted backups")
@@ -1416,11 +1436,19 @@ def main():
     if sys.argv[1:] == ["bootstrap"]:
         require(not os.environ.get("SUDO_USER") or os.environ["SUDO_USER"] != SOURCE_USER,
                 "Server administrator access is required.")
-        data = json.loads(line(4096))
+        data = json.loads(line(65536))
         with lock("team"):
             members = account_db()
             add_key(members, data.get("user"), data.get("key"), owner=True)
             save(TEAM / "members.json", members)
+            policy = data.get("stack")
+            if policy:
+                name = policy["name"]
+                require(re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name), "Invalid stack name.")
+                if policy.get("switchAction") in ("disable","remove","migrate"):
+                    policy["switchUntil"] = time.time() + 900
+                save(TEAM / ("stack-" + name + ".json"),
+                     dict(policy, user=data["user"], key=key_id(data["key"])))
             audit(data["user"], "bootstrap", "owner enrolled")
         return 0
     require(len(sys.argv) in (3, 4), "Invalid team helper invocation.")

@@ -56,12 +56,18 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME: https://accounts.dimarak.com
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      OIDC_SOCIAL_PROVIDERS: ${OIDC_SOCIAL_PROVIDERS:-}
       SMTP_HOST: ${SMTP_HOST:?required}
       SMTP_USER: ${SMTP_USER:?required}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?required}
     healthcheck:
-      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /realms/dimarak/.well-known/openid-configuration HTTP/1.1\\r\\nHost: accounts.dimarak.com\\r\\nX-Forwarded-Proto: https\\r\\nConnection: close\\r\\n\\r\\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
-      interval: 5s
+      test: ["CMD", "/bin/bash", "/opt/keycloak/dimarak/check-login.sh"]
+      interval: 30s
+      start_interval: 5s
       timeout: 4s
       retries: 36
       start_period: 45s
@@ -133,7 +139,7 @@ services:
       PUBLIC_ORIGIN: https://vps.dimarak.com
       PORT: "3044"
       DIMARAK_SERVICE_SECRET: ${VPSPAD_SECRET:?required}
-      CLI_PACKAGE_PATH: /app/vps-launchpad-0.20.0.tgz
+      CLI_PACKAGE_PATH: /app/vps-launchpad-0.21.0.tgz
 volumes:
   platform-db:
   identity-db:
@@ -141,5 +147,3 @@ volumes:
   launch-data:
   certificates:
   caddy-config:
-
-

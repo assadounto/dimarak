@@ -20,7 +20,7 @@ const secret = env.DIMARAK_SERVICE_SECRET || '';
 const origin = env.PUBLIC_ORIGIN || `http://${host}:${port}`;
 if (secret.length < 32) throw new Error('Set a distinct DIMARAK_SERVICE_SECRET of at least 32 characters.');
 const database = env.DATA_PATH || './data/platform.sqlite';
-const packageName = 'vps-launchpad-0.20.0.tgz';
+const packageName = 'vps-launchpad-0.21.0.tgz';
 const cliPackage = env.CLI_PACKAGE_PATH || `./data/${packageName}`;
 if (database !== ':memory:') mkdirSync(dirname(resolve(database)), { recursive: true });
 const db = new DatabaseSync(database);

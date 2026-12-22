@@ -1,6 +1,141 @@
+import {isIP} from 'node:net';
+import {checkDns,dnsRecords,showDns,isHostname} from './dns.mjs';
+import {deploymentCheck,status} from './terminal.mjs';
+
+export function stackDomains(file,exec=run){
+  const manifest=JSON.parse(readFileSync(file,'utf8'));
+  const names=new Set(manifest.checks.map(url=>new URL(url).hostname));
+  if(!manifest.files){
+    const plan=stackPlan(file,exec);
+    for(const domain of plan.domains)names.add(domain);
+  }
+  if(!names.size||[...names].some(domain=>!isHostname(domain)))throw Error('Check the public hostnames in your manifest and proxy routes.');
+  return [...names].sort((a,b)=>a.split('.').length-b.split('.').length||a.localeCompare(b));
+}
+
+export async function verifyDomains(domains,host,ui={},deploy=false){
+  let vps=host?.split('@').at(-1);
+  if(!isIP(vps)&&!isHostname(vps||'')){
+    if(!ui.ask)throw Error('An SSH alias needs a public IP for DNS checks. Use the interactive deployment wizard.');
+    vps=await ui.ask('Public IP of this VPS','',v=>!!isIP(v));
+  }
+  const records=dnsRecords({vps,environments:domains.map(domain=>({domain}))});
+  showDns(records);
+  for(;;){
+    const results=await (ui.dnsLookup||checkDns)(records,vps);
+    for(const result of results)status(result.state==='verified'?'ok':'warn',result.message);
+    const failed=results.filter(result=>result.state!=='verified');
+    if(!failed.length){status('ok','All '+records.length+' public hostnames verified.');return true;}
+    if(!ui.pick)return false;
+    const cancel=deploy?'Cancel deployment':'Back';
+    const options=['Retry DNS check',cancel];
+    const proxy='Continue with a confirmed DNS proxy or flattened record';
+    if(deploy&&failed.every(r=>r.state==='mismatch'&&r.addresses.length))options.splice(1,0,proxy);
+    const choice=await ui.pick('DNS verification',options,cancel);
+    if(choice===cancel)return false;
+    if(choice===proxy&&await ui.yes('I verified that every mismatched hostname routes to '+vps,'n',
+      'Verify these origins independently in your DNS or proxy dashboard first.'))return true;
+  }
+}
+
+export async function dnsCommand(args,projects,fetch,exec=run){
+  if(args.length!==2)throw Error('Usage: vps-launchpad dns STACK_NAME');
+  const found=projects.filter(p=>p.stack&&(p.stack.name===args[1]||p.id===args[1]));
+  if(found.length!==1||!found[0].stack.host)throw Error('Select one saved stack with a VPS by name or project ID.');
+  const stack=found[0].stack;
+  const inspect=file=>verifyDomains(stackDomains(file,exec),stack.host);
+  const ok=stack.source?await snapshot(stack.source,({file})=>inspect(file),fetch):await inspect(stack.file);
+  if(!ok)throw Error('Some DNS records are pending or different. Review the records above and retry.');
+}
+
+async function verifyForRelease(args,host,exec){
+  if(args.includes('--dry-run'))return;
+  const file=resolve(args.find(a=>a.startsWith('--stack='))?.slice(8)??'launchpad.stack.json');
+  const target=host?.host||host||JSON.parse(readFileSync(file,'utf8')).host;
+  if(!target)throw Error('Set a stack SSH destination first.');
+  deploymentCheck(1,'Check the public hostnames');
+  if(!await verifyDomains(stackDomains(file,exec),target))throw Error('DNS verification failed. Use interactive deploy to review the records.');
+  deploymentCheck(2,'Check SSH access and VPS proxy');
+  const stack={name:JSON.parse(readFileSync(file,'utf8')).name,host:target,port:host?.port,owner:host?.owner};
+  if(process.stdin.isTTY&&process.stdout.isTTY)verifyLogin(stack,exec);
+  checkServer(stack,exec);
+}
+function releaseExec(cmd,args,opts){
+  if(process.stdin.isTTY&&process.stdout.isTTY&&cmd==='ssh'&&args.at(-1)!=='launchpad-team')args=args.map(a=>a==='BatchMode=yes'?'BatchMode=no':a);
+  return run(cmd,args,opts);
+}
+export async function localRelease(args,target,exec=releaseExec){
+  if(args[0]!=='deploy'||args[1]!=='--all'||new Set(args).size!==args.length||
+    args.slice(2).some(a=>a!=='--dry-run'&&!a.startsWith('--stack='))||
+    args.filter(a=>a.startsWith('--stack=')).length>1)throw Error('Usage: vps-launchpad deploy --all [--dry-run] [--stack=FILE]');
+  await verifyForRelease(args,target,exec);
+  return deployStack(args,exec,target);
+}
+
+// Give OpenSSH the real terminal for its native fingerprint and login prompts.
+// All subsequent SSH requests still require a matching saved host key.
+export function terminalSSH(ui,exec){
+  if(!ui.withTerminal)return exec;
+  return (cmd,args,opts)=>{
+    if(cmd!=='ssh'||args.at(-1)==='launchpad-team')return exec(cmd,args,opts);
+    return ui.withTerminal(()=>exec(cmd,args.map(a=>a==='BatchMode=yes'?'BatchMode=no':a),opts));
+  };
+}
+export function verifyLogin(stack,exec){
+  console.log('  SSH destination: '+stack.host+(stack.port?' · port '+stack.port:''));
+  if(stack.owner){
+    if(!JSON.parse(ownerRequest(stack,exec,'stack-login','',true)).verified)throw Error('Owner verification failed.');
+    return;
+  }
+  console.log('  On first connection, compare the displayed SHA256 fingerprint with your VPS provider’s console. Accept only if it matches. If the key changed, stop and investigate.');
+  const args=connection(stack.host,stack.port).map(a=>a==='StrictHostKeyChecking=yes'?'StrictHostKeyChecking=ask':a);
+  exec('ssh',[...args,'true'],{stdio:'inherit'});
+}
+
+async function preflight(runtime,ui,exec,proxy=true){
+  for(;;){
+    try{
+      verifyLogin(runtime,exec);
+      if(proxy)checkServer(runtime,exec);
+      status('ok',proxy?'SSH and proxy inspection completed.':'SSH access verified.');
+      return true;
+    }catch(error){
+      status('warn',error.message+' Check the server address, host fingerprint, login and Docker access.');
+      if(!await ui.yes('Retry SSH check','n'))return false;
+    }
+  }
+}
+
+
 import {chooseGitHub,snapshot,verifyStack,temporaryWorkspace} from './stack-github.mjs';
 import {spawnSync} from 'node:child_process';
-import {randomBytes} from "node:crypto";
+import {teamArgs,validMember,defaultMemberName} from './team-ssh.mjs';
+function ownerRequest(stack,exec,operation,data='',capture=false){
+  const [user,vps]=stack.host.split('@');
+  const args=teamArgs(vps,{user,port:stack.port,team:true});
+  const header=JSON.stringify({operation,name:stack.name,checks:stack.checks,switchAction:stack.switchAction})+'\n';
+  return exec('ssh',args,{input:Buffer.concat([Buffer.from(header),Buffer.from(data)]),
+    stdio:['pipe',capture?'pipe':'inherit','inherit']});
+}
+export async function enrollOwner(ui,project,save,policy){
+  const {host,port}=project.stack;
+  const vps=host.split('@').at(-1);
+  const existing=ui.servers?.find(s=>s.vps===vps&&s.ssh?.team&&s.ssh.port===(port||22));
+  const user=await ui.ask('Your personal Launchpad username',defaultMemberName(existing?.ssh.user),validMember);
+  const admin=await ui.ask('Current VPS administrator',host.includes('@')&&!project.stack.team&&!project.stack.owner&&host.split('@')[0]!==user?host.split('@')[0]:'root',s=>/^[a-z_][a-z0-9_-]{0,31}$/i.test(s)&&s!==user);
+  const ssh={user,team:true,port:Number(await ui.ask('SSH port',String(port||22),validPort))};
+  console.log('  '+admin+'@'+vps+' → '+user+'@'+vps+' · port '+ssh.port);
+  console.log('  This installs the Launchpad helper, prepares Docker if missing and approves the current Compose and proxy configuration for '+policy.name+'. Only approve trusted sources.');
+  console.log('  Compare the first SSH fingerprint with the provider console. Type yes only if it matches. Enter your VPS password only in the selected SSH prompt.');
+  if(!await ui.yes('Set up this Server Owner and authorize the stack','y'))return false;
+  await ui.ownerSetup(vps,ssh,admin,policy);
+  const updated={...project.stack,host:user+'@'+vps,port:ssh.port,owner:true};
+  const next={...project,stack:updated,answers:{...project.answers,vps:updated.host}};
+  save(next);
+  Object.assign(project,next);
+  return true;
+}
+import {createHash} from "node:crypto";
 import {existsSync,statSync,writeFileSync,readFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 
@@ -14,7 +149,7 @@ function run(cmd,args,opts={}) {
 import {stage,discover,scan} from './stack-discovery.mjs';
 export {stage};
 
-export function deployStack(args,exec=run,selectedHost,previous=[],port){
+export function deployStack(args,exec=run,selectedHost,previous=[],port,policy){
   const dry=args.includes('--dry-run');
   if(args[0]!=='deploy'||args[1]!=='--all'||new Set(args).size!==args.length||
      args.slice(2).some(a=>a!=='--dry-run'&&!a.startsWith('--stack='))||
@@ -43,22 +178,38 @@ export function deployStack(args,exec=run,selectedHost,previous=[],port){
     for(const reserved of ['stack-ingress.json','stack-override.json','stack-internal.caddy','lp-router.py']){
       if(existsSync(join(dir,reserved)))throw Error('Reserved stack file: '+reserved);
     }
-    writeFileSync(join(dir,'lp-router.py'),router(),{flag:'wx'});
+    if(policy){
+      const pins={};
+      for(const path of uploaded){
+        if(path==='compose.yaml'||/(^|\/)(Caddyfile|[^/]*Dockerfile[^/]*)$/i.test(path))
+          pins[path]=createHash('sha256').update(readFileSync(join(dir,path))).digest('hex');
+      }
+      const rules=describeSettings(readFileSync(join(dir,'compose.yaml'),'utf8'),plan?.serviceConfig,JSON.parse(readFileSync(file,'utf8')).settings);
+      Object.assign(policy,{name,checks,pins,keys:rules.filter(r=>r.required).map(r=>r.key),optional:rules.filter(r=>!r.required).map(r=>r.key)});
+      Object.defineProperty(policy,'rules',{value:rules,configurable:true});
+      Object.defineProperty(policy,'domains',{value:[...new Set([...checks.map(url=>new URL(url).hostname),...(plan?.domains||[])])],configurable:true});
+    }
+    if(!selectedHost?.owner)writeFileSync(join(dir,'lp-router.py'),router(),{flag:'wx'});
     const archive=exec('tar',['-czf','-','.'],opts);
     if(dry){console.log('Dry run: '+archive.length+' bytes staged. No SSH or deployment.');return plan?.services;}
+    deploymentCheck(3,'Build and start the selected release');
+    const action=selectedHost?.switchAction;
+    if(action&&!(['remove','disable'].includes(action)||action==='migrate'&&selectedHost?.owner))throw Error('Invalid proxy action');
     const script=[
       'set -eu','umask 077','base="$HOME/.vps-launchpad/stacks/'+name+'"',
       'mkdir -p "$base"','cd "$base"','exec 9>deploy.lock','flock -n 9 || { echo "Deployment already running"; exit 1; }',
       'test -s .env || { echo "Provision $base/.env first"; exit 1; }',
       'release=$(mktemp -d "$base/release.XXXXXXXX")','cd "$release"','umask 022','tar -xzf -','umask 077',
-      'python3 lp-router.py '+name+' plan',
+      action?'python3 lp-router.py '+name+' switch-check '+action+' '+checks.join(' '):'python3 lp-router.py '+name+' plan',
       'overlay=; if test -f stack-override.json; then overlay="-f stack-override.json"; fi',
       'dc() { docker compose --env-file "$base/.env" -p '+name+' -f compose.yaml ${overlay:-} "$@"; }',
-      'dc config -q','dc build','dc up -d --no-build --wait --wait-timeout 300',
-      'python3 lp-router.py '+name+' apply '+checks.join(' '),
+      'dc config -q','dc build',...(action?['python3 lp-router.py '+name+' switch '+action+' '+checks.join(' ')]:['dc up -d --no-build --wait --wait-timeout 300',
+      'echo "[4/4] Verify public HTTPS and activate proxy routes"',
+      'python3 lp-router.py '+name+' apply '+checks.join(' ')]),
       'ln -sfn "$release" "$base/current"','dc ps'
     ].join('\n');
-    exec('ssh',[...connection(target,port),script],{input:archive,stdio:['pipe','inherit','inherit']});
+    if(selectedHost?.owner)ownerRequest({...selectedHost,name,checks},exec,action?'stack-switch':'stack-deploy',archive);
+    else exec('ssh',[...connection(target,port),script],{input:archive,stdio:['pipe','inherit','inherit']});
     console.log('Stack running. HTTPS checks passed.');
   } finally {cleanup();}
 }
@@ -140,7 +291,7 @@ export function serverChoices(projects,servers=[]){
     records.set(key,{host,port:port||prev?.port,team:team||prev?.team||false});
   }
   for(const p of projects){
-    if(p.stack?.host)add(p.stack.host,p.stack.port);
+    if(p.stack?.host)add(p.stack.host,p.stack.port,p.stack.owner||p.stack.team);
     if(p.plan?.ssh)servers=[...servers,p.plan];
   }
   for(const {vps,ssh} of servers)if(ssh?.user&&vps)add(ssh.user+'@'+vps,ssh.port,!!ssh.team);
@@ -155,10 +306,10 @@ async function pickServer(ui,projects,host,port){
   if(choice==='Back')return;
   const selected=records[labels.indexOf(choice)];
   if(selected){
-    if(selected.team)console.log('  Uses the saved address and username. Stack deployment requires normal SSH key access, Docker and permission to manage shared routes. A restricted team key alone cannot do this.');
+    if(selected.team)console.log('  Use Server Owner setup to authorize a new stack on this team server.');
     return selected;
   }
-  const next=await ui.ask('SSH destination',process.env.LAUNCHPAD_STACK_HOST||(!records.length?host:undefined),validHost,{hint:'Enter user@hostname or a trusted SSH alias. Verify the SSH host key first.',error:'Enter a destination such as deploy@example.com.'});
+  const next=await ui.ask('SSH destination',process.env.LAUNCHPAD_STACK_HOST||(!records.length?host:undefined),validHost,{hint:'Enter user@hostname or a trusted SSH alias. OpenSSH will prompt you to verify a new server.',error:'Enter a destination such as deploy@example.com.'});
   const answer=await ui.ask('SSH port or auto for SSH config','auto',p=>p==='auto'||validPort(p));
   return {host:next,port:answer==='auto'?undefined:Number(answer)};
 }
@@ -167,33 +318,85 @@ function connection(host,port){
   return ['-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ForwardAgent=no','-o','ConnectTimeout=15',...(port?['-p',String(port)]:[]),host];
 }
 const router=()=>readFileSync(new URL('./stack-router.py',import.meta.url),'utf8').replaceAll('\r\n','\n');
-export function checkServer({name,host,port},exec=run){
+export async function chooseProxy(ui,runtime,policy,recheck){
+  delete runtime.switchAction;
+  if(!runtime.hostCaddy)return true;
+  const migrate='Move all sites to shared Launchpad Caddy and disable host Caddy';
+  const choices=['Reuse existing host Caddy'];
+  if(!runtime.switchBlocked)choices.push('Switch to Launchpad and disable host Caddy','Switch to Launchpad and remove the host Caddy package');
+  if(runtime.owner)choices.push(migrate);
+  choices.push('Back');
+  const choice=await ui.pick('Web proxy',choices,choices[0],
+    'Reusing avoids a handoff. Migration checks existing sites and briefly interrupts ports 80 and 443.');
+  if(choice===choices[0])return true;
+  const action=choice===migrate?'migrate':!runtime.switchBlocked&&choice===choices[1]?'disable':!runtime.switchBlocked&&choice===choices[2]?'remove':null;
+  if(!action)return false;
+  if(action==='migrate'){
+    if(!await ui.yes('Move all sites on '+runtime.host+' to shared Docker Caddy and disable the host service','n','Uses host networking and a private copy of Caddy configuration and certificates. The original service is kept for rollback.'))return false;
+  }else if(!await ui.yes('Switch '+runtime.name+' to the bundled proxy and '+action+' host Caddy on '+runtime.host,'n',
+    'Launchpad backs up the Caddyfile and tests HTTPS before retiring host Caddy. Configuration and certificates are retained.'))return false;
+  if(runtime.owner){
+    const [user,vps]=runtime.host.split('@');
+    const admin=await ui.ask('Current VPS administrator','root',s=>/^[a-z_][a-z0-9_-]{0,31}$/i.test(s)&&s!==user);
+    console.log('  One-time administrator approval installs the updated helper and authorizes this switch for 15 minutes.');
+    await ui.ownerSetup(vps,{user,port:runtime.port,team:true},admin,{...policy,switchAction:action});
+    if(recheck){
+      recheck();
+      if(!runtime.hostCaddy)throw Error('Proxy changed. Recheck the VPS before deploying.');
+      if(action!=='migrate'&&runtime.switchBlocked)return await ui.yes('Deploy with the existing Caddy instead','n');
+    }
+  }
+  runtime.switchAction=action;
+  return true;
+}
+
+export function checkServer(stack,exec=run){
+  const {name,host,port}=stack;
   if(!validName(name))throw Error('Invalid stack name');
-  exec('ssh',[...connection(host,port),'python3 - '+name+' inspect'],{input:router(),stdio:['pipe','inherit','inherit']});
+  const report=stack.owner?ownerRequest(stack,exec,'stack-inspect','',true):
+    exec('ssh',[...connection(host,port),'python3 - '+name+' inspect'],{input:router(),stdio:['pipe','pipe','inherit']});
+  const text=report?.toString().trim()||'';
+  if(text)console.log(text.replace('Switch blocked:', 'Exclusive switch blocked:'));
+  stack.hostCaddy=/^Proxy: (?:reuse host Caddy|host Caddy detected)\.$/m.test(text);
+  stack.switchBlocked=/^Switch blocked:/m.test(text);
 }
 
 
-async function provision({name,host,file,port},{yes,secret},exec){
-  const vars=[...new Set(Array.from(readFileSync(join(dirname(file),'compose.yaml'),'utf8').matchAll(/\$\{([A-Z][A-Z0-9_]*):?\?/g),m=>m[1]))];
-  const base='set -eu; umask 077; dir="$HOME/.vps-launchpad/stacks/'+name+'"; ';
-  const ssh=connection(host,port);
-  const state=exec('ssh',[...ssh,base+'docker compose version >/dev/null; docker info >/dev/null; if test -s "$dir/.env"; then echo exists; else echo missing; fi'],{stdio:['ignore','pipe','inherit']}).toString().trim();
-  if(state==='exists'){console.log('  Server environment already exists. No values changed.');return true;}
-  if(state!=='missing')throw Error('Unexpected SSH response. Check your SSH configuration.');
-  const lines=['# Launchpad server settings'];
-  for(const key of vars){
-    const auto=name==='dimarak'&&['DB_PASSWORD','KC_DB_PASSWORD','EMAILPAD_SECRET','VPSPAD_SECRET'].includes(key);
-    let value=auto?randomBytes(32).toString('hex'):'';
-    if(auto)console.log('  Generated '+key);
-    while(!value||/[\r\n\0']/.test(value)){
-      value=await secret(key+' (hidden, required)');
-      if(!value||/[\r\n\0']/.test(value))console.log('  Enter a nonempty single line without apostrophes.');
-    }
-    lines.push(key+"='"+value+"'");
+import {describeSettings,collectSettings} from './stack-settings.mjs';
+
+async function provision(stack,ui,exec){
+  const {name,host,port,rules}=stack;
+  const keys=rules.filter(r=>r.required).map(r=>r.key);
+  const optional=rules.filter(r=>!r.required).map(r=>r.key);
+  function request(body){
+    if(stack.owner)return ownerRequest(stack,exec,body?'stack-env':'stack-state',body||'',true).toString().trim();
+    const helper=readFileSync(new URL('./stack-settings.py',import.meta.url),'utf8').replaceAll('\r\n','\n');
+    const command='set -eu; docker compose version >/dev/null; docker info >/dev/null; python3 -I -c '+ "'"+helper.replaceAll("'","'\\''")+"'";
+    const input=JSON.stringify({name,keys,optional,write:!!body})+'\n'+(body||'');
+    return exec('ssh',[...connection(host,port),command],{input,stdio:['pipe','pipe','inherit']}).toString().trim();
   }
-  if(!await yes('Create the private .env on '+host,'n'))return false;
-  exec('ssh',[...ssh,base+'mkdir -p "$dir"; tmp=$(mktemp "$dir/.env.XXXXXXXX"); trap \'rm -f "$tmp"\' EXIT; cat > "$tmp"; ln -T "$tmp" "$dir/.env"'],{input:lines.join('\n')+'\n',stdio:['pipe','inherit','inherit']});
-  console.log('  Server settings created. Back up the private .env on your VPS.');
+  function inspect(raw){
+    if(raw==='missing')return {exists:false,present:[],legacy:true};
+    if(raw==='exists')return {exists:true,present:[],legacy:true};
+    let state;
+    try{state=JSON.parse(raw);}catch{throw Error('Invalid settings report from the server.');}
+    if(typeof state?.exists!=='boolean'||!Array.isArray(state.present))throw Error('Unexpected settings report.');
+    return state;
+  }
+  const state=inspect(request());
+  if(state.legacy&&state.exists){
+    console.log('  Existing .env preserved. This helper cannot verify individual keys. Choose Set up or refresh Server Owner access to enable checks.');
+    return !ui.editSettings;
+  }
+  if(state.legacy&&optional.length)console.log('  Refresh Server Owner access to import optional keys. Required keys can be saved now.');
+  const result=await collectSettings(rules,state,ui,host);
+  if(typeof result!=='string')return result;
+  const response=request(result);
+  if(!state.legacy){
+    const updated=inspect(response);
+    if(!updated.exists||keys.some(k=>!updated.present.includes(k)))throw Error('Server settings are incomplete. Review the missing names.');
+    console.log('  Verified all '+keys.length+' required settings are present on the VPS. Credentials have not been tested.');
+  }else console.log('  Server settings created. Refresh Server Owner access for per-key checks.');
   return true;
 }
 
@@ -216,7 +419,7 @@ function checkGitHubStack(project,file,exec){
   return plan;
 }
 
-export async function githubRelease(args,projects,fetch,exec=run){
+export async function githubRelease(args,projects,fetch,exec=releaseExec){
   const projectArg=args.find(a=>a.startsWith('--project='));
   const name=projectArg?.slice(10);
   if(!name||args[0]!=='deploy'||args[1]!=='--all'||args.length!==3+Number(args.includes('--dry-run'))||
@@ -225,9 +428,11 @@ export async function githubRelease(args,projects,fetch,exec=run){
   if(matches.length!==1)throw Error('Select one saved GitHub stack by unique name or project ID. Run setup first.');
   const {stack}=matches[0];
   if(!stack.host)throw Error('Missing saved VPS. Reopen setup.');
-  return snapshot(stack.source,({file})=>{
+  return snapshot(stack.source,async({file})=>{
     checkGitHubStack(matches[0],file,exec);
-    return deployStack(args.map(a=>a===projectArg?'--stack='+file:a),exec,stack,stack.services);
+    const targetArgs=args.map(a=>a===projectArg?'--stack='+file:a);
+    await verifyForRelease(targetArgs,stack,exec);
+    return deployStack(targetArgs,exec,stack,stack.services);
   },fetch);
 }
 
@@ -272,40 +477,83 @@ async function stackFlow(ui,project,projects,save,exec,github){
   const manifest=JSON.parse(readFileSync(file,'utf8'));
   if(project && project.stack.name!==manifest.name && mode!=='setup')throw Error('Stack name changed. Run setup to review it.');
   const args=['deploy','--all','--stack='+file];
-  const preview=()=>deployStack([...args,'--dry-run'],exec,host,project?.stack.services,port);
+  const policy={};
+  let team=project?.stack.team;
+  const preview=()=>deployStack([...args,'--dry-run'],exec,host,project?.stack.services,port,policy);
   console.log('  Multi-service project · '+(github?'GitHub · '+manifest.name:file));
   if(mode==='info'||showFiles){preview();return;}
   if(!host||mode==='setup'){
     const picked=await pickServer(ui,projects,host||(!github&&manifest.host),port);
     if(!picked)return;
-    ({host,port}=picked);
-    console.log('  New VPS requirements: verified SSH key access, Python 3.9+, Docker Compose, curl, flock and ss. Shared proxies also need admin permissions.');
+    ({host,port,team}=picked);
+    console.log('  A new VPS can use the administrator password once to prepare Docker and your personal SSH account.');
     console.log('  SSH: '+host+(port?' · port '+port:' · SSH config'));
   }
   const services=preview();
   const name=manifest.name;
   console.log('  Server settings: ~/.vps-launchpad/stacks/'+name+'/.env');
-  if(name==='dimarak')console.log('  Point dimarak.com, www, apps, accounts, emailpad and vps to this VPS. Existing proxy routes will be checked before deployment. Have SMTP and AWS settings ready.');
+  console.log('  Public hostnames · '+policy.domains.join(', '));
+  console.log('  Compose settings · '+policy.keys.length+' required · '+policy.optional.length+' optional. Paste a .env, import a file or enter missing values.');
   if(!project?.ready||mode==='setup'){
     if(!await yes('Save this multi-service project locally','y'))return;
-    project={...project,stack:{name,host,port,services,...(github?{source:github.source,commits:github.commits}:{file})},answers:{app:name,vps:host},ready:true};
+    project={...project,stack:{name,host,port,services,...(team?{team:true}:{}),...(project?.stack.owner&&project.stack.host===host&&project.stack.port===port&&project.stack.name===name?{owner:true}:{}),...(github?{source:github.source,commits:github.commits}:{file})},answers:{app:name,vps:host},ready:true};
     save(project);
     console.log('  Saved. Reopen with vps-launchpad setup or vps-launchpad deploy.');
   }
-  const runtime={...project.stack,file};
-  if(mode==='env')return await provision(runtime,ui,exec);
+  const runtime={...project.stack,file,rules:policy.rules};
+  let direct=false;
+  async function account(force=false){
+    if(!ui.ownerSetup||(!force&&(runtime.owner||direct)))return true;
+    if(!force&&!await yes('Set up a personal Server Owner SSH account','y','Use the current administrator login once, then deploy with your personal key.')){direct=!runtime.team;return direct;}
+    if(!await enrollOwner(ui,project,save,policy))return false;
+    Object.assign(runtime,project.stack);
+    ({host,port}=runtime);
+    return true;
+  }
+  const remote=terminalSSH(ui,exec);
+  const domains=()=>stackDomains(file,exec);
+  if(mode==='env'){
+    if(!await account())return;
+    if(await preflight(runtime,ui,remote,false))return await provision(runtime,{...ui,editSettings:true},remote);
+    return;
+  }
+  if(mode==='setup'&&ui.ownerSetup&&!runtime.owner){
+    try{await account();}catch(error){status('error',error.message);console.log('  Select Set up or refresh Server Owner access to retry.');}
+  }
+  if(mode==='setup'&&ui.withTerminal&&await yes('Show and verify DNS records now','y')){
+    await verifyDomains(domains(),host,ui);
+  }
   for(;;){
-    const options=['Deploy everything','Check or create server settings','Preview deployment','Exit','Check VPS and proxy (read-only)'];
+    const options=['Deploy everything','Check or fill server settings (.env)','Preview deployment','Exit','Check VPS and proxy (read-only)','Show and verify DNS records','Verify SSH access','Set up or refresh Server Owner access'];
     const choice=await pick('Multi-service project',options,mode==='deploy'?options[0]:options[3]);
     if(choice===options[3])return;
-    if(choice===options[4]){try{checkServer(project.stack,exec);}catch(error){console.error('  '+error.message+' Check normal SSH access and Docker permissions.');}continue;}
-    if(choice===options[2]){preview();continue;}
-    if(choice===options[1]){await provision(runtime,ui,exec);continue;}
-    if(!await yes((github?'Deploy the displayed GitHub commits for ':'Upload local sources and deploy ')+name+' to '+host+' now','n'))continue;
-    checkServer(project.stack,exec);
-    if(!await provision(runtime,ui,exec))continue;
-    deployStack(args,exec,host,[],port);
-    if(services){project.stack.services=services;if(github)project.stack.commits=github.commits;save(project);}
-    return;
+    try{
+      if(choice===options[7]){await account(true);continue;}
+      if(choice===options[5]){await verifyDomains(domains(),host,ui);continue;}
+      if(choice===options[6]){await preflight(runtime,ui,remote,false);continue;}
+      if(choice===options[4]){await preflight(runtime,ui,remote);continue;}
+      if(choice===options[2]){preview();continue;}
+      if(choice===options[1]){
+        if(!await account())continue;
+        if(await preflight(runtime,ui,remote,false))await provision(runtime,{...ui,editSettings:true},remote);
+        continue;
+      }
+      if(choice!==options[0])throw Error('Unknown stack action');
+      deploymentCheck(1,'Check the public hostnames');
+      if(!await verifyDomains(domains(),host,ui,true))continue;
+      if(!await yes((github?'Deploy the displayed GitHub commits for ':'Upload local sources and deploy ')+name+' to '+host+' now','n'))continue;
+      deploymentCheck(2,'Check SSH access and VPS proxy');
+      if(!await account())continue;
+      if(!await preflight(runtime,ui,remote))continue;
+      if(!await provision(runtime,ui,remote))continue;
+      if(!await chooseProxy(ui,runtime,policy,()=>checkServer(runtime,remote)))continue;
+      deployStack(args,remote,runtime);
+      if(services){project.stack.services=services;if(github)project.stack.commits=github.commits;save(project);}
+      return;
+    }catch(error){
+      if(!ui.withTerminal)throw error;
+      status('error',error.message);
+      console.log('  Your project is saved. Review the check results or retry from this menu.');
+    }
   }
 }

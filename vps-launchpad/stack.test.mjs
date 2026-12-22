@@ -1,3 +1,4 @@
+const verified=async records=>records.map(r=>({state:'verified',message:r.domain+' verified'}));
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs';
@@ -39,26 +40,28 @@ test('multi-service setup, hidden credentials, saved deployment and cancellation
  try{
   const file=join(root,'launchpad.stack.json');
   writeFileSync(join(root,'compose.yaml'),'services: {web: {image: nginx, environment: {TOKEN: "${TOKEN:?required}"}}}');
-  const answers=[root,'demo','https://demo.example.com/','deploy@server','auto'];
+  const answers=[root,'demo','https://demo.example.com/','deploy@server.test','auto'];
   const projects=[],commands=[];
   let state='missing',pick='Exit';
-  const ui={mode:'setup',ask:async(label,def,valid)=>{const v=answers.shift();assert(valid(v),label);return v},
+  const ui={dnsLookup:verified,mode:'setup',ask:async(label,def,valid)=>{const v=answers.shift();assert(valid(v),label);return v},
    pick:async()=>pick,yes:async label=>!label.startsWith('Add another'),secret:async()=>'hidden-value'};
   function exec(cmd,argv,opts){
    if(argv.includes('--format'))return Buffer.from(JSON.stringify({services:{web:{image:'nginx'}}}));
    commands.push(cmd);
    if(cmd==='ssh'){
     assert(!argv.join(' ').includes('hidden-value'));
-    assert.equal(argv.at(-2),'deploy@server');
-    if(argv.at(-1).includes('docker info'))return Buffer.from(state);
-    if(argv.at(-1).includes('mktemp "')){assert(opts.input.includes('hidden-value'));state='exists';}
+    assert.equal(argv.at(-2),'deploy@server.test');
+    if(argv.at(-1).includes('docker info')){
+      if(JSON.parse(opts.input.split('\n')[0]).write){assert(opts.input.includes('hidden-value'));state='exists';}
+      return Buffer.from(JSON.stringify({exists:state==='exists',present:state==='exists'?['TOKEN']:[]}));
+    }
    }
    return Buffer.from('ok');
   }
   const save=p=>projects.push(p);
   await stackWizard(ui,null,projects,save,exec);
   assert.equal(projects.length,1);
-  assert.equal(savedStackHost(['--stack='+file],projects),'deploy@server');
+  assert.equal(savedStackHost(['--stack='+file],projects),'deploy@server.test');
   assert.deepEqual(commands,['docker','tar']);
   ui.mode='deploy';pick='Deploy everything';
   await stackWizard(ui,projects[0],projects,save,exec);
@@ -144,7 +147,7 @@ test('choose saved server and remember the SSH port for deploy --all',async()=>{
   writeFileSync(manifest,JSON.stringify({name:'demo',files:['compose.yaml'],checks:['https://demo.example.org/']}));
   writeFileSync(join(root,'compose.yaml'),'services: {}');
   let saved;
-  const ui={mode:'setup',ask:async()=>manifest,yes:async()=>true,pick:async(label,choices)=>label==='VPS'?choices[0]:'Exit'};
+  const ui={dnsLookup:verified,mode:'setup',ask:async()=>manifest,yes:async()=>true,pick:async(label,choices)=>label==='VPS'?choices[0]:'Exit'};
   await stackWizard(ui,null,[{plan:{vps:'example.org',ssh:{user:'deploy',port:2022}}}],p=>saved=p,cmd=>{assert.notEqual(cmd,'ssh');return Buffer.from('ok')});
   assert.equal(saved.stack.host,'deploy@example.org');
   assert.equal(savedStackConnection(['--stack='+manifest],[saved]).port,2022);
@@ -178,7 +181,7 @@ function ghMock(cmd,args){
 test('GitHub-first monorepo setup saves refs, refreshes on deploy and deletes snapshots',async()=>{
  let saved,dir,fetches=0;
  const fetch=(ref,dest)=>{assert.deepEqual(ref,demoRepo);fetches++;dir=dest;return demoCheckout(ref,dest)};
- const ui={mode:'setup',githubList:path=>path.startsWith('user/')?[demoRepo.repo]:[demoRepo.branch],
+ const ui={dnsLookup:verified,mode:'setup',githubList:path=>path.startsWith('user/')?[demoRepo.repo]:[demoRepo.branch],
   connectGitHub(){},fetchBranch:fetch,yes:async()=>true,ask:async label=>label.startsWith('SSH port')?'2022':'admin@host',
   pick:async(label,choices)=>label==='Multi-service project'?'Exit':choices[0]};
  await stackWizard(ui,undefined,[],p=>saved=p,ghMock);
@@ -218,9 +221,9 @@ test('missing or invalid GitHub sources fail closed before deploy',async()=>{
  assert.throws(()=>exportBranch({...demoRepo,repo:'../other'},'','',()=>assert.fail()),/Invalid/);
 });
 test('one checkout for preview and confirmed release, with no branch refetch between them',async()=>{
- const project={ready:true,stack:{host:'deploy@host',port:2222,name:'example',source:{kind:'github',repos:[demoRepo]},services:['web']}};
+ const project={ready:true,stack:{host:'deploy@host.test',port:2222,name:'example',source:{kind:'github',repos:[demoRepo]},services:['web']}};
  let count=0,uploads=0;
- const ui={mode:'deploy',yes:async()=>true,pick:async()=> 'Deploy everything',fetchBranch:(r,d)=>{count++;return demoCheckout(r,d)}};
+ const ui={dnsLookup:verified,mode:'deploy',yes:async()=>true,pick:async()=> 'Deploy everything',fetchBranch:(r,d)=>{count++;return demoCheckout(r,d)}};
  await stackWizard(ui,project,[project],()=>{},(cmd,args,opts)=>{
   if(cmd!=='ssh')return ghMock(cmd,args);
   if(args.at(-1).includes('docker info'))return Buffer.from('exists');
@@ -248,4 +251,59 @@ test('Windows locks are retried and cleanup cannot replace a Git error',()=>{
    assert.equal(warnings.length,1);
    assert(warnings[0].includes(blocked.dir));
  }finally{rmSync(blocked.dir,{recursive:true,force:true})}
+});
+
+
+import {stackDomains,terminalSSH,verifyLogin,verifyDomains,dnsCommand} from './stack.mjs';
+test('DNS also includes Caddy redirect hosts and does not duplicate checks',()=>{
+ const root=mkdtempSync(join(tmpdir(),'stack-dns-'));
+ try{
+   const file=join(root,'launchpad.stack.json');
+   writeFileSync(file,JSON.stringify({name:'demo',checks:['https://example.test/','https://example.test/path','https://api.example.test/health']}));
+   writeFileSync(join(root,'compose.yaml'),'services: {}');
+   writeFileSync(join(root,'Caddyfile'),'www.example.test {\n redir https://example.test{uri} permanent\n}\n');
+   const domains=stackDomains(file,()=>Buffer.from(JSON.stringify({services:{proxy:{build:{context:'.'}}}})));
+   assert.deepEqual(domains,['example.test','api.example.test','www.example.test']);
+ }finally{rmSync(root,{recursive:true,force:true})}
+});
+test('missing DNS blocks deployment, then retry verifies all records',async()=>{
+ let tries=0;
+ const ui={pick:async(label,choices)=>{assert(!choices.some(c=>c.includes('proxy')));return choices[0]},
+   dnsLookup:async records=>{
+    assert.equal(records[0].value,'192.0.2.1');assert.equal(records[0].type,'A');
+    return tries++?verified(records):[{state:'missing',addresses:[],message:'missing'}];
+   }};
+ assert.equal(await verifyDomains(['demo.test'],'root@192.0.2.1',ui,true),true);
+ assert.equal(tries,2);
+ ui.dnsLookup=async()=>[{state:'mismatch',addresses:['192.0.2.2'],message:'mismatch'}];
+ ui.pick=async(_,choices)=>choices.find(c=>c.includes('proxy'));
+ ui.yes=async()=>true;
+ assert.equal(await verifyDomains(['demo.test'],'root@192.0.2.1',ui,true),true);
+});
+test('SSH trust uses native ask once, then strict verification for every payload',()=>{
+ const calls=[];
+ const ui={withTerminal:f=>f()};
+ const run=terminalSSH(ui,(cmd,args,options)=>calls.push({cmd,args,options}));
+ const stack={name:'example',host:'root@192.0.2.1',port:2222};
+ verifyLogin(stack,run);
+ checkServer(stack,run);
+ assert(calls[0].args.includes('StrictHostKeyChecking=ask'));
+ assert.equal(calls[0].args.at(-1),'true');
+ assert.equal(calls[0].options.stdio,'inherit');
+ assert(calls[0].args.includes('BatchMode=no'));
+ assert(calls[1].args.includes('StrictHostKeyChecking=yes'));
+ assert(calls[1].args.includes('2222'));
+ assert(calls[1].options.input);
+});
+test('declining an SSH retry returns to menu before sending any payload',async()=>{
+ const actions=['Deploy everything','Exit'];
+ const project={ready:true,stack:{name:'example',host:'root@192.0.2.1',source:{kind:'github',repos:[demoRepo]},services:['web']}};
+ let attempts=0;
+ const ui={mode:'deploy',withTerminal:f=>f(),pick:async()=>actions.shift(),yes:async label=>!label.startsWith('Retry'),dnsLookup:verified,fetchBranch:demoCheckout};
+ await stackWizard(ui,project,[project],()=>{},(cmd,args,opts)=>{
+   if(cmd!=='ssh')return ghMock(cmd,args);
+   attempts++;
+   assert.equal(args.at(-1),'true');assert(!opts.input);throw Error('verification failed');
+ });
+ assert.equal(attempts,1);assert.equal(actions.length,0);
 });

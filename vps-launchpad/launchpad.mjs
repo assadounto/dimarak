@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { enableActions } from './actions.mjs';
 import { checkDns, dnsRecords, isHostname, normalizeHostname, showDns, inspectDns } from './dns.mjs';
 import { checkHttps, deploy, isTlsEmail, enrollManagement, manage, showLogs } from './deploy.mjs';
-import { applySharedPlan, planRevision, readSharedPlan, sharedPlan, withServerAdmin } from './server-projects.mjs';
+import { applySharedPlan, planRevision, readSharedPlan, sharedPlan, withServerAdmin, passwordWindow } from './server-projects.mjs';
 import { deleteProject, listProjects, saveProject } from './projects.mjs';
 import { readFileSync, statSync } from 'node:fs';
 import { Writable } from 'node:stream';
@@ -205,11 +205,11 @@ async function wizard(mode, showFiles, securityOnly, alertsTask, backupTask) {
       throw new Error('No saved projects. Run vps-launchpad setup first.');
     }
 
-    async function adminSession(vps, ssh, action) {
+    async function adminSession(vps, ssh, action, installing=false) {
       prompt.close();
       try {
         return await withServerAdmin(vps, ssh, async (run, socket, install) => {
-          prompt = openPrompt();
+          if(!installing) prompt = openPrompt();
           return action(run, socket, install);
         });
       } finally {
@@ -269,7 +269,20 @@ async function wizard(mode, showFiles, securityOnly, alertsTask, backupTask) {
         if(type==='Back') return;
         if(type==='Multi-service project'){
           const {stackWizard}=await import('./stack.mjs');
-          return await stackWizard({ask,pick,yes,secret,mode,showFiles,connectGitHub,githubList,servers:teamServers()},stackProject,projects,saveProject);
+          return await stackWizard({ask,pick,yes,secret,pasteEnv,mode,showFiles,connectGitHub,githubList,servers:teamServers(),
+            async ownerSetup(vps,ssh,admin,policy){
+              const dialog=passwordWindow(vps,ssh.port);
+              const windowLabel='Windows password window (Git AskPass)';
+              const method=dialog?await pick('Administrator login',[windowLabel,'Terminal SSH (key or hidden password)','Cancel'],windowLabel):undefined;
+              if(method==='Cancel')throw Error('Setup cancelled before connecting.');
+              const session=(host,login,action,installing)=>adminSession(host,
+                method===windowLabel?{...login,passwordDialog:dialog}:login,action,installing);
+              return initializeTeamOwner(vps,ssh,admin,session,policy);
+            },
+            withTerminal(action){
+              prompt.close();
+              try{return action();}finally{prompt=openPrompt();}
+            }},stackProject,projects,saveProject);
         }
       }
       if (selected === team) return await openTeamMenu(true);
@@ -1464,10 +1477,13 @@ function showPlan(plan, showFiles) {
 }
 
 try {
-  if (args.includes("--all")) {
-    const {deployStack,savedStackConnection,githubRelease}=await import("./stack.mjs");
+  if(args[0]==='dns'){
+    const {dnsCommand}=await import('./stack.mjs');
+    await dnsCommand(args,listProjects());
+  } else if (args.includes("--all")) {
+    const {localRelease,savedStackConnection,githubRelease}=await import("./stack.mjs");
     if(args.some(a=>a.startsWith('--project=')))await githubRelease(args,listProjects());
-    else deployStack(args,undefined,process.env.LAUNCHPAD_STACK_HOST || savedStackConnection(args,listProjects()));
+    else await localRelease(args,process.env.LAUNCHPAD_STACK_HOST || savedStackConnection(args,listProjects()));
   } else if (args.length === 2 && args[0] === 'import-plan') {
     const file = args[1];
     if (statSync(file).size > 100_000) throw new Error('Plan file is too large.');
@@ -1484,7 +1500,7 @@ try {
   } else if (args.some(arg => !['--help', '--demo', '--show-files', '--security', '--deploy', 'deploy', 'setup', 'info', 'env', 'logs', 'doctor', 'scale', 'monitor', 'alerts', 'backup', 'restore', 'access', '--accept-acme-terms', ...(args[0] === 'alerts' ? ['test', 'status'] : []), ...(args[0] === 'backup' ? ['configure', 'run', 'retry', 'status'] : [])].includes(arg) && !arg.startsWith('--tls-email='))) {
     throw new Error('Unknown option. Run with --help for usage.');
   } else if (args.includes('--help')) {
-    console.log('Usage: vps-launchpad deploy --all [--dry-run] [--stack=FILE | --project=GITHUB_STACK]\n       vps-launchpad [--demo] [--show-files]\n' +
+    console.log('Usage: vps-launchpad dns STACK_NAME\n       vps-launchpad deploy --all [--dry-run] [--stack=FILE | --project=GITHUB_STACK]\n       vps-launchpad [--demo] [--show-files]\n' +
       '       vps-launchpad setup [--show-files]  (single application or multi-service project)\n' +
       '       vps-launchpad deploy [--show-files]\n' +
       '       vps-launchpad info | env | logs | doctor | scale | monitor | access\n' +

@@ -1,6 +1,6 @@
 {
   "name": "vps-launchpad",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "private": true,
   "description": "Guided VPS deployment preview for Node.js apps",
   "bin": {
@@ -11,13 +11,17 @@
   },
   "scripts": {
     "start:web": "node web.mjs",
-    "test:web": "node --test web.test.mjs github-app.test.mjs"
+    "test:web": "node --test web.test.mjs github-app.test.mjs",
+    "test": "node --test"
   },
   "files": [
     "launchpad.mjs",
     "stack.mjs",
+    "stack-settings.mjs",
+    "stack-settings.py",
     "stack-github.mjs",
     "stack-router.py",
+    "team-stack.py",
     "stack-discovery.mjs",
     "ignore.cjs",
     "ignore.LICENSE",

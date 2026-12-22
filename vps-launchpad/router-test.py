@@ -7,6 +7,22 @@ base=Path('/home/test/.vps-launchpad/stacks/demo')
 def container(name='caddy',project='other',wd='/apps/other'):
     return {'Config':{'Image':name,'Labels':{'com.docker.compose.project':project,'com.docker.compose.project.working_dir':wd,'com.docker.compose.service':'proxy'}},'State':{'Running':True},'HostConfig':{'PortBindings':{'80/tcp':[{'HostPort':'80'}],'443/tcp':[{'HostPort':'443'}]}}}
 class Routing(unittest.TestCase):
+    def test_gateway_before_shared_reload(self):
+        info={'path':'/etc/caddy/Caddyfile','kind':'caddy','hosts':['apps.test'],'upstream':None,'edge':'lp-edge-demo'}
+        def run(*args):
+            if args[0]=='docker':return '127.0.0.1:49000'
+            self.assertIn('Host: apps.test',args)
+            self.assertEqual(args[-1],'http://127.0.0.1:49000/api/health')
+            raise RuntimeError('502')
+        with patch.dict(g,check_routes=lambda *a:('',''),run=run,replace=lambda *a:self.fail('changed proxy')):
+            with self.assertRaisesRegex(RuntimeError,'private gateway apps.test/api/health'):
+                D['activate'](info,'demo',base,['https://apps.test/api/health'])
+
+    def test_public_failure_names_url(self):
+        def fail(*args):raise RuntimeError('curl')
+        with patch.dict(g,run=fail):
+            with self.assertRaisesRegex(RuntimeError,'public HTTPS https://apps.test/'):
+                D['verify'](['https://apps.test/'])
     def test_detection(self):
         detect=lambda items,ports,systems: D['classify']('demo',base,items,ports,systems)[0]
         self.assertEqual(detect([],False,[]),'free')
@@ -59,6 +75,3 @@ class Routing(unittest.TestCase):
         self.assertEqual(D['marked'](files[0],'demo')[0],original)
         self.assertIn('apps.test',D['marked'](files[0],'demo')[1])
 if __name__=='__main__':unittest.main()
-
-
-

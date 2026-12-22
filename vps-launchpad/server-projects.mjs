@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { isHostname } from './dns.mjs';
@@ -68,6 +68,33 @@ export function applySharedPlan(project, raw, vps, ssh) {
   delete project.defaults;
 }
 
+// Use Git for Windows' packaged OpenSSH and AskPass only for a known IP.
+// First contact stays with the native SSH fingerprint prompt.
+export function passwordWindow(vps,port) {
+  if(process.platform!=='win32'||!isIP(vps))return;
+  const git=join(process.env.ProgramFiles||'C:\\Program Files','Git');
+  const client=join(git,'usr','bin','ssh.exe');
+  const helper=['ucrt64','mingw64'].map(dir=>join(git,dir,'bin','git-askpass.exe')).find(file=>existsSync(file));
+  const known=join(homedir(),'.ssh','known_hosts');
+  if(!helper||!existsSync(client)||!existsSync(known))return;
+  const record=port===22?vps:'['+vps+']:'+port;
+  const check=spawnSync('ssh-keygen',['-F',record,'-f',known],{stdio:'ignore',timeout:4000});
+  if(check.status===0)return {client,helper,known};
+}
+
+export function installerLogin(dialog) {
+  if(!dialog)return {client:'ssh',args:[],env:process.env};
+  const slash=s=>s.replaceAll('\\','/');
+  return {
+    client:dialog.client,
+    args:['-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile="'+slash(dialog.known)+'"',
+          '-o','PreferredAuthentications=password','-o','NumberOfPasswordPrompts=1',
+          '-o','ControlMaster=no','-o','ControlPath=none','-o','ConnectTimeout=15',
+          '-o','ForwardAgent=no','-o','BatchMode=no','-o','PasswordAuthentication=yes'],
+    env:{...process.env,SSH_ASKPASS:slash(dialog.helper),SSH_ASKPASS_REQUIRE:'force'}
+  };
+}
+
 export async function withServerAdmin(vps, ssh, action) {
   if ((!isIP(vps) && !isHostname(vps)) || !/^[a-z_][a-z0-9_-]{0,31}$/i.test(ssh.user) ||
       !Number.isInteger(ssh.port) || ssh.port < 1 || ssh.port > 65535) {
@@ -76,13 +103,14 @@ export async function withServerAdmin(vps, ssh, action) {
   const useMultiplexing = process.platform !== 'win32';
   const dir = useMultiplexing ? mkdtempSync(join(tmpdir(), 'vps-launchpad-')) : undefined;
   const socket = dir ? join(dir, 'ssh') : undefined;
+  const interactive = ['-o','BatchMode=no','-o','StrictHostKeyChecking=ask','-o','PasswordAuthentication=yes'];
   const sessionArgs = socket ? ['-S', socket, '-o', 'BatchMode=yes']
-    : ['-o', 'ControlMaster=no', '-o', 'ControlPath=none', '-o', 'ConnectTimeout=15', '-o', 'ForwardAgent=no'];
+    : [...interactive, '-o', 'ControlMaster=no', '-o', 'ControlPath=none', '-o', 'ConnectTimeout=15', '-o', 'ForwardAgent=no'];
   const target = ['-p', String(ssh.port), '-l', ssh.user, '--', vps];
   let opened = false;
   try {
     if (socket) {
-      const connect = spawnSync('ssh', ['-M', '-S', socket, '-fN', '-o', 'ConnectTimeout=15',
+      const connect = spawnSync('ssh', ['-M', '-S', socket, '-fN', ...interactive, '-o', 'ConnectTimeout=15',
         '-o', 'ForwardAgent=no', ...target], { stdio: 'inherit' });
       if (connect.error || connect.status !== 0) throw new Error('Unable to open the VPS administrator connection.');
       opened = true;
@@ -99,7 +127,7 @@ export async function withServerAdmin(vps, ssh, action) {
       return result.stdout.trimEnd();
     };
     const installTeam = (script, payload) => {
-      const prerequisites = 'set -eu\n'
+      const prerequisites = 'set -eu\necho "Administrator login successful. Preparing Launchpad..." >&2\n'
         + 'if ! command -v python3 >/dev/null || ! command -v sudo >/dev/null || ! command -v git >/dev/null; then\n'
         + '  test -r /etc/os-release && . /etc/os-release\n'
         + '  case "${ID:-}" in ubuntu|debian) ;; *) echo "Install python3, sudo and git on the VPS and retry." >&2; exit 1;; esac\n'
@@ -107,10 +135,15 @@ export async function withServerAdmin(vps, ssh, action) {
         + 'exec /usr/bin/python3 -I -c "$1"';
       const command = (ssh.user === 'root' ? '' : 'sudo -n -- ') + 'bash -c '
         + [prerequisites, 'launchpad-team-install', script].map(quote).join(' ');
-      const result = spawnSync('ssh', ['-T', ...sessionArgs, ...target, command], {
-        input: JSON.stringify(payload), encoding: 'utf8', timeout: 300_000, maxBuffer: 4 * 1024 * 1024
+      const login=installerLogin(ssh.passwordDialog);
+      const options=ssh.passwordDialog?login.args:sessionArgs;
+      if(ssh.passwordDialog)console.log('  Open the Git AskPass window for '+ssh.user+'@'+vps+'. Type or paste the VPS password, then click OK once. Cancel to return.');
+      else if(payload.owner?.stack)console.log('  SSH hides all password characters. Type or paste once and press Enter once.');
+      const result = spawnSync(login.client, ['-T', ...options, ...target, command], {
+        env:login.env, input: JSON.stringify(payload), stdio:['pipe','inherit','inherit'], encoding: 'utf8', timeout: 900_000, maxBuffer: 4 * 1024 * 1024
       });
       if (result.error || result.status !== 0) {
+        if(result.status===255&&ssh.passwordDialog)throw new Error('SSH did not complete. Check the SSH message above. If access was denied, verify the VPS login and whether the provider permits password login for '+ssh.user+'. Choose terminal SSH for a key or keyboard-interactive login.');
         throw new Error(result.stderr?.trim() || result.error?.message || 'Could not install the VPS team helper.');
       }
     };

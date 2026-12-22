@@ -20,6 +20,10 @@ const remoteScript = withPortCheck(readFileSync(new URL('./deploy-remote.sh', im
 const manageScript = withPortCheck(readFileSync(new URL('./manage-remote.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
 
 export const teamFiles = {
+  'stack-settings.py': readFileSync(new URL('./stack-settings.py', import.meta.url), 'utf8'),
+  'team-stack.py': readFileSync(new URL('./team-stack.py', import.meta.url), 'utf8'),
+  'stack-router.py': readFileSync(new URL('./stack-router.py', import.meta.url), 'utf8'),
+  'server-prerequisites.sh': serverHelpers,
   'deploy-remote.sh': remoteScript,
   'manage-remote.sh': manageScript,
   'lifecycle-remote.sh': readFileSync(new URL('./lifecycle-remote.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n')

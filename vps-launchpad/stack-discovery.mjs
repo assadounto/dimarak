@@ -119,5 +119,13 @@ export function discover(root,name,exec,report=console.log){
   if(!covered.includes(''))for(const app of scan(root)){
     if(!covered.includes(app.folder))report('  Unconfigured folder: '+app.folder+' ('+app.label+') — excluded');
   }
-  return {contexts:[...contexts.values()],services};
+  const domains=new Set();
+  const proxy=spec.services.proxy;
+  let routes=spec.configs?.routes?.content||'';
+  if(proxy?.build){
+    const path=join(root,local(root,proxy.build.context||'.'),'Caddyfile');
+    if(regular(path))routes=readFileSync(path,'utf8');
+  }
+  for(const match of routes.matchAll(/^\s*([a-z0-9][a-z0-9.-]+\.[a-z]+)\s*\{/gim))domains.add(match[1].toLowerCase());
+  return {contexts:[...contexts.values()],services,serviceConfig:spec.services,domains:[...domains]};
 }

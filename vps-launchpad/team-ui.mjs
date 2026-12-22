@@ -420,13 +420,14 @@ export function publishNewTeamProject(project) {
   refreshTeamProject(project);
 }
 
-export async function initializeTeamOwner(vps, ssh, admin, adminSession) {
+export async function initializeTeamOwner(vps, ssh, admin, adminSession, stack) {
   const key = publicTeamKey(vps, ssh, true);
   await adminSession(vps, { user: admin, port: ssh.port }, (_run, _socket, install) => {
-    install(installer, { files: teamFiles, owner: { user: ssh.user, key } });
-  });
+    install(installer, { files: teamFiles, owner: { user: ssh.user, key, stack } });
+  }, true);
   const server = { vps, ssh };
   if (!call(server, 'whoami').owner) throw new Error('Could not verify the Server Owner SSH account.');
+  if(stack) teamCall(vps,ssh,'stack-login',{name:stack.name});
   saveServer(vps, ssh);
   status('ok', 'SSH verified as ' + ssh.user + ' · Server Owner.');
   return server;

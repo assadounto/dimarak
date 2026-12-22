@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { normalizeWebPlan } from './web-plan.mjs';
+import { verify } from 'node:crypto';
+
+const plan = { repository: 'example/node-api', app: 'node-api', vps: '203.0.113.10', sshPort: 22, appPort: 3000,
+  environments: [{ name: 'production', branch: 'main', domain: 'api.example.com', hostPort: 13000, postgres: true, redis: false, prisma: true, actions: false }] };
+
+test('validates a plan using the Launchpad deployment schema', () => {
+  const valid = normalizeWebPlan(plan);
+  assert.equal(valid.environments[0].appPort, 3000);
+  assert.equal(valid.environments[0].postgres, true);
+  assert.throws(() => normalizeWebPlan({ ...plan, vps: 'https://example.com' }));
+  assert.throws(() => normalizeWebPlan({ ...plan, environments: [{ ...plan.environments[0], hostPort: 22 }] }));
+  assert.throws(() => normalizeWebPlan({ ...plan, environments: [...plan.environments, { ...plan.environments[0], name: 'development' }] }));
+});
+
+test('workspace access, owner-only edits, one-use plan import, and logout', { timeout: 30000 }, async t => {
+  const secret = 'web-test-service-secret-with-32-chars';
+  const contexts = { a: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Alice', role: 'owner' }, b: { workspaceId: 'B', workspaceName: 'Beta', name: 'Bob', role: 'owner' }, member: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Member', role: 'member' } };
+  const grants = new Map();
+  const central = createServer(async (req, res) => {
+    const input = JSON.parse(await new Promise(resolve => { let data = ''; req.on('data', chunk => data += chunk); req.on('end', () => resolve(data)); }));
+    let result = null;
+    if (req.headers.authorization === `Bearer ${secret}` && req.url.endsWith('/redeem') && contexts[input.code]) {
+      grants.set(input.code, contexts[input.code]); result = { ...contexts[input.code], grant: input.code, expiresAt: new Date(Date.now() + 60000).toISOString() };
+    } else if (req.headers.authorization === `Bearer ${secret}` && req.url.endsWith('/access')) result = grants.get(input.grant);
+    res.writeHead(result ? 200 : 401, { 'Content-Type': 'application/json' }).end(JSON.stringify(result || {}));
+  });
+  await new Promise(resolve => central.listen(0, '127.0.0.1', resolve));
+  t.after(() => central.close());
+  const child = spawn(process.execPath, ['web.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_PATH: ':memory:', DIMARAK_API_URL: `http://127.0.0.1:${central.address().port}`, DIMARAK_SERVICE_SECRET: secret }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => child.kill());
+  const base = await new Promise((resolve, reject) => {
+    child.stdout.on('data', chunk => { const url = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]; if (url) resolve(url); });
+    child.once('exit', code => reject(new Error(`Web service exited with ${code}`)));
+  });
+  async function login(code) {
+    const result = await fetch(`${base}/sso/consume?code=${code}`, { redirect: 'manual' });
+    assert.equal(result.status, 303);
+    return result.headers.get('set-cookie').split(';')[0];
+  }
+  async function call(path, cookie, method = 'GET', body) {
+    return fetch(base + path, { method, headers: { ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  }
+  assert.equal((await call('/api/plans')).status, 401);
+  const a = await login('a'), b = await login('b'), member = await login('member');
+  assert.equal((await call('/api/agents', member, 'POST', { address: '203.0.113.20' })).status, 403);
+  assert.equal((await call('/api/agents', a, 'POST', { address: 'invalid address' })).status, 400);
+  const standalone = await (await call('/api/agents', a, 'POST', { address: '203.0.113.20' })).json();
+  assert.ok(standalone.enrollment);
+  assert.equal((await call(`/api/agents/${standalone.id}`, a, 'DELETE', {})).status, 200);
+  assert.equal((await call('/api/plans', member, 'POST', { plan })).status, 403);
+  const created = await call('/api/plans', a, 'POST', { plan });
+  assert.equal(created.status, 201);
+  const project = await created.json();
+  assert.equal((await call('/api/agents', member, 'POST', { planId: project.id })).status, 403);
+  const registration = await (await call('/api/agents', a, 'POST', { planId: project.id })).json();
+  async function agentCall(path, body, credential) {
+    return fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json',
+      ...(credential ? { Authorization: 'Bearer ' + credential } : {}) }, body: JSON.stringify(body) });
+  }
+  const enrolled = await (await agentCall('/agent/enroll', { token: registration.enrollment })).json();
+  assert.match(enrolled.scripts.deploy, /source extraction and image build/);
+  assert.equal((await call(`/api/agents/${enrolled.id}/discover`, member, 'POST', {})).status, 403);
+  assert.equal((await call(`/api/agents/${enrolled.id}/discover`, b, 'POST', {})).status, 400);
+  const discovery = await (await call(`/api/agents/${enrolled.id}/discover`, a, 'POST', {})).json();
+  const scanJob = (await (await agentCall('/agent/poll', { id: enrolled.id }, enrolled.credential)).json()).job;
+  assert.equal(scanJob.operation, 'discover');
+  assert.equal(verify(null, Buffer.from(scanJob.envelope.message), enrolled.signingPublicKey,
+    Buffer.from(scanJob.envelope.signature, 'base64')), true);
+  assert.equal(verify(null, Buffer.from(scanJob.envelope.message + 'x'), enrolled.signingPublicKey,
+    Buffer.from(scanJob.envelope.signature, 'base64')), false);
+  const signed = JSON.parse(Buffer.from(scanJob.envelope.message, 'base64').toString());
+  assert.equal(signed.agentId, enrolled.id);
+  assert.equal(signed.id, scanJob.id);
+  await agentCall('/agent/finish', { id: enrolled.id, jobId: scanJob.id, success: true,
+    result: JSON.stringify([{ app: plan.app, repository: plan.repository, appPort: plan.appPort, environments: plan.environments }]) }, enrolled.credential);
+  const scanned = await (await call(`/api/discoveries/${discovery.id}`, a)).json();
+  assert.equal(scanned.plans[0].vps, plan.vps);
+  assert.equal(scanned.plans[0].environments[0].branch, '');
+  assert.equal((await call(`/api/discoveries/${discovery.id}`, b)).status, 404);
+  assert.equal((await call('/api/plans', a, 'POST', { plan, discoveryId: discovery.id })).status, 409);
+  assert.equal((await agentCall('/agent/enroll', { token: registration.enrollment })).status, 401);
+  assert.equal((await agentCall('/agent/poll', { id: enrolled.id }, 'wrong')).status, 401);
+  assert.equal((await call(`/api/plans/${project.id}/jobs`, member, 'POST', { operation: 'deploy', environment: 'production' })).status, 403);
+  const queued = await call(`/api/plans/${project.id}/jobs`, a, 'POST', {
+    operation: 'env-set', environment: 'production', name: 'DATABASE_URL', value: 'private-test-value'
+  });
+  assert.equal(queued.status, 202);
+  const { job } = await (await agentCall('/agent/poll', { id: enrolled.id }, enrolled.credential)).json();
+  assert.equal(job.payload.value, 'private-test-value');
+  assert.equal((await (await agentCall('/agent/poll', { id: enrolled.id }, enrolled.credential)).json()).job, null);
+  assert.equal((await call(`/api/agents/${enrolled.id}`, a, 'DELETE', {})).status, 409);
+  assert.equal((await agentCall('/agent/finish', { id: enrolled.id, jobId: job.id, success: true, result: 'Saved.' }, enrolled.credential)).status, 200);
+  const history = await (await call(`/api/plans/${project.id}/jobs`, a)).json();
+  assert.equal(history.jobs[0].status, 'succeeded');
+  assert.equal(JSON.stringify(history).includes('private-test-value'), false);
+  assert.equal((await call(`/api/agents/${enrolled.id}`, b, 'DELETE', {})).status, 404);
+  assert.equal((await call(`/api/agents/${enrolled.id}`, a, 'DELETE', {})).status, 200);
+  assert.equal((await agentCall('/agent/poll', { id: enrolled.id }, enrolled.credential)).status, 401);
+  assert.equal((await (await call('/api/plans', b)).json()).plans.length, 0);
+  assert.equal((await call(`/api/plans/${project.id}`, b)).status, 404);
+  assert.equal((await call(`/api/plans/${project.id}/export`, b)).status, 404);
+  assert.equal((await call(`/api/plans/${project.id}`, b, 'DELETE', { version: 1 })).status, 404);
+  assert.equal((await call(`/api/plans/${project.id}`, member, 'DELETE', { version: 1 })).status, 403);
+  assert.equal((await call(`/api/plans/${project.id}`, member, 'PATCH', { plan, version: 1 })).status, 403);
+  assert.equal((await call(`/api/plans/${project.id}`, a, 'PATCH', { plan, version: 99 })).status, 409);
+  const exported = await call(`/api/plans/${project.id}/export`, a);
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-disposition'), /node-api\.dimarak-vps\.json/);
+  const file = await exported.text();
+  const folder = mkdtempSync(join(tmpdir(), 'launchpad-plan-test-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const input = join(folder, 'plan.json'), projects = join(folder, 'projects');
+  writeFileSync(input, file);
+  for (let i = 0; i < 2; i++) {
+    const imported = spawnSync(process.execPath, ['launchpad.mjs', 'import-plan', input], { env: { ...process.env, VPS_LAUNCHPAD_PROJECTS_DIR: projects }, encoding: 'utf8' });
+    assert.equal(imported.status, 0, imported.stderr);
+  }
+  const entries = readdirSync(projects);
+  assert.equal(entries.length, 1);
+  const draft = JSON.parse(readFileSync(join(projects, entries[0]), 'utf8'));
+  assert.equal(draft.ready, false);
+  assert.equal(draft.defaults.repository, plan.repository);
+  assert.equal(draft.defaults['production.domain'], plan.environments[0].domain);
+  assert.equal((await call(`/api/plans/${project.id}`, a, 'DELETE', { version: 99 })).status, 409);
+  assert.equal((await call(`/api/plans/${project.id}`, a, 'DELETE', { version: 1 })).status, 200);
+  grants.delete('a');
+  assert.equal((await call('/api/plans', a)).status, 401);
+});
