@@ -113,3 +113,32 @@ test("overview and catalog use the same product card", async () => {
     assert.match(html, /Open application/);
   }
 });
+
+test("activity periods include empty UTC dates and ignore older events", async () => {
+  const { activityDays } = await import("../src/app/components/ActivityChart.tsx");
+  const dates = activityDays(
+    [
+      { day: "2025-12-25", apps: 1, team: 0, total: 1 },
+      { day: "2026-01-01", apps: 2, team: 3, total: 6 },
+    ],
+    7,
+    new Date("2026-01-01T23:59:00Z"),
+  );
+  assert.equal(dates.length, 7);
+  assert.equal(dates[0].day, "2025-12-26");
+  assert.equal(dates[0].total, 0);
+  assert.equal(dates[6].workspace, 1);
+  assert.equal(dates[6].total, 6);
+});
+
+test("member dashboard hides team invitations and shows the empty chart", async () => {
+  const { Overview } = await import("../src/app/views/Overview.tsx");
+  const html = renderToStaticMarkup(
+    createElement(Overview, {
+      ...props,
+      workspace: { ...workspace, role: "member" },
+    }),
+  );
+  assert.doesNotMatch(html, />Invite</);
+  assert.match(html, /No activity in this period/);
+});

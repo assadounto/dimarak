@@ -10,7 +10,7 @@ import {
   ChevronsUpDown,
   CircleHelp,
   Cloud,
-  Command,
+  ChevronsLeft,
   Grid2X2,
   House,
   LayoutGrid,
@@ -20,6 +20,7 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
+import { ThemeSwitch } from "./ThemeSwitch";
 import { useRef, useState } from "react";
 import type { ConsoleProps, Activity, Dashboard, View } from "../types";
 import { request } from "../request";
@@ -65,6 +66,7 @@ export function ConsoleNavigation({
   load,
   logout,
 }: Props) {
+  const [compact, setCompact] = useState(false);
   const { workspace } = data;
   const toggle = (next: ActiveMenu) => setMenu(menu === next ? null : next);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -98,10 +100,6 @@ export function ConsoleNavigation({
           >
             <Menu size={20} />
           </button>
-          <button className="brand-button" onClick={() => navigate("overview")}>
-            <Logo small />
-          </button>
-          <div className="header-divider" />
           <div className="header-popover-wrap app-switch-wrap">
             <button
               className="header-apps"
@@ -162,12 +160,11 @@ export function ConsoleNavigation({
           onClick={() => openDialog({ type: "search" })}
         >
           <Search size={17} />
-          <span>Search applications and settings</span>
-          <kbd>
-            <Command size={12} /> K
-          </kbd>
+          <span>Search console</span>
+          <kbd>Ctrl K</kbd>
         </button>
         <div className="header-right">
+          <ThemeSwitch />
           <div className="header-popover-wrap">
             <button
               className="icon-button"
@@ -222,7 +219,7 @@ export function ConsoleNavigation({
               <span className="avatar">{initials(account.name)}</span>
               <span className="account-name">
                 {account.name}
-                <small>Dimarak Account</small>
+                <small>{account.email}</small>
               </span>
               <ChevronDown size={14} />
             </button>
@@ -241,12 +238,33 @@ export function ConsoleNavigation({
           </div>
         </div>
       </header>
-      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
+      {mobileNav && (
+        <button className="nav-shade" aria-label="Close menu" onClick={() => setMobileNav(false)} />
+      )}
+      <aside
+        aria-label="Console navigation"
+        className={`sidebar ${compact ? "compact" : ""} ${mobileNav ? "sidebar-open" : ""}`}
+      >
+        <div className="rail-brand">
+          <button aria-label="Dimarak home" onClick={() => navigate("overview")}>
+            <Logo small />
+          </button>
+          <button
+            className="fold"
+            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => {
+              setCompact(!compact);
+              setMenu(null);
+            }}
+          >
+            <ChevronsLeft size={17} />
+          </button>
+        </div>
         <div className="sidebar-head">
-          <div className="sidebar-label">WORKSPACE</div>
           <div className="workspace-control">
             <button
               className="workspace-select"
+              aria-label={"Switch workspace: " + workspace.name}
               aria-expanded={menu === "workspace"}
               onClick={() => toggle("workspace")}
             >
@@ -266,6 +284,7 @@ export function ConsoleNavigation({
                     key={item.id}
                     onClick={() => {
                       setMenu(null);
+                      setMobileNav(false);
                       void load(item.id);
                     }}
                   >
@@ -293,6 +312,8 @@ export function ConsoleNavigation({
             {group.items.map((item) => (
               <button
                 key={item.id}
+                title={item.label}
+                aria-current={view === item.id ? "page" : undefined}
                 className={view === item.id ? "nav-item selected" : "nav-item"}
                 onClick={() => navigate(item.id)}
               >
@@ -305,13 +326,14 @@ export function ConsoleNavigation({
         ))}
         {enabled.length > 0 && (
           <div className="nav-group">
-            <div className="sidebar-label">YOUR APPS</div>
+            <div className="sidebar-label">Your apps</div>
             {enabled.map((product) => {
               const Icon = iconMap[product.icon] || Cloud;
               return (
                 <button
                   className="nav-item"
                   key={product.slug}
+                  title={product.name}
                   onClick={() => openDialog({ type: "product", product })}
                 >
                   <Icon size={18} />
@@ -324,6 +346,7 @@ export function ConsoleNavigation({
         )}
         <div className="sidebar-bottom">
           <button
+            title="Help & resources"
             className={view === "help" ? "nav-item selected" : "nav-item"}
             onClick={() => navigate("help")}
           >
@@ -333,7 +356,7 @@ export function ConsoleNavigation({
             <span className="mode-dot" />
             <div>
               <strong>{mode === "demo" ? "Local development" : "Dimarak Cloud"}</strong>
-              <small>Platform console v0.1</small>
+              <small>Workspace console</small>
             </div>
           </div>
         </div>

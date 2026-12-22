@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { CheckCircle2, ChevronRight, House, Users, X } from "lucide-react";
+import { CheckCircle2, Users, X } from "lucide-react";
 import type { Account, Product, Dashboard, View, Dialog } from "./types";
 import { request } from "./request";
 import { Logo } from "./components/ui";
@@ -34,6 +34,19 @@ export default function Home() {
     [inviteToken, setInviteToken] = useState(""),
     [createdLink, setCreatedLink] = useState("");
   const handledLaunch = useRef(false);
+  useEffect(() => {
+    if (!menu) return;
+    function outside(event: PointerEvent) {
+      if (
+        event.target instanceof Element &&
+        !event.target.closest(".workspace-control, .header-popover-wrap")
+      ) {
+        setMenu(null);
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menu]);
 
   async function load(workspaceId?: string) {
     try {
@@ -96,6 +109,7 @@ export default function Home() {
       if (event.key === "Escape") {
         setDialog(null);
         setMenu(null);
+        setMobileNav(false);
       }
     };
     window.addEventListener("keydown", handle);
@@ -117,6 +131,7 @@ export default function Home() {
     }
   }, [data]);
   function navigate(next: View) {
+    window.scrollTo(0, 0);
     setView(next);
     window.location.hash = next;
     setMobileNav(false);
@@ -127,6 +142,7 @@ export default function Home() {
     setMenu(null);
     setCreatedLink("");
     setError("");
+    setMobileNav(false);
     setDialog(value);
     setSearch("");
   }
@@ -228,8 +244,6 @@ export default function Home() {
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
-  const currentTitle =
-    view === "help" ? "Help & resources" : nav.find((item) => item.id === view)?.label;
   return (
     <div className="console">
       <ConsoleNavigation
@@ -241,13 +255,6 @@ export default function Home() {
         setMobileNav={setMobileNav}
       />
       <main className="main">
-        <div className="breadcrumb">
-          <House size={14} />
-          <ChevronRight size={14} />
-          <span>Dimarak Console</span>
-          <ChevronRight size={14} />
-          <strong>{currentTitle}</strong>
-        </div>
         <div className="content">
           {notice && (
             <div className="toast" role="status">

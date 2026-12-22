@@ -1,5 +1,17 @@
 import { type ReactNode } from "react";
-import { Bell, Check, Cloud, Cpu, Database, Mail, Server, X, type LucideIcon } from "lucide-react";
+import {
+  Bell,
+  Users,
+  LayoutGrid,
+  Building2,
+  Cloud,
+  Cpu,
+  Database,
+  Mail,
+  Server,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import type { Product, Activity } from "../types";
 
 export const iconMap: Record<string, LucideIcon> = {
@@ -119,17 +131,31 @@ export function Modal({
   );
 }
 
+function ActivityIcon({ label }: { label: string }) {
+  const team = label.startsWith("Invitation") || label.endsWith("joined the workspace");
+  const Icon = team ? Users : label.endsWith("preview enabled") ? LayoutGrid : Building2;
+  return (
+    <span className="activity-dot">
+      <Icon size={17} />
+    </span>
+  );
+}
+
 export function ActivityList({ items, limit }: { items: Activity[]; limit: number }) {
   return items.length ? (
     <div className="activity-list">
       {items.slice(0, limit).map((item) => (
         <div className="activity-row" key={item.id}>
-          <span className="activity-dot">
-            <Check size={12} />
-          </span>
+          <ActivityIcon label={item.label} />
           <div>
             <strong>{item.label}</strong>
-            <small>{date(item.created_at)}</small>
+            <small>
+              {date(item.created_at)} ·{" "}
+              {new Date(item.created_at).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </small>
           </div>
         </div>
       ))}

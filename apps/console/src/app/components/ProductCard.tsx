@@ -4,13 +4,33 @@ import { ProductIcon, Status } from "./ui";
 
 type Props = {
   product: Product;
+  compact?: boolean;
   busy: boolean;
   workspace: Workspace;
   openProduct: (product: Product, workspaceId: string) => Promise<void>;
   openDialog: (value: Dialog) => void;
 };
 
-function ProductCard({ product, busy, workspace, openProduct, openDialog }: Props) {
+function ProductCard({ product, compact, busy, workspace, openProduct, openDialog }: Props) {
+  const canOpen = product.enabled && product.connected;
+  const activate = () =>
+    canOpen ? void openProduct(product, workspace.id) : openDialog({ type: "product", product });
+
+  if (compact)
+    return (
+      <button className={"app-tile " + product.color} disabled={busy} onClick={activate}>
+        <ProductIcon product={product} />
+        <strong>{product.name}</strong>
+        <span>
+          {canOpen
+            ? "Open application"
+            : product.enabled
+              ? "Manage application"
+              : "View application"}{" "}
+          <ArrowRight size={13} />
+        </span>
+      </button>
+    );
   return (
     <article className="product-card">
       <div className="product-card-top">
@@ -25,15 +45,7 @@ function ProductCard({ product, busy, workspace, openProduct, openDialog }: Prop
         <p className="product-description">{product.description}</p>
       </div>
       <div className="product-card-actions">
-        <button
-          className="product-link"
-          disabled={busy}
-          onClick={() =>
-            product.enabled && product.connected
-              ? void openProduct(product, workspace.id)
-              : openDialog({ type: "product", product })
-          }
-        >
+        <button className="product-link" disabled={busy} onClick={activate}>
           {product.enabled && product.connected
             ? "Open application"
             : product.enabled

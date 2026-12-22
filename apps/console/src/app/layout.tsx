@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./shell.css";
+import "./overview.css";
 
 export const metadata: Metadata = {
   icons: { icon: "/brand/favicon.svg" },
