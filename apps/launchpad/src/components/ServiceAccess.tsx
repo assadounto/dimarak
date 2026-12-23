@@ -1,3 +1,4 @@
+import {Connections} from "./Connections";
 import {useEffect,useRef,useState} from "react";
 import {Globe,KeyRound,Lock,Network,Activity} from "lucide-react";
 import {request} from "../../../../packages/ui/Dashboard";
@@ -5,25 +6,26 @@ import type {DatabaseInfo} from "./Databases";
 import type {Agent} from "./Servers";
 
 type Details={cpu:string;memory:string;network:string;peers:string[];certificate?:string};
-type Props={service:DatabaseInfo;agent:Agent;disabled:boolean;run:(action:string,input:Record<string,unknown>)=>Promise<void>};
+type Props={container?:string;service:DatabaseInfo;agent:Agent;disabled:boolean;run:(action:string,input:Record<string,unknown>)=>Promise<void>};
 const schemes={postgres:"postgresql",mysql:"mysql",mongo:"mongodb",redis:"redis"};
 const ports={postgres:5432,mysql:3306,mongo:27017,redis:6379};
 
-export function ServiceAccess({service:d,agent,disabled,run}:Props){
+export function ServiceAccess({service:d,agent,disabled,run,container}:Props){
   const [details,show]=useState<Details>(),[busy,wait]=useState(false),[note,tell]=useState("");
   const [password,generate]=useState("");
   const active=useRef(true);
   useEffect(()=>{active.current=true;return ()=>{active.current=false}},[]);
   const external=d.endpoint,offline=d.state!=="running",locked=disabled||busy;
   const url="/api/agents/"+agent.id+"/database-read";
-  const internal="pad-db-"+d.name;
+  const internal=container?(d.engine==="postgres"?"db":"redis"):"pad-db-"+d.name;
+  const target=container?{container}:{instance:d.name};
   const uri=(host:string,port:number,tls=false)=>(tls&&d.engine==="redis"?"rediss":schemes[d.engine])+"://"+
     (d.engine==="redis"?"":"app")+":<password>@"+host+":"+port+(d.engine==="redis"?"/0":"/app")+
     (tls&&d.engine==="mongo"?"?tls=true&directConnection=true":tls&&d.engine==="postgres"?"?sslmode=verify-full&sslnegotiation=direct":"");
   async function inspect(){
     wait(true);tell("");show(undefined);
     try{
-      const {id}=await request<{id:string}>(url,{instance:d.name,action:"details"});
+      const {id}=await request<{id:string}>(url,{...target,action:"details"});
       for(let i=0;i<50;i++){
         await new Promise(resolve=>setTimeout(resolve,1600));
         if(!active.current)return;
@@ -35,7 +37,7 @@ export function ServiceAccess({service:d,agent,disabled,run}:Props){
     }catch(e){tell((e as Error).message)}finally{wait(false)}
   }
   function change(action:string,form:FormData){
-    const input={instance:d.name,confirm:String(form.get("confirm"))};
+    const input={...target,confirm:String(form.get("confirm"))};
     if(input.confirm!==d.name){tell("Enter the exact service name.");return}
     const sources=String(form.get("sources")||"").trim().split(/[,\s]+/);
     const port=Number(form.get("port"));
@@ -45,7 +47,7 @@ export function ServiceAccess({service:d,agent,disabled,run}:Props){
       "Replace the application password for "+d.name+"? Existing clients may lose access. Redeploy attached projects and update external clients.";
     if(!confirm(message))return;
     tell("");show(undefined);
-    void run("database-"+action,{...input,...(action==="publish"?{sources,hostname,port}:action==="rotate"?{credential:password}:{})});
+    void run((container?"project-db-":"database-")+action,{...input,...(action==="publish"?{sources,hostname,port}:action==="rotate"?{credential:password}:{})});
   }
   const confirmation=<label>Type {d.name} to confirm<input name="confirm" required autoComplete="off"/></label>;
   function download(text:string,suffix:string){
@@ -61,7 +63,8 @@ export function ServiceAccess({service:d,agent,disabled,run}:Props){
     <section className="px-stack">
       <div className="px-bar"><h2><Network size={16}/>Private connection</h2><span className="px-tag">{d.engine==="redis"?"REDIS_URL":"DATABASE_URL"}</span></div>
       <code>{uri(internal,ports[d.engine])}</code>
-      <p>Attach in Project settings → Runtime and access. Save and deploy each environment. Use the password saved at creation for manual connections.</p>
+      <p>{container?"Use the internal address only from this project's Docker network. Disable the gateway before removing the project.":"Attach in Project settings → Runtime and access. Save and deploy each environment."}</p>
+      <Connections key={d.name+String(external?.expires)+String(offline)} agent={agent.id} {...target} label={d.name} disabled={locked||offline}/>
       <div className="px-bar"><h2><Activity size={16}/>Usage and connections</h2>
         <button className="button secondary" disabled={locked||offline} onClick={inspect}>{busy?"Checking…":"Load service details"}</button></div>
       {details&&<><div className="px-checks"><div>CPU<strong>{details.cpu}</strong></div><div>Memory<strong>{details.memory}</strong></div><div>Network I/O<strong>{details.network}</strong></div></div>
@@ -91,7 +94,7 @@ export function ServiceAccess({service:d,agent,disabled,run}:Props){
           {confirmation}<button disabled={locked||offline} className="button primary"><Lock size={14}/>Enable TLS gateway</button>
         </form></details>}
     </section>
-    <details><summary>Recent service activity</summary>
+    {!container&&<><details><summary>Recent service activity</summary>
       {!agent.history?.some(h=>h.instance===d.name)&&<p>No changes in recent server jobs.</p>}
       {agent.history?.filter(h=>h.instance===d.name).map(h=><div key={h.created_at} className="px-bar">
         <small>{new Date(h.created_at).toLocaleString()}</small><span>{h.operation.replace("database-","")}</span><strong>{h.status}</strong>
@@ -107,6 +110,6 @@ export function ServiceAccess({service:d,agent,disabled,run}:Props){
         {confirmation}<label className="px-row"><input type="checkbox" required style={{width:16}}/>I saved the new password</label>
         <button className="button danger" disabled={locked||offline}>Rotate password</button></>}
       </form>
-    </details>
+    </details></>}
   </div>
 }

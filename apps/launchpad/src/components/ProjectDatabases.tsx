@@ -1,3 +1,4 @@
+import {ServiceAccess} from "./ServiceAccess";
 import {DatabaseReader} from "./DatabaseReader";
 import {useEffect,useRef,useState} from "react";
 import {Database,HardDrive,RefreshCw,Archive,RotateCw,Play,Square} from "lucide-react";
@@ -5,7 +6,7 @@ import {request} from "../../../../packages/ui/Dashboard";
 import type {Agent} from "./Servers";
 import type {Project} from "./PlanForm";
 
-export type ProjectDatabase={id:string;app:string;environment:string;repository:string;engine:"postgres"|"redis";volume:string;sizeKiB?:number;health:string;state:string};
+export type ProjectDatabase={endpoint?:import("./Databases").DatabaseInfo["endpoint"];id:string;app:string;environment:string;repository:string;engine:"postgres"|"redis";volume:string;sizeKiB?:number;health:string;state:string};
 type Props={agent:Agent;project?:Project;environment?:string;refresh:()=>Promise<void>};
 const labels={postgres:"PostgreSQL",redis:"Redis"};
 export function ProjectDatabases({agent,project,environment,refresh}:Props){
@@ -18,6 +19,14 @@ export function ProjectDatabases({agent,project,environment,refresh}:Props){
   const rows=agent.host?.projectDatabases?.filter(d=>!project||(
     d.app===project.plan.app&&d.repository.toLowerCase()===project.plan.repository.toLowerCase()&&d.environment===environment
   ));
+  async function gateway(operation:string,input:Record<string,unknown>){
+    if(disabled||stale)return;
+    wait(true);fail("");
+    try{
+      await request("/api/agents/"+agent.id+"/stacks",{operation,...input});
+      await refresh();
+    }catch(error){fail((error as Error).message)}finally{wait(false)}
+  }
   async function run(action:string,d?:ProjectDatabase,recipient?:string){
     if(disabled)return;
     if(d&&!confirm(action+" "+labels[d.engine]+" for "+d.app+" · "+d.environment+" on "+agent.address+"? "+
@@ -60,6 +69,10 @@ export function ProjectDatabases({agent,project,environment,refresh}:Props){
         <a href={"#agents/"+agent.id+"/backups"}>View backups →</a>
       </div>
       {stale&&<small>Refresh the inventory to enable controls.</small>}
+      <details><summary>Connection URLs and external access {d.endpoint?"· TLS configured":"· Private"}</summary>
+        <ServiceAccess container={d.id} service={{name:[d.app,d.environment,d.engine].join("-"),port:d.engine==="redis"?16379:15432,engine:d.engine,state:d.state,endpoint:d.endpoint}}
+          agent={agent} disabled={disabled||stale} run={gateway}/>
+      </details>
       <details><summary>Encrypted backup</summary>
         {agent.host?.ageAvailable?<form onSubmit={e=>{e.preventDefault();void run("Backup",d,String(new FormData(e.currentTarget).get("recipient")).trim())}}>
           <label>Public age recipient<input required name="recipient" placeholder="age1…" autoComplete="off"/></label>

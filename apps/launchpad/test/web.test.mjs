@@ -280,6 +280,28 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
     assert.equal((await read(b,readJob)).status,400);
     assert.deepEqual((await (await read(a,readJob)).json()).data,output);
     assert.equal((await read(a,readJob)).status,400);
+    const connection={action:'connection',container:existing.id,confirm:true};
+    assert.equal((await read(member,connection)).status,403);
+    assert.equal((await read(a,{...connection,confirm:false})).status,400);
+    const secretJob=await (await read(a,connection)).json();
+    const jobPayload=await polling();
+    assert.equal(jobPayload.payload.transient,true);
+    assert.equal(jobPayload.payload.environment,'development');
+    const details={engine:'redis',host:'redis',password:'private-connection-test'};
+    await agentCall('/agent/finish',{id:enrolled.id,jobId:secretJob.id,success:true,result:JSON.stringify(details)},enrolled.credential);
+    assert.ok(!(await (await call('/api/plans',a)).text()).includes(details.password));
+    assert.equal((await read(b,secretJob)).status,400);
+    assert.deepEqual((await (await read(a,secretJob)).json()).data,details);
+    assert.equal((await read(a,secretJob)).status,400);
+    const endpoint={...publish,operation:'project-db-publish',confirm:'shop-development-redis',container:existing.id};
+    delete endpoint.instance;
+    assert.equal((await managed({...endpoint,confirm:'shop-production-redis'})).status,400);
+    assert.equal((await managed(endpoint)).status,202);
+    const grantJob=await polling();
+    assert.equal(grantJob.payload.id,existing.id);
+    assert.equal(grantJob.payload.instance,undefined);
+    await agentCall('/agent/finish',{id:enrolled.id,jobId:grantJob.id,success:true,result:JSON.stringify({stacks:[stack],ageAvailable:true,
+      projectDatabases:[{...existing,health:'healthy',state:'running',endpoint:{...endpoint,active:true,expires:2000000000}}]})},enrolled.credential);
     const action={operation:'project-db-restart',container:existing.id,environment:'production'};
     assert.equal((await call(stackPath,member,'POST',action)).status,403);
     assert.equal((await call(stackPath,b,'POST',action)).status,400);

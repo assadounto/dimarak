@@ -306,3 +306,23 @@ with tempfile.TemporaryDirectory() as folder:
         assert (root/"cache.env").read_text().startswith("REDIS_URL=")
         assert (root/"connection.env").read_text().startswith("DATABASE_URL=")
 print("Managed database, cache and TLS endpoint checks passed")
+
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    for env in ("development","production"):
+        directory=root/"shop"/env
+        directory.mkdir(parents=True)
+        (directory/".launchpad-owner").write_text("org/shop\ndb.example.org\n14000\n")
+        for engine,key in (("postgres","POSTGRES_PASSWORD"),("redis","REDISCLI_AUTH")):
+            payload=dict(engine=engine,environment=env,app="shop",repository="org/shop")
+            password=agent.secrets.token_hex(32)
+            (directory/(engine+".env")).write_text(key+"="+password+"\n")
+            assert agent.connection_password(payload,root)==password
+            name,path,network,host=agent.cli_endpoint(payload)
+            assert network=="shop-"+env+"_default" and host==("db" if engine=="postgres" else "redis")
+            try:
+                agent.connection_password(dict(payload,repository="other/shop"),root)
+                raise AssertionError("Ownership mismatch accepted")
+            except ValueError:
+                pass
+print("CLI credential isolation and private service hosts passed")

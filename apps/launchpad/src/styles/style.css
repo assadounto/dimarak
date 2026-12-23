@@ -788,3 +788,8 @@ dialog.db-reader { width:min(980px,calc(100% - 28px)); }
 .service-access form { display:grid; gap:14px; margin-top:14px; }
 .service-access code { white-space:normal; overflow-wrap:anywhere; }
 .service-access button { justify-self:start; }
+
+.connection-box { padding:16px; border:1px solid var(--line); border-radius:10px; min-width:0; }
+.connection-box .px-bar { flex-wrap:wrap; gap:10px; }
+.connection-box .px-bar strong { display:inline-flex; gap:8px; align-items:center; }
+.connection-box code { display:block; font-size:13px; }

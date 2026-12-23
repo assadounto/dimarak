@@ -503,19 +503,97 @@ def endpoint_settings(payload):
 
 
 def gateway_id(name):
-    rows=subprocess.check_output(["docker","ps","-aq","--no-trunc","--filter","name=^/pad-tls-"+name+"$",
+    rows=subprocess.check_output(["docker","ps","-aq","--no-trunc","--filter","name=^/pad-tls-"+re.escape(name)+"$",
         "--filter","label=dimarak.gateway="+name],text=True,timeout=12).strip()
     if rows and not re.fullmatch("[a-f0-9]{64}",rows):
         raise ValueError("Ambiguous gateway.")
     return rows
 
 
+def cli_endpoint(row):
+    group=row["app"]+"-"+row["environment"]
+    # Separate namespace from all user-selectable marketplace instance names.
+    name="project."+hashlib.sha256((group+"/"+row["repository"]+"/"+row["engine"]).encode()).hexdigest()[:32]
+    return name,ROOT/"project-endpoints"/name,group+"_default","redis" if row["engine"]=="redis" else "db"
+
+
+def connection_password(payload,root=Path("/opt/apps")):
+    if "instance" in payload:
+        return database_info(payload["instance"])["password"]
+    app,env=payload["app"],payload["environment"]
+    if not re.fullmatch("[a-z0-9][a-z0-9-]{0,39}",app) or env not in ("production","development"):
+        raise ValueError("Invalid project.")
+    directory=root/app/env
+    engine=payload["engine"]
+    key={"redis":"REDISCLI_AUTH","postgres":"POSTGRES_PASSWORD"}[engine]
+    path=directory/(engine+".env")
+    owner=directory/".launchpad-owner"
+    if any(f.is_symlink() for f in (root,directory.parent,directory,path,owner)) or not path.is_file() or path.stat().st_size>4096:
+        raise ValueError("Invalid project file.")
+    if owner.read_text().splitlines()[0]!=payload["repository"]:
+        raise ValueError("Project changed.")
+    values=[s[len(key)+1:] for s in path.read_text().splitlines() if s.startswith(key+"=")]
+    if len(values)!=1 or not re.fullmatch("[a-f0-9]{64}",values[0]):
+        raise ValueError("Unsupported project credential.")
+    return values[0]
+
+
+def connection_test(cid,engine,password):
+    # Use stdin and fixed commands. No passwords in job arguments, output or diagnostics.
+    commands={
+        "postgres":'export PGPASSWORD="$p"; exec psql -X -w -h 127.0.0.1 -U app -d app -Atqc "SELECT 1"',
+        "redis":'export REDISCLI_AUTH="$p"; exec redis-cli --raw -h 127.0.0.1 PING',
+        "mysql":'export MYSQL_PWD="$p"; exec mysql -h 127.0.0.1 -uapp app -N -e "SELECT 1"',
+        "mongo":'''export PAD_CHECK_PASSWORD="$p"; exec mongosh app --quiet --eval 'if (!db.auth("app",process.env.PAD_CHECK_PASSWORD).ok) quit(1); print(db.runCommand({ping:1}).ok)' '''
+    }
+    proc=subprocess.run(["docker","exec","-i",cid,"sh","-ec","IFS= read -r p; "+commands[engine]],
+        input=(password+"\n").encode(),capture_output=True,timeout=18,check=True)
+    if proc.stdout.strip()!=(b"PONG" if engine=="redis" else b"1"):
+        raise ValueError("Connection failed.")
+    return {"connected":True}
+
+
+def connection_info(payload,cid,action):
+    password=connection_password(payload)
+    engine=payload["engine"]
+    if action=="test-connection":
+        return connection_test(cid,engine,password)
+    if "instance" in payload:
+        name=payload["instance"]
+        path=database_path(name)
+        host="pad-db-"+name
+        local=database_info(name)["port"]
+    else:
+        name,path,_,host=cli_endpoint(payload)
+        local=DATABASES[engine][1]+10000
+    data={"password":password,"engine":engine,"host":host,"port":DATABASES[engine][1],"local":local}
+    cfg=path/"tls"/"endpoint.json"
+    if cfg.is_file():
+        endpoint=json.loads(cfg.read_text())
+        gateway=gateway_id(name)
+        if (gateway and endpoint.get("target")==host and endpoint["expires"]>time.time() and
+            subprocess.check_output(["docker","inspect","--format","{{.State.Running}}",gateway],timeout=10,text=True).strip()=="true"):
+            data["external"]={k:endpoint[k] for k in ("hostname","port")}
+            data["certificate"]=(path/"tls"/"server.pem").read_text()
+    return data
+
+
 def gateway_change(payload,enable):
-    name=payload["instance"]
-    info=database_info(name)
-    parent=database_path(name)
+    if "instance" in payload:
+        name=payload["instance"]
+        info=database_info(name)
+        parent=database_path(name)
+        network,target="pad-market-"+name+"_default","pad-db-"+name
+        expected=name
+    else:
+        name,parent,network,target=cli_endpoint(payload)
+        expected=payload["app"]+"-"+payload["environment"]+"-"+payload["engine"]
+        if parent.is_symlink() or parent.parent.is_symlink():
+            raise ValueError("Invalid gateway path.")
+        parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        info={"engine":payload["engine"],"port":0}
     directory=parent/"tls"
-    if directory.is_symlink() or payload.get("confirm")!=name:
+    if directory.is_symlink() or payload.get("confirm")!=expected:
         raise ValueError("Confirm the managed service.")
     cid=gateway_id(name)
     if not enable:
@@ -530,8 +608,8 @@ def gateway_change(payload,enable):
         raise ValueError("Disable the current endpoint first.")
     cfg,san=endpoint_settings(payload)
     engine=info["engine"]
-    db_read_target(dict(instance=name,engine=engine))
-    cfg.update(engine=engine,target="pad-db-"+name,targetPort=DATABASES[engine][1],
+    db_read_target(dict(instance=name,engine=engine) if "instance" in payload else payload)
+    cfg.update(engine=engine,target=target,targetPort=DATABASES[engine][1],
                expires=int(time.time())+365*86400)
     if cfg["port"]==info["port"]:
         raise ValueError("Choose a separate port.")
@@ -548,7 +626,7 @@ def gateway_change(payload,enable):
             os.chmod(path,0o444)
         os.chmod(directory,0o555)
         subprocess.run(["docker","run","-d","--name","pad-tls-"+name,"--label","dimarak.gateway="+name,
-            "--network","pad-market-"+name+"_default","--restart","unless-stopped","--read-only",
+            "--network",network,"--restart","unless-stopped","--read-only",
             "--cap-drop=ALL","--security-opt","no-new-privileges","--user","65534:65534",
             "--memory","96m","--cpus","0.5","--pids-limit","24","--log-opt","max-size=1m",
             "--mount","type=bind,src="+str(directory)+",dst=/tls,readonly",
@@ -565,10 +643,15 @@ def gateway_change(payload,enable):
         raise
 
 
-def service_details(name,cid):
-    path=database_path(name)
+def service_details(payload,cid):
+    if "instance" in payload:
+        name=payload["instance"]
+        path=database_path(name)
+        network="pad-market-"+name+"_default"
+    else:
+        name,path,network,_=cli_endpoint(payload)
     stats=json.loads(subprocess.check_output(["docker","stats","--no-stream","--format","{{json .}}",cid],text=True,timeout=15))
-    peers=subprocess.check_output(["docker","network","inspect","pad-market-"+name+"_default","--format",
+    peers=subprocess.check_output(["docker","network","inspect",network,"--format",
         "{{range .Containers}}{{println .Name}}{{end}}"],text=True,timeout=10).splitlines()
     result=dict(cpu=stats.get("CPUPerc"),memory=stats.get("MemUsage"),network=stats.get("NetIO"),
                 peers=[p for p in peers if re.fullmatch(r"[a-z0-9-]+-(?:development|production)-app(?:_[2-8])?-[0-9]+",p)][:40])
@@ -804,13 +887,15 @@ def redis_read(cid,req,market):
 def database_read(payload):
     try:
         req=json.loads(payload["value"])
-        if payload["engine"] not in DATABASES or (payload["engine"] not in ("postgres","redis") and req.get("action")!="details"):
+        if payload["engine"] not in DATABASES or (payload["engine"] not in ("postgres","redis") and req.get("action") not in ("details","connection","test-connection")):
             raise ValueError("Invalid engine.")
         with open("/run/lock/vps-launchpad.lock","a") as lock:
             fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
             cid=db_read_target(payload)
-            if req["action"]=="details":
-                data=service_details(payload["instance"],cid)
+            if req["action"] in ("connection","test-connection"):
+                data=connection_info(payload,cid,req["action"])
+            elif req["action"]=="details":
+                data=service_details(payload,cid)
             else:
                 data=postgres_read(cid,req) if payload["engine"]=="postgres" else redis_read(cid,req,"instance" in payload)
         while len(json.dumps(data).encode())>18000 and len(data.get("rows",[]))>1:
@@ -831,6 +916,9 @@ def project_database_action(job):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         found = [row for row in project_databases() if all(row[k]==request.get(k)
                  for k in ("id","app","repository","environment","engine","volume"))]
+        if len(found)==1 and action in ("publish","unpublish"):
+            gateway_change(request,action=="publish")
+            return
         if len(found)!=1 or (found[0]["state"] not in ("exited","created") if action=="start" else found[0]["state"]!="running"):
             raise ValueError("Stale or ambiguous project database.")
         row = found[0]
@@ -1152,6 +1240,12 @@ def stack_operation(job, config):
                 snapshot["projectDatabases"] = []
                 budget = 44000 - len(json.dumps(snapshot))
                 for row in rows:
+                    name,path,_,_=cli_endpoint(row)
+                    endpoint=path/"tls"/"endpoint.json"
+                    if endpoint.is_file():
+                        cfg=json.loads(endpoint.read_text())
+                        row["endpoint"]={k:cfg[k] for k in ("hostname","port","sources","expires")}
+                        row["endpoint"]["active"]=any(s.get("name")=="pad-tls-"+name and s.get("state")=="running" for s in items)
                     budget -= len(json.dumps(row)) + 2
                     if budget < 0:
                         snapshot["truncated"] = True
@@ -1486,7 +1580,7 @@ def execute(job, config):
         return database_read(payload)
     if operation == "console-run":
         return console_run(payload)
-    if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
+    if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
         app, repo, env, _ = checked_payload(payload)
@@ -1745,7 +1839,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

@@ -96,3 +96,14 @@ assert.ok(!settings.includes("never-show-me"));
 const serviceView=render(<Servers {...options} agents={[{...agent,host:{databases:[{name:"orders",engine:"postgres",port:15555,state:"running"}],volumes:[],backups:[],firewall:"Unknown"}}]} id="local" tab="databases:orders"/>);
 for(const word of ["Private only","Enable external TLS","Rotate service password","pad-db-orders","Load service details"])assert.ok(serviceView.includes(word),word);
 assert.ok(!serviceView.includes("Remove TLS gateway"));
+
+import {formatConnection} from "../src/components/Connections";
+for(const view of [serviceView,dbPanel])for(const text of ["Test connection","Load connection URLs"])assert.ok(view.includes(text));
+const example={engine:"postgres" as const,password:"secret@x",host:"db",port:5432,local:15432};
+assert.equal(formatConnection(example,"internal","url"),"postgresql://app:secret%40x@db:5432/app");
+assert.equal(formatConnection(example,"external","url"),"");
+const connected={...example,external:{hostname:"db.example.org",port:24443}};
+assert.match(formatConnection(connected,"external","env"),/^DATABASE_URL="postgresql:.*db.example.org:24443.*verify-full/);
+assert.match(formatConnection({...connected,engine:"redis"},"external","python"),/REDIS_URL.*rediss:/);
+assert.equal(formatConnection({...connected,engine:"mysql"},"external","url"),"");
+assert.match(formatConnection({...connected,engine:"mongo"},"external","node"),/mongodb:.*tls=true/);

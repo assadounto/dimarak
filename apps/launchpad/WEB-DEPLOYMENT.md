@@ -132,6 +132,12 @@ Load the certificate from the service detail page. Use certificate and hostname 
 
 Disable the gateway to revoke external access. Enabling it again generates a new certificate. Update clients before the displayed expiry. After a password rotation, update remote clients and redeploy attached apps. An old session can stay connected. Recovery from a database backup still uses the encrypted download and local restore workflow.
 
+### Connection strings
+
+An owner can load connection strings in a managed service or under **Project databases → Connection URLs and external access**. The CLI integration uses the verified project's generated PostgreSQL or Redis credential file. Secrets are masked until revealed and the panel clears after a minute or when the tab is hidden. Copies remain in the system clipboard. Keep connection strings out of source control.
+
+**Test connection** checks database access inside the service container without returning its password. DNS, the external network and client TLS configuration need separate verification. External URLs appear only with a running, unexpired gateway. Use the matching service.pem for the connection panel, or use the named certificate alongside the downloaded stunnel configuration. MySQL uses the local tunnel URL. Disable a project gateway before removing the CLI project or its Docker network.
+
 ### Local checks
 
 From apps/launchpad run node --test, node --import tsx test/dashboard.tsx and python -B test/test-agent-local.py. Run npm run build:launchpad from the repository root. The tests use simulated GitHub, Cloudflare, email and agent data. They are not live VPS integration tests.
