@@ -42,3 +42,10 @@ assert.throws(()=>fileScript("/app/../etc","list"));
 assert.throws(()=>fileScript("/app/test","save","YQ==",""));
 assert.throws(()=>fileScript("/app/test","upload","a".repeat(3001)));
 assert.ok(!fileScript("/app/with ' quotes","read").includes("with ' quotes"));
+
+import {backupCommand} from "../src/components/Recovery";
+const archive="shop-production/20261223T005512Z-123456abcdef.tar.gz.age";
+assert.match(backupCommand("192.0.2.1",archive),/^scp /);
+assert.match(backupCommand("server.example","database-shop/20261223-005512.mysql.age"),/^scp /);
+assert.equal(backupCommand("example.com;bad",archive),"");
+assert.equal(backupCommand("example.com","../"+archive),"");

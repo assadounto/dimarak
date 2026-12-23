@@ -1,4 +1,5 @@
 import {Terminal} from "./Terminal";
+import {Recovery} from "./Recovery";
 import {Files} from "./Files";
 import {SquareTerminal,FolderOpen} from "lucide-react";
 import {Databases,type DatabaseInfo} from "./Databases";
@@ -230,11 +231,10 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
           {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length}</h2>
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
           {owner&&page==="Databases"&&<Databases key={agent.id} agent={agent} projects={items} detected={databases} refresh={refresh} online={serverState(agent)==="Online"}/>}
-          {owner&&["Storage","Backups"].includes(page)&&<section className="px-card"><h2><Box size={19}/>{page==="Storage"?"Docker volumes":"Encrypted snapshots"}</h2>
-            {(page==="Storage"?agent.host?.volumes:agent.host?.backups)?.map(name=><code key={name}>{name}</code>)}
-            {page==="Backups"&&<p>To restore, securely copy the encrypted archive from /opt/dimarak-vps-agent/backups/ to your computer. Run <code>vps-launchpad restore</code> locally with your private age identity.</p>}
-            <p>Inventory as of {agent.checked?new Date(agent.checked).toLocaleString():"the next scan"}. <a href={path+"/services"}>Refresh services</a></p>
-            {page==="Backups"&&items.map(p=><a key={p.id} href={"#projects/"+p.id+"/settings"}>Back up {p.plan.app} →</a>)}</section>}
+          {owner&&page==="Backups"&&<Recovery agent={agent} items={items} refresh={refresh} online={serverState(agent)==="Online"}/>}
+          {owner&&page==="Storage"&&<section className="px-card"><h2><Box size={19}/>Docker volumes</h2>
+            {agent.host?.volumes.map(name=><code key={name}>{name}</code>)}
+            <p>Inventory as of {agent.checked?new Date(agent.checked).toLocaleString():"the next scan"}. <a href={path+"/services"}>Refresh services</a></p></section>}
           {owner&&page==="Logs"&&<section className="px-card"><h2><ScrollText size={19}/>Server activity</h2>{agent.history?.map(j=><div className="host-event" key={j.created_at}><Activity size={16}/><div>{jobLabel(j.operation)}<small>{stamp(j.created_at)}</small></div><span className="px-tag">{j.status}</span>{j.error&&<p>{j.error}</p>}</div>)}
             {items.map(p=><a key={p.id} href={"#projects/"+p.id+"/logs"}>View {p.plan.app} logs →</a>)}</section>}
           {owner&&page==="Security"&&<section className="px-card"><h2><ShieldCheck size={19}/>Security</h2>
