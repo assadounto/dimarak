@@ -1,5 +1,6 @@
 import {Terminal} from "./Terminal";
-import {SquareTerminal} from "lucide-react";
+import {Files} from "./Files";
+import {SquareTerminal,FolderOpen} from "lucide-react";
 import {Databases,type DatabaseInfo} from "./Databases";
 import { Activity, Boxes, RefreshCw, Server, ServerCog, Cpu, MemoryStick, HardDrive, Network, ArrowDownLeft, ArrowUpRight, ChevronRight, Clock3, Layers3, Database, Box, Archive, ScrollText, ShieldCheck, Settings2, LayoutDashboard, FolderGit2, Container, Info, RotateCcw, Play, Square, Download, Plus, Search } from "lucide-react";
 import { useState, useEffect, useId } from "react";
@@ -116,7 +117,7 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
     </>
   </section>;
 }
-const navigation={Overview:LayoutDashboard,Services:Boxes,Terminal:SquareTerminal,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
+const navigation={Overview:LayoutDashboard,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
 const sections=Object.keys(navigation) as (keyof typeof navigation)[];
 const metrics=[["cpu","CPU",Cpu,"#7561e4"],["memory","Memory",MemoryStick,"#2584cf"],["disk","Disk",HardDrive,"#119986"]] as const;
 const stamp=(v:string|number)=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
@@ -185,6 +186,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
             {owner&&<Trends samples={agent.samples||[]}/>}
           </>}
           {page==="Services"&&owner&&<ServerCard agent={agent} owner={owner} refresh={refresh}/>}
+          {page==="Files"&&owner&&<Files key={agent.id} agent={agent} online={serverState(agent)==="Online"}/>}
           {page==="Terminal"&&owner&&<Terminal key={agent.id} agent={agent} online={serverState(agent)==="Online"}/>}
           {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length}</h2>
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
