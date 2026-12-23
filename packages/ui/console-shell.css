@@ -1,3 +1,4 @@
+body:has(.product-shell),
 .console {
   --canvas: #f2f5fc;
   --surface: #fff;
@@ -15,6 +16,8 @@
   color-scheme: light;
   color: var(--ink);
   background: var(--canvas);
+}
+.console {
   min-height: 100dvh;
   display: grid;
   grid-template-columns: clamp(218px, 17vw, 305px) minmax(0, 1fr);
@@ -25,6 +28,7 @@
     14px/1.5 BodyText,
     sans-serif;
 }
+[data-theme="dark"] body:has(.product-shell),
 [data-theme="dark"] .console {
   color-scheme: dark;
   --canvas: #030e24;

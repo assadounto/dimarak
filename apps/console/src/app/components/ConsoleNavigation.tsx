@@ -20,7 +20,7 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
-import { ThemeSwitch } from "./ThemeSwitch";
+import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
 import { useRef, useState } from "react";
 import type { ConsoleProps, Activity, Dashboard, View } from "../types";
 import { request } from "../request";

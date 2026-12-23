@@ -1,3 +1,4 @@
+import React from "react";
 import { Moon, Sun } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 

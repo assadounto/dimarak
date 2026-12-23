@@ -27,7 +27,7 @@ Launchpad's web server requires `DIMARAK_SERVICE_SECRET` and a working account A
 | Directory | Responsibility |
 | --- | --- |
 | [apps/website/src/app](apps/website/src/app) | Public website routes and metadata |
-| [packages/ui](packages/ui) | Shared sign-in, navigation, tables and Tailwind theme |
+| [packages/ui](packages/ui) | Shared navigation, theme switch, panels, metrics and charts |
 | [apps/website](apps/website) | Components in `src/components/`, styles in `src/styles/` and assets in `public/` |
 | [apps/console/src/app](apps/console/src/app) | Console navigation and session state in `page.tsx`, screens in `views/`, reusable controls in `components/` |
 | [apps/api/src](apps/api/src) | Server startup in `main.ts`, HTTP endpoints in `controller.ts`, account and access rules in separate modules |
@@ -38,6 +38,12 @@ Launchpad's web server requires `DIMARAK_SERVICE_SECRET` and a working account A
 | [packages/types](packages/types) | Shared workspace, session and navigation types |
 | [infra/Dockerfile](infra/Dockerfile) | Docker targets for the five Node services |
 | [infra/proxy](infra/proxy) | Shared Caddy gateway |
+
+## Dashboard components
+
+The console, EmailPad and VPS Launchpad share the theme and layout in `packages/ui/console-shell.css` and `console-overview.css`. The switch starts with the system theme and remembers a choice in local storage on each product domain. EmailPad and Launchpad use `ProductShell.tsx` for navigation and `ProductTools.tsx` for their action panels.
+
+Use `Distribution.tsx` for donut charts and `History.tsx` for daily totals. EmailPad groups messages by submission date and current delivery status. Launchpad counts each saved plan once, on its latest update date. Both charts use UTC days.
 
 ## Extending the console
 

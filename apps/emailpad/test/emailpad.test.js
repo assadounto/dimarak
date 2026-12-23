@@ -60,6 +60,10 @@ test('dashboard and API send, idempotency, suppression and key revocation', asyn
   await delay(1000);
   const state=await (await fetch(url+'/api/dashboard')).json();
   assert.equal(state.messages.length,1);
+  assert.equal(state.days.length,1);
+  assert.equal(state.days[0].count,1);
+  assert.equal(state.days[0].issues,1);
+  assert.equal(state.days[0].delivered,0);
   assert.equal(state.messages[0].status,'bounced');
   assert.equal(state.suppressions[0].email,message.to);
   assert.equal((await post('/v1/emails',message,{...headers,'Idempotency-Key':'next'})).status,409);

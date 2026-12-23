@@ -1,4 +1,4 @@
-import { Panel, DataTable } from "../components/Panel";
+import { Panel, DataTable } from "../../../../../packages/ui/Panel";
 import { ArrowRight, Building2, Plus } from "lucide-react";
 import type { ConsoleProps } from "../types";
 import { Status, Heading, date } from "../components/ui";
