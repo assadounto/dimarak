@@ -261,7 +261,7 @@ function EmailPreview() {
       </div>
       <div className="stage">
         <div className="scene">
-          <img src="/assets/work.jpg" alt="" />
+          <img src="/assets/work.jpg" srcSet="/assets/work-small.webp 480w, /assets/work.jpg 1200w" sizes="(max-width: 760px) 46vw, 24vw" alt="" />
           <div className="chart">
             <strong>Weekly delivery</strong>
             <div>
@@ -303,7 +303,7 @@ function LaunchPreview() {
       </div>
       <div className="stage">
         <div className="scene">
-          <img src="/assets/desk.jpg" alt="" />
+          <img src="/assets/desk.jpg" srcSet="/assets/desk-small.webp 480w, /assets/desk.jpg 1200w" sizes="(max-width: 760px) 46vw, 24vw" alt="" />
         </div>
         <div className="pitch">
           <strong>

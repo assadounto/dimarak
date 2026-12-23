@@ -1,9 +1,10 @@
+import { searchMetadata } from "../../lib/search";
 import { ArrowUpRight, Building2, Code2, Cpu, Mail, Server } from "lucide-react";
 import { Site } from "../../components/Site";
 import { pages } from "../../lib/content";
 import { offers, type Offer } from "../../lib/pricing";
 
-export const metadata=pages["/pricing"];
+export const metadata = searchMetadata("/pricing", pages["/pricing"]);
 const icons={email:Mail,vps:Server,custom:Code2,hardware:Cpu,enterprise:Building2};
 function OfferCard({id}:{id:Offer}){
   const offer=offers[id], Icon=icons[id];

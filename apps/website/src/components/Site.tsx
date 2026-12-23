@@ -15,11 +15,14 @@ function Brand() {
 }
 function Cover({ path }: { path: Exclude<Path, "/"> }) {
   const [label, title, text, image, links] = intros[path];
+  const originalWidth = {work:1200,desk:1200,team:1100,studio:1100,infrastructure:1400,engineering:1400}[image];
   const [line, second] = title.split("<br>");
   return (
     <>
       <section className={"cover " + path.slice(1)}>
-        <img src={"/assets/" + image + ".jpg"} alt="" />
+        <img src={"/assets/" + image + ".jpg"} alt="" fetchPriority="high"
+          srcSet={`/assets/${image}-cover.webp 768w, /assets/${image}.jpg ${originalWidth}w`}
+          sizes="(max-width: 760px) 100vw, 64vw" />
         <div className="wrap">
           <small>{label}</small>
           <h1>

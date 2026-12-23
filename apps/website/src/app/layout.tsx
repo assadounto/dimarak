@@ -20,7 +20,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="preload" href="/assets/quicksand.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
-      <body id="top">{children}</body>
+      <body id="top">
+        <script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify({
+          "@context":"https://schema.org",
+          "@graph":[
+            {"@type":"Organization","@id":"https://dimarak.com/#organization",name:"Dimarak",url:"https://dimarak.com/"},
+            {"@type":"WebSite",name:"Dimarak",url:"https://dimarak.com/",inLanguage:"en",
+              publisher:{"@id":"https://dimarak.com/#organization"}}
+          ]
+        })}}/>
+        {children}
+      </body>
     </html>
   );
 }

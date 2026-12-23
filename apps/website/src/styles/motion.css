@@ -46,6 +46,12 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
 .route-steps [aria-pressed=true] span{box-shadow:0 0 0 3px #55aaff80}
 .tour .sample-status{min-height:1.6em}
 .demo-window{background:#e7f1ff;border-radius:1em}
+.demo-window .tour-link{position:absolute;inset:0;border-radius:inherit}
+.home .main-head{background:linear-gradient(#09225355,transparent)}
+.pill,.mini em{--blue:#006bb5}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ .demo-window:has(.tour-link:hover) .frame{transform:translateY(-5px)}
+}
 .pd-event .pd-row{width:100%;background:none;color:inherit;cursor:pointer;font:inherit;border:0;border-top:1px solid var(--line);padding-inline:.65em;text-align:left}
 .pd-row:is(:hover,[aria-pressed=true]){background:var(--soft)}
 .pd-row[aria-pressed=true]{box-shadow:inset 3px 0 #7698ff}
@@ -120,8 +126,15 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
  .pd-lead .pd-row{min-height:44px}
 }
 @container(max-width:425px){
- .demo-window .frame{min-height:254px;display:grid;align-items:center}
- .demo-window .signal-dash{width:100%;aspect-ratio:auto;height:100%;display:grid;align-content:center}
+ .demo-window .mini{display:grid;grid-template-rows:10cqw minmax(0,1fr) 12cqw;min-height:254px}
+ .demo-window .mini :is(.toolbar,.stage,.micro){height:auto}
+ .demo-window .mini .stage{min-height:36cqw;align-self:stretch;position:relative}
+ .demo-window .scene img{position:absolute;inset:0}
+ .demo-window .pitch strong{font-size:5.2cqw}
+ .demo-window .pitch i{top:-5cqw;right:0}
+ .demo-window .pitch p{font-size:2.1cqw}
+ .demo-window .mini em{font-size:1.52cqw}
+ .demo-window .micro{font-size:2cqw}
  .sample-body strong{font-size:1.25em}
  .tour .sample-body{min-height:8em}
  .sample-head>svg{width:18px}
@@ -164,3 +177,8 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
  .wall-motion{display:none}
  .pair a:hover .frame,.pill:hover,.areas a:hover img,.sv-card:hover .service-art,.service-cards a:hover .service-art{transform:none}
 }
+.lost{min-height:100svh;display:grid;justify-items:center;align-content:center;gap:22px;text-align:center;padding:32px;background:radial-gradient(ellipse at top,#ceeaff,transparent 70%)}
+.lost h1{font-size:clamp(2rem,5vw,5rem);line-height:1.08;max-width:16ch;color:#142d53}
+.lost p{max-width:40ch}
+.lost .pill{background:#0756a5;border:none;cursor:pointer;font:inherit}
+.lost a:last-child{text-decoration:underline}
