@@ -39,7 +39,7 @@ test('GitHub App authorization, repository access and scoped deployment token', 
   ]);
   assert.deepEqual(await app.branches('workspace-a', 'developer/app'), ['main']);
   await assert.rejects(app.branches('workspace-a', 'other/app'));
-  assert.equal(await app.deploymentToken(12, 34), 'scoped-token');
+  assert.equal(await app.deploymentToken(12, 34, 'workspace-a', 'developer/app'), 'scoped-token');
   const request = calls.at(-1);
   assert.deepEqual(JSON.parse(request.options.body), { repository_ids: [34], permissions: { contents: 'read' } });
   assert.ok(request.options.headers.Authorization.startsWith('Bearer '));
@@ -49,7 +49,7 @@ test('GitHub App authorization, repository access and scoped deployment token', 
   db.close();
 });
 
-test('workspace GitHub App onboarding binds callbacks to the initiating owner session and keeps app credentials private',async t=>{
+test('Shared GitHub App onboarding binds callbacks to the initiating owner session and keeps app credentials private',async t=>{
   const db=new DatabaseSync(':memory:');
   t.after(()=>db.close());
   const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs1',format:'pem'}});
@@ -63,9 +63,15 @@ test('workspace GitHub App onboarding binds callbacks to the initiating owner se
     }
     if(path==='/login/oauth/access_token'){
       assert.equal(JSON.parse(options.body).client_id,'test-client');
-      return Response.json({access_token:'sample-user-token'});
+      return Response.json({access_token:JSON.parse(options.body).code==='another-code'?'bob-token':'sample-user-token'});
+    }
+    if(options.headers.Authorization==='Bearer bob-token'){
+      if(path==='/user')return Response.json({login:'bob'});
+      if(path==='/user/installations')return Response.json({installations:[]});
     }
     if(path==='/user')return Response.json({login:'alice'});
+    if(path==='/user/installations')return Response.json({installations:[{id:12}]});
+    if(path==='/user/installations/12/repositories')return Response.json({repositories:[{id:9,full_name:'alice/project'}]});
     if(path==='/app/installations/12/access_tokens'){
       assert.deepEqual(JSON.parse(options.body),{repository_ids:[9],permissions:{contents:'read'}});
       return Response.json({token:'sample-deploy-token'});
@@ -81,23 +87,33 @@ test('workspace GitHub App onboarding binds callbacks to the initiating owner se
   assert.equal(manifest.setup_url,origin+'/github/installed');
   assert.deepEqual(manifest.callback_urls,[origin+'/github/callback']);
   assert.deepEqual(manifest.default_permissions,{contents:'read',metadata:'read'});
-  assert.equal(manifest.public,false);
+  assert.equal(manifest.public,true);
   await assert.rejects(app.registered('B','session1',state,'registration-code'));
   await assert.rejects(app.registered('A','session2',state,'registration-code'));
   await assert.rejects(app.complete('A',state,'oauth-code','session1'));
   const url=new URL(await app.registered('A','session1',state,'registration-code'));
   assert.equal(url.searchParams.get('client_id'),'test-client');
   await assert.rejects(app.registered('A','session1',state,'registration-code'));
-  const saved=db.prepare('SELECT credentials FROM github_apps').get().credentials;
+  const saved=db.prepare('SELECT credentials FROM github_platform_app').get().credentials;
   assert.doesNotMatch(saved,/PRIVATE KEY|app-secret/);
   const restored=load();
   assert.equal(restored.status('A').configured,true);
-  assert.equal(restored.status('B').configured,false);
+  assert.equal(restored.status('B').configured,true);
   assert.throws(()=>restored.register('A','session1'));
   const oauthState=url.searchParams.get('state');
   await assert.rejects(restored.complete('A',oauthState,'oauth-code','session2'));
   await restored.complete('A',oauthState,'oauth-code','session1');
   assert.equal(restored.status('A').login,'alice');
-  assert.equal(await restored.deploymentToken(12,9,'A'),'sample-deploy-token');
-  await assert.rejects(restored.deploymentToken(12,9,'B'));
+  assert.equal(await restored.deploymentToken(12,9,'A','alice/project'),'sample-deploy-token');
+  await assert.rejects(restored.deploymentToken(12,9,'B','alice/project'));
+  assert.throws(()=>restored.register('B','session2'));
+  const second=new URL(restored.start('B','session2'));
+  assert.equal(second.searchParams.get('client_id'),'test-client');
+  await restored.complete('B',second.searchParams.get('state'),'another-code','session2');
+  assert.equal(restored.status('B').login,'bob');
+  assert.deepEqual(await restored.repositories('B'),[]);
+  await assert.rejects(restored.deploymentToken(12,9,'B','alice/project'));
+  restored.disconnect('A');
+  assert.equal(restored.status('B').connected,true);
+  await assert.rejects(restored.deploymentToken(12,10,'B','alice/project'));
 });

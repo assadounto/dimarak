@@ -22,7 +22,7 @@ test('validates a plan using the Launchpad deployment schema', () => {
 
 test('workspace access, owner-only edits, one-use plan import, and logout', { timeout: 30000 }, async t => {
   const secret = 'web-test-service-secret-with-32-chars';
-  const contexts = { a: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Alice', role: 'owner' }, b: { workspaceId: 'B', workspaceName: 'Beta', name: 'Bob', role: 'owner' }, member: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Member', role: 'member' } };
+  const contexts = { a: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Alice', platformOwner: true, role: 'owner' }, b: { workspaceId: 'B', workspaceName: 'Beta', name: 'Bob', role: 'owner' }, member: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Member', role: 'member' } };
   const grants = new Map();
   const central = createServer(async (req, res) => {
     const input = JSON.parse(await new Promise(resolve => { let data = ''; req.on('data', chunk => data += chunk); req.on('end', () => resolve(data)); }));
@@ -53,10 +53,12 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call('/api/plans', a+'invalid')).status,401);
   assert.equal((await call('/api/github/register',member,'POST',{})).status,403);
   assert.equal((await call('/api/github/register',undefined,'POST',{})).status,401);
+  assert.equal((await call('/api/github/register',b,'POST',{platformOwner:true})).status,403);
+  assert.equal((await (await call('/api/github',b)).json()).canRegister,false);
   const setup=await call('/api/github/register',a,'POST',{});
   assert.equal(setup.status,200);
   const {manifest}=await setup.json();
-  assert.equal(manifest.public,false);
+  assert.equal(manifest.public,true);
   assert.equal(manifest.url,'https://vps.example.com/');
   assert.deepEqual(manifest.hook_attributes,{url:'https://vps.example.com/github/events',active:false});
   assert.match((await call('/',a)).headers.get('content-security-policy'),/form-action 'self' https:\/\/github\.com/);

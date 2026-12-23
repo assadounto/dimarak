@@ -111,7 +111,7 @@ function Projects({
     </>
   );
 }
-type Github = { configured: boolean; connected: boolean; login: string; installUrl: string };
+type Github = { canRegister: boolean; platformReady: boolean; legacy: boolean; configured: boolean; connected: boolean; login: string; installUrl: string };
 type Installation = { id:number; login:string; url:string };
 function Integration({ owner }: { owner: boolean }) {
   const [github,setGithub] = useState<Github>();
@@ -165,12 +165,17 @@ function Integration({ owner }: { owner: boolean }) {
           <span className="chip">Read-only access</span>
         </div>
         {!owner && !github.connected && <p>Ask your workspace owner to connect GitHub.</p>}
-        {owner && !github.configured && <>
-          <p>Set up a private GitHub App for this workspace. GitHub will ask you to create the app, authorize it and choose repositories. VPS Pad stores the app credentials encrypted on the server.</p>
-          <button className="button primary" disabled={busy} onClick={register}>{busy?"Opening GitHub…":"Connect GitHub"}</button>
+        {github.canRegister && !github.platformReady && <>
+          <p>Create the Dimarak GitHub App once for all workspaces. Each workspace owner will authorize their own GitHub account. Continuing through authorization will connect this workspace.</p>
+          <button className="button primary" disabled={busy} onClick={register}>{busy?"Opening GitHub…":"Set up Dimarak GitHub App"}</button>
         </>}
-        {owner && github.configured && !github.connected && <>
-          <p>Authorize the GitHub App, then install it on the repositories you want to deploy.</p>
+        {owner && !github.configured && !github.canRegister && <p>GitHub connections will be available once the Dimarak platform owner finishes setup.</p>}
+        {owner && github.legacy && github.platformReady && <>
+          <p>This workspace still uses a private app. Switching replaces the connection after you authorize Dimarak on GitHub. You may need to select repositories again.</p>
+          <button className="button secondary" data-action="github-connect">Switch to Dimarak GitHub App</button>
+        </>}
+        {owner && github.platformReady && !github.connected && <>
+          <p>Authorize Dimarak with your GitHub account, then install the app on the repositories you want this workspace to access.</p>
           <button className="button primary" data-action="github-connect">Connect GitHub</button>
         </>}
         {owner && github.connected && <>
@@ -179,7 +184,7 @@ function Integration({ owner }: { owner: boolean }) {
             {installs.map(item=><a key={item.id} className="button secondary" href={item.url} target="_blank" rel="noreferrer">Manage {item.login} repositories ↗</a>)}
             <a className="button primary" href={github.installUrl} target="_blank" rel="noreferrer">Install GitHub App ↗</a>
             <button className="button secondary" onClick={reload}>Refresh repositories</button>
-            {error&&<button className="button secondary" data-action="github-connect">Reconnect</button>}
+            {error&&github.platformReady&&!github.legacy&&<button className="button secondary" data-action="github-connect">Reconnect</button>}
             <button className="button link" data-action="github-disconnect">Disconnect</button>
           </div>
         </>}

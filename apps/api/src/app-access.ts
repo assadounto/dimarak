@@ -4,12 +4,12 @@ import { digest } from './accounts.js';
 import type { Database } from './database.js';
 import { products, serviceSecret } from './catalog.js';
 
-type Grant = { workspace_id: string; workspace_name: string; account_id: string; account_name: string; email: string; role: string; session_digest: string; expires_at: Date };
-const accessQuery = `SELECT w.id AS workspace_id,w.name AS workspace_name,a.id AS account_id,a.name AS account_name,a.email,m.role,s.digest AS session_digest,s.expires_at
+type Grant = { platform_owner: boolean; workspace_id: string; workspace_name: string; account_id: string; account_name: string; email: string; role: string; session_digest: string; expires_at: Date };
+const accessQuery = `SELECT (p.slug='vpspad' AND a.platform_role='owner') AS platform_owner,w.id AS workspace_id,w.name AS workspace_name,a.id AS account_id,a.name AS account_name,a.email,m.role,s.digest AS session_digest,s.expires_at
   FROM sessions s JOIN accounts a ON a.id=s.account_id JOIN memberships m ON m.account_id=a.id
   JOIN workspaces w ON w.id=m.workspace_id JOIN applications p ON p.workspace_id=w.id
   WHERE s.digest=$1 AND w.id=$2 AND p.slug=$3 AND s.expires_at>now()`;
-const safeGrant = (row: Grant) => ({ workspaceId: row.workspace_id, workspaceName: row.workspace_name, accountId: row.account_id, name: row.account_name, email: row.email, role: row.role, expiresAt: row.expires_at });
+const safeGrant = (row: Grant) => ({ ...(row.platform_owner ? {platformOwner:true} : {}), workspaceId: row.workspace_id, workspaceName: row.workspace_name, accountId: row.account_id, name: row.account_name, email: row.email, role: row.role, expiresAt: row.expires_at });
 export class AppAccess {
   constructor(private readonly db: Database) {}
   authorize(slug: string, value?: string) {

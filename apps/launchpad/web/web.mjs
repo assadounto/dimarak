@@ -119,6 +119,7 @@ const server = createServer(async (req, res) => {
       try {
         if (workspace?.role !== 'owner') throw new Error('Owner access required.');
         if (path === '/github/registered') {
+          if (workspace.platformOwner !== true) throw new Error('Platform owner required.');
           location = await github.registered(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'));
         } else {
           await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
@@ -142,11 +143,7 @@ const server = createServer(async (req, res) => {
         if (job?.payload.github) {
           try {
             const { installationId, repositoryId } = job.payload.github;
-            const permitted = (await github.repositories(agent.workspace_id)).some(repo =>
-              repo.id === repositoryId && repo.installationId === installationId &&
-              repo.fullName.toLowerCase() === job.payload.repository.toLowerCase());
-            if (!permitted) throw new Error('Repository access was removed.');
-            job.payload.githubToken = await github.deploymentToken(installationId, repositoryId, agent.workspace_id);
+            job.payload.githubToken = await github.deploymentToken(installationId, repositoryId, agent.workspace_id, job.payload.repository);
             delete job.payload.github;
           } catch {
             agents.finish(agent, job.id, false, 'GitHub access failed. Check the app installation and retry.');
@@ -192,9 +189,9 @@ const server = createServer(async (req, res) => {
         return json(res, result ? 200 : 403, result || { error: 'Application access unavailable.' });
       } catch { return json(res, 400, { error: 'Unable to switch applications.' }); }
     }
-    if (path === '/api/github' && req.method === 'GET') return json(res, 200, github.status(workspace.workspaceId));
+    if (path === '/api/github' && req.method === 'GET') return json(res, 200, { ...github.status(workspace.workspaceId), canRegister: workspace.platformOwner === true && workspace.role === 'owner' });
     if (path === '/api/github/register' && req.method === 'POST') {
-      if (workspace.role !== 'owner') return json(res,403,{error:'Only owners may register a GitHub App.'});
+      if (workspace.platformOwner !== true || workspace.role !== 'owner') return json(res,403,{error:'Only the platform owner may register a GitHub App.'});
       try {
         await readBody(req);
         return json(res,200,github.register(workspace.workspaceId,sessionKey(req)));
