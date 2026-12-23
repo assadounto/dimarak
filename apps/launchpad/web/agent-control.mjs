@@ -59,7 +59,11 @@ export function agentControl(db, serviceSecret) {
         const data=report.stacks??report;
         truncated=report.truncated===true;
         const names=v=>Array.isArray(v)?v.filter(s=>typeof s==='string').slice(0,50):[];
-        host={volumes:names(report.volumes),backups:names(report.backups),reboot:report.reboot,
+        const databases=Array.isArray(report.databases)?report.databases.filter(d=>d&&
+          typeof d.name==='string'&&/^[a-z][a-z0-9-]{0,23}$/.test(d.name)&&['postgres','mysql','redis','mongo'].includes(d.engine)&&
+          Number.isInteger(d.port)&&d.port>=1024&&d.port<=65535&&typeof d.state==='string')
+          .slice(0,80).map(({name,engine,port,state})=>({name,engine,port,state})):undefined;
+        host={databases,volumes:names(report.volumes),backups:names(report.backups),reboot:report.reboot,
           firewall:['Active','Inactive'].includes(report.firewall)?report.firewall:'Unknown'};
         if(Array.isArray(report.services)&&!report.unavailable)
           services=report.services.filter(s=>s&&['System','Docker'].includes(s.kind)&&typeof s.name==='string'&&typeof s.state==='string')
@@ -79,11 +83,11 @@ export function agentControl(db, serviceSecret) {
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
-  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port}) {
+  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient}) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['stack-status','stack-redeploy','service-start','service-stop','service-restart','template-install'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['stack-status','stack-redeploy','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','template-install'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
     if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
@@ -93,11 +97,24 @@ export function agentControl(db, serviceSecret) {
         (operation==='service-start'?['exited','created'].includes(s.state):s.state==='running')))
       throw new Error('Refresh the inventory and select a managed app container.');
     const installing=operation==='template-install';
-    if(installing&&(!['wordpress','postgres','mysql','redis','n8n'].includes(template)||
+    if(installing&&(!['wordpress','postgres','mysql','redis','mongo','n8n'].includes(template)||
       typeof instance!=='string'||!/^[a-z][a-z0-9-]{0,23}$/.test(instance)||
       !Number.isInteger(port)||port<1024||port>65535))
       throw new Error('Enter a valid template, lowercase instance name and port between 1024 and 65535.');
-    const id=randomUUID(), payload=installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
+    const dbAction=operation.startsWith('database-');
+    if(dbAction&&!state.host?.databases?.some(d=>d.name===instance&&
+      (operation==='database-start'?['exited','created'].includes(d.state):d.state==='running')))
+      throw new Error('Scan the VPS and select an eligible managed database.');
+    if(operation==='database-backup'&&(typeof recipient!=='string'||!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient)))
+      throw new Error('Enter a public age recipient.');
+    if(installing&&state.host?.databases?.some(d=>d.port===port||d.name===instance))
+      throw new Error('Choose an unused instance name and port.');
+    const id=randomUUID(), payload=dbAction?{instance,...(operation==='database-backup'?{recipient}:{})}:installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
+    if(installing&&credential!==undefined){
+      if(!['postgres','mysql','redis','mongo'].includes(template)||typeof credential!=='string'||!/^[a-f0-9]{64}$/.test(credential))
+        throw new Error('Invalid generated database credential.');
+      payload.sealedValue=seal(credential);
+    }
     db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,'stacks',?,?,'queued',?)")
       .run(id,workspace,agentId,operation,JSON.stringify(payload),now());
     return id;
@@ -212,7 +229,8 @@ export function agentControl(db, serviceSecret) {
     if(operation==='deploy'&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
       const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
       if(row){
-        const {cpu,memory,root,script}=JSON.parse(row.settings);
+        const {cpu,memory,root,script,database}=JSON.parse(row.settings);
+        if(database)payload.database=database;
         payload.build={root,script};
         payload.limits={cpu,memory};
       }

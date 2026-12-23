@@ -123,6 +123,9 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call(stackPath,member,'POST',instance)).status,403);
   for(const change of [{template:'raw'},{instance:'../bad'},{port:22}])
     assert.equal((await call(stackPath,a,'POST',{...instance,...change})).status,400);
+  const invalidDb={operation:'database-stop',instance:'postgres'};
+  assert.equal((await call(stackPath,member,'POST',invalidDb)).status,403);
+  assert.equal((await call(stackPath,a,'POST',invalidDb)).status,400);
   const statusJob = {operation:'stack-status'};
   assert.equal((await call(stackPath,member,'POST',statusJob)).status,403);
   assert.equal((await call(stackPath,b,'POST',statusJob)).status,400);
@@ -171,6 +174,20 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal(release.payload.environment.internal,true);
   assert.equal((await deploy()).status,400);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:release.id,success:true,result:'Test release.'},enrolled.credential);
+  const secretDb="c".repeat(64);
+  assert.equal((await call(stackPath,a,'POST',{...instance,template:'mongo',credential:secretDb})).status,202);
+  const dbJob=await polling();
+  assert.equal(dbJob.payload.value,secretDb);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:dbJob.id,success:true,result:JSON.stringify({stacks:[stack],
+    databases:[{name:"lab",engine:"mongo",port:15432,state:"running",password:secretDb}]})},enrolled.credential);
+  const installed=await (await call('/api/plans',a)).json();
+  assert.ok(!JSON.stringify(installed).includes(secretDb));
+  assert.equal(installed.agents[0].host.databases[0].name,'lab');
+  assert.equal((await call(stackPath,a,'POST',{operation:'database-backup',instance:'lab',recipient:'invalid'})).status,400);
+  assert.equal((await call(stackPath,a,'POST',{operation:'database-stop',instance:'lab'})).status,202);
+  const stopped=await polling();
+  assert.deepEqual(stopped.payload,{instance:"lab"});
+  await complete(stopped);
   const pathJobs='/api/plans/'+internal.id+'/jobs';
   const submit=body=>call(pathJobs,a,'POST',{environment:'production',...body});
   const pendingId=(await (await deploy()).json()).id;

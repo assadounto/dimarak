@@ -484,6 +484,19 @@ COMPOSE
 if [[ ${LAUNCHPAD_CPU:-0} =~ ^[1-9][0-9]?$ ]]; then printf '    cpus: "%s"\n' "$LAUNCHPAD_CPU" >> "$work/compose.yml"; fi
 if [[ ${LAUNCHPAD_MEMORY:-0} =~ ^[1-9][0-9]{2,4}$ ]]; then printf '    mem_limit: "%sm"\n' "$LAUNCHPAD_MEMORY" >> "$work/compose.yml"; fi
 stage_app_env
+db_name=${LAUNCHPAD_DB_NAME:-}
+if [[ -n $db_name ]]; then
+  [[ $db_name =~ ^[a-z][a-z0-9-]{0,23}$ && -f $LAUNCHPAD_DB_ENV && ! -L $LAUNCHPAD_DB_ENV ]] || exit 1
+  key=$(cut -d= -f1 "$LAUNCHPAD_DB_ENV")
+  [[ $key == DATABASE_URL || $key == REDIS_URL ]] || exit 1
+  if [[ -n $release_env ]] && grep -Eq "^${key}[:=]" "$release_env"; then
+    echo "Remove the conflicting $key or detach the managed database." >&2
+    rm -f -- "$release_env"
+    exit 1
+  fi
+  if [[ -z $release_env ]]; then release_env=$(mktemp "$directory/.app-release.XXXXXX.env"); fi
+  cat "$LAUNCHPAD_DB_ENV" >> "$release_env"
+fi
 if [[ -n $release_env ]]; then
   prepare_multiline_env "$release_env" "$work/compose.yml"
   cat >> "$work/compose.yml" <<COMPOSE
@@ -497,19 +510,26 @@ if (( postgres || redis )); then
   if (( postgres )); then printf '      db:\n        condition: service_healthy\n' >> "$work/compose.yml"; fi
   if (( redis )); then printf '      redis:\n        condition: service_healthy\n' >> "$work/compose.yml"; fi
 fi
+if [[ -n $proxy_network || -n $db_name ]]; then
+  printf '    networks:\n      default: {}\n' >> "$work/compose.yml"
+  if [[ -n $db_name ]]; then printf '      managed_db: {}\n' >> "$work/compose.yml"; fi
+fi
 if [[ -n $proxy_network ]]; then
   cat >> "$work/compose.yml" <<COMPOSE
-    networks:
-      default: {}
       proxy:
         aliases:
           - $project
 COMPOSE
 fi
 append_services >> "$work/compose.yml"
+if [[ -n $proxy_network || -n $db_name ]]; then
+  printf 'networks:\n' >> "$work/compose.yml"
+  if [[ -n $db_name ]]; then
+    printf '  managed_db:\n    external: true\n    name: "pad-market-%s_default"\n' "$db_name" >> "$work/compose.yml"
+  fi
+fi
 if [[ -n $proxy_network ]]; then
   cat >> "$work/compose.yml" <<COMPOSE
-networks:
   proxy:
     external: true
     name: "$proxy_network"

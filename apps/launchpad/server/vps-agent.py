@@ -336,6 +336,7 @@ def service_action(job):
 def template_config(template, port, password):
     images = {
         "postgres": ("postgres:16-alpine", 5432, "/var/lib/postgresql/data", {"POSTGRES_PASSWORD":password}),
+        "mongo": ("mongo:8.0", 27017, "/data/db", {"MONGO_INITDB_ROOT_USERNAME":"admin","MONGO_INITDB_ROOT_PASSWORD":password}),
         "mysql": ("mysql:8.4", 3306, "/var/lib/mysql", {"MYSQL_ROOT_PASSWORD":password}),
         "redis": ("redis:7-alpine", 6379, "/data", {}),
         "n8n": ("docker.n8n.io/n8nio/n8n:2", 5678, "/home/node/.n8n", {"N8N_ENCRYPTION_KEY":password}),
@@ -359,11 +360,127 @@ def template_config(template, port, password):
     return data
 
 
+DATABASES = {
+    "postgres": ("postgresql", 5432, "DATABASE_URL"),
+    "mysql": ("mysql", 3306, "DATABASE_URL"),
+    "mongo": ("mongodb", 27017, "DATABASE_URL"),
+    "redis": ("redis", 6379, "REDIS_URL"),
+}
+
+
+def database_path(name):
+    if not isinstance(name, str) or not re.fullmatch("[a-z][a-z0-9-]{0,23}", name):
+        raise ValueError("Invalid database.")
+    path = ROOT / "marketplace" / name
+    if path.is_symlink() or (path / "database.json").is_symlink():
+        raise ValueError("Unexpected database link.")
+    return path
+
+
+def database_info(name):
+    data = json.loads((database_path(name) / "database.json").read_text())
+    engine, port = data["engine"], data["port"]
+    if engine not in DATABASES or type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError("Invalid database metadata.")
+    if not re.fullmatch("[0-9a-f]{64}", data["password"]):
+        raise ValueError("Invalid application credential.")
+    return data
+
+
+def database_inventory(items):
+    result = []
+    for file in sorted((ROOT / "marketplace").glob("*/database.json")):
+        name = file.parent.name
+        try:
+            info = database_info(name)
+            group = "pad-market-" + name
+            service = next((s for s in items if s.get("group") == group), {})
+            result.append(dict(name=name, engine=info["engine"], port=info["port"], state=service.get("state","missing")))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return result[:80]
+
+
+def configure_database(path, engine, port, password, data):
+    if not re.fullmatch("[a-f0-9]{64}", password):
+        raise ValueError("Invalid credential.")
+    main = data["services"]["main"]
+    main["networks"] = {"default":{"aliases":["pad-db-" + path.name]}}
+    env = main["environment"]
+    init = None
+    if engine == "mysql":
+        env.update(MYSQL_DATABASE="app", MYSQL_USER="app", MYSQL_PASSWORD=password)
+    elif engine == "postgres":
+        env["POSTGRES_DB"] = "app"
+        init = ("app.sql", "CREATE ROLE app LOGIN PASSWORD '" + password + "'; ALTER DATABASE app OWNER TO app;")
+    elif engine == "mongo":
+        init = ("app.js", "db.getSiblingDB('app').createUser({user:'app',pwd:'" + password + "',roles:['readWrite']});")
+    if init:
+        filename, content = init
+        write_private(path / filename, content)
+        # Only the database process receives this mount. The parent directory is root-only.
+        os.chmod(path / filename, 0o644)
+        main["volumes"].append("./" + filename + ":/docker-entrypoint-initdb.d/" + filename + ":ro")
+    write_private(path / "database.json", json.dumps(dict(engine=engine,port=port,password=password)))
+
+
+def database_connection(name, directory):
+    data = database_info(name)
+    scheme, port, key = DATABASES[data["engine"]]
+    user, db = ("", "0") if scheme == "redis" else ("app", "app")
+    url = f"{scheme}://{user}:{data['password']}@pad-db-{name}:{port}/{db}"
+    write_private(directory / "connection.env", key + "=" + url + "\n")
+    return dict(LAUNCHPAD_DB_NAME=name, LAUNCHPAD_DB_ENV=str(directory / "connection.env"))
+
+
+def database_action(job):
+    payload = job["payload"]
+    name = payload["instance"]
+    action = job["operation"].split("-")[1]
+    with open("/run/lock/vps-launchpad.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        engine = database_info(name)["engine"]
+        project = "pad-market-" + name
+        ids = subprocess.check_output(["docker","ps","-aq","--no-trunc","--filter",
+              "label=com.docker.compose.project="+project,"--filter","label=com.docker.compose.service=main"],
+              timeout=15,text=True).strip()
+        if not re.fullmatch("[a-f0-9]{64}", ids):
+            raise ValueError("Missing or ambiguous database.")
+        if action in ("start","stop","restart"):
+            subprocess.run(["docker",action,ids],capture_output=True,timeout=90,check=True)
+            return
+        recipient = payload.get("recipient","")
+        if action != "backup" or not re.fullmatch("age1[023456789acdefghjklmnpqrstuvwxyz]{58}", recipient) or not shutil.which("age"):
+            raise ValueError("A valid age recipient and age installation are required.")
+        commands = {
+            "postgres": 'pg_dump -U postgres -Fc app',
+            "mysql": 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump --single-transaction -uroot app',
+            "mongo": 'mongodump --username admin --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db app --archive',
+            "redis": 'export REDISCLI_AUTH=$(awk "/^requirepass / {print \\$2}" /config/redis.conf); f=$(mktemp); trap \'rm -f "$f"\' EXIT; redis-cli --rdb "$f" >/dev/null && cat "$f"'
+        }
+        folder = ROOT / "backups" / ("database-" + name)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = folder / (time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "." + engine + ".age")
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            encrypted = Path(tmp) / "dump.age"
+            with subprocess.Popen(["docker","exec",ids,"sh","-ec",commands[engine]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as dump:
+                try:
+                    subprocess.run(["age","-r",recipient,"-o",str(encrypted)],stdin=dump.stdout,
+                                   timeout=1500,check=True,stderr=subprocess.DEVNULL)
+                    if dump.wait(timeout=30) or encrypted.stat().st_size < 220:
+                        raise ValueError("Database dump failed.")
+                    os.link(encrypted,target)
+                finally:
+                    if dump.poll() is None:
+                        dump.kill()
+
+
 def install_template(payload):
     name, port, template = payload.get("instance"), payload.get("port"), payload.get("template")
     if not isinstance(name,str) or not re.fullmatch("[a-z][a-z0-9-]{0,23}", name):
         raise ValueError("Invalid instance name.")
-    password = secrets.token_hex(32)
+    credential = payload.get("value", secrets.token_hex(32))
+    password = credential if template == "redis" else secrets.token_hex(32)
     data = template_config(template, port, password)
     project = "pad-market-" + name
     root = ROOT / "marketplace"
@@ -376,6 +493,8 @@ def install_template(payload):
         if subprocess.check_output(["docker","volume","ls","-q","--filter","name=^"+project+"_"],timeout=15):
             return False
         path.mkdir(mode=0o700)
+        if template in DATABASES:
+            configure_database(path, template, port, credential, data)
         if template == "redis":
             write_private(path/"redis.conf", "appendonly yes\nrequirepass " + password + "\n")
             # The host directory is root-only. Docker mounts just this file into Redis.
@@ -387,13 +506,15 @@ def install_template(payload):
 
 
 def backup_names(root):
-    return [str(path.relative_to(root)) for path in sorted(root.glob("*/*.tar.gz.age"),
+    return [str(path.relative_to(root)) for path in sorted(root.glob("*/*.age"),
             key=lambda path:path.name,reverse=True)[:30] if path.is_file() and not path.is_symlink()]
 
 
 def stack_operation(job, config):
     approved = config.get("stacks", [])
     try:
+        if job["operation"].startswith("database-"):
+            database_action(job)
         if job["operation"] == "template-install" and not install_template(job["payload"]):
             return False, "Existing instance, reserved storage or startup failure. Inspect the server before retrying."
         if job["operation"].startswith("service-") and not service_action(job):
@@ -423,6 +544,7 @@ def stack_operation(job, config):
         try:
             items = service_inventory()
             volumes = subprocess.check_output(["docker","volume","ls","--format","{{.Name}}"], timeout=15, text=True)
+            snapshot["databases"] = database_inventory(items)
             snapshot["volumes"] = [v[:100] for v in volumes.splitlines()[:50]]
             snapshot["backups"] = backup_names(ROOT/"backups")
             snapshot["reboot"] = Path("/var/run/reboot-required").exists()
@@ -530,7 +652,7 @@ def build_events(path, stop):
 
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
-    if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install"):
+    if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
         app, repo, env, _ = checked_payload(payload)
@@ -622,6 +744,8 @@ def execute(job, config):
                 return True, "Closed preview. Route removed and containers stopped."
             return True, "Updated the live Caddy routes without rebuilding the application."
         if operation == "deploy":
+            if payload.get("database"):
+                runtime.update(database_connection(payload["database"], directory))
             runtime.update(build_options(payload.get("build", {})))
             runtime["LAUNCHPAD_CANCEL_FILE"] = str(STATE / ("cancel-" + job["id"]))
             limits = payload.get("limits", {})
@@ -735,7 +859,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

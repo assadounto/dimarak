@@ -12,7 +12,7 @@ if sys.platform == "win32":
 spec=importlib.util.spec_from_file_location('agent', Path(__file__).parents[1]/"server/vps-agent.py")
 agent=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
-for key in ("postgres","mysql","redis","n8n","wordpress"):
+for key in ("postgres","mysql","redis","mongo","n8n","wordpress"):
     data=agent.template_config(key,14500,"test-password")
     primary=data["services"]["main"]
     assert primary["ports"][0].startswith("127.0.0.1:14500:")
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as folder:
     with patch("builtins.print") as output:
         agent.build_events(path,stop)
         assert output.call_count==3 and "private-value" not in str(output.call_args_list)
-print("5 marketplace templates, host samples and filtered build logs passed")
+print("6 marketplace templates, host samples and filtered build logs passed")
 
 assert agent.env_records([["A","value"],["B",""]]) == "A:dmFsdWU=\nB=\n"
 assert agent.build_options({"root":"apps/ui","script":"build:prod"})["LAUNCHPAD_SOURCE_ROOT"] == "apps/ui"
@@ -66,3 +66,25 @@ with patch("builtins.open", MagicMock()), patch.object(agent.fcntl,"flock",creat
     dict(managed=True,id="other",group="other-production",state="running")]), patch.object(agent.subprocess,"run") as command:
     assert agent.project_action("demo","a/b",dict(name="production",domain="example.com",hostPort=12345),"stop")[0]
     assert command.call_args[0][0] == ["docker","stop","app"]
+
+with tempfile.TemporaryDirectory() as folder, patch.object(agent,"ROOT",Path(folder)):
+    root = Path(folder)
+    key = "c"*64
+    for engine in agent.DATABASES:
+        path = agent.database_path(engine)
+        path.mkdir(parents=True)
+        data = agent.template_config(engine,15000,"a"*64)
+        agent.configure_database(path,engine,15000,key,data)
+        assert agent.database_info(engine)["engine"] == engine
+        assert key not in json.dumps(agent.database_inventory([]))
+        connection = agent.database_connection(engine,path)
+        url = Path(connection["LAUNCHPAD_DB_ENV"]).read_text()
+        assert key in url and "@pad-db-"+engine+":" in url
+    assert len(agent.database_inventory([])) == 4
+    for name in ["../foo","infra_db","", "bad.name"]:
+        try:
+            agent.database_path(name)
+            raise AssertionError("Invalid database path accepted")
+        except ValueError:
+            pass
+print("Private database credentials, metadata filtering and connection files passed")

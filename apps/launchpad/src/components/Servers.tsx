@@ -1,3 +1,4 @@
+import {Databases,type DatabaseInfo} from "./Databases";
 import { Activity, Boxes, RefreshCw, Server, ServerCog, Cpu, MemoryStick, HardDrive, Network, ArrowDownLeft, ArrowUpRight, ChevronRight, Clock3, Layers3, Database, Box, Archive, ScrollText, ShieldCheck, Settings2, LayoutDashboard, FolderGit2, Container, Info, RotateCcw, Play, Square, Download, Plus, Search } from "lucide-react";
 import { useState, useEffect, useId } from "react";
 import { Heading, request } from "../../../../packages/ui/Dashboard";
@@ -8,7 +9,7 @@ type Service={id?:string;kind:"Docker"|"System";group?:string;name:string;state:
 type Stack = { name:string; release:string; services:{ name:string; state:string; health:string }[] };
 type Job = {operation:string;status:string;created_at:string;error:string};
 export type Agent = {id:string; address:string; lastSeen:string|null; pending:boolean;
-  samples?:Sample[];host?:{volumes:string[];backups:string[];reboot?:boolean;firewall:string};
+  samples?:Sample[];host?:{databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
   checked?:string;services?:Service[];truncated?:boolean; stacks?:Stack[]; history?:Job[]};
 
 export function serverState(a:Pick<Agent,"lastSeen"|"pending"|"history">){
@@ -165,7 +166,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
   if(agent){
     const path="#agents/"+agent.id,items=plans.filter(p=>p.plan.vps===agent.address);
     const page=sections.find(s=>s.toLowerCase()===tab)||"Overview";
-    const databases=agent.services?.filter(s=>/postgres|mysql|mariadb|redis|[-_]db[-_]/i.test(s.name))||[];
+    const databases=agent.services?.filter(s=>/postgres|mysql|mariadb|redis|mongo|[-_]db[-_]/i.test(s.name))||[];
     return <article className="project-page px-stack">
       <div className="px-crumb"><a href="#agents">VPS servers</a><ChevronRight size={15}/>{page}</div>
       <div className="px-head"><div className="px-row"><span className="px-mark"><Server size={25}/></span><div><h1>{agent.address}</h1><small>Last contact {agent.lastSeen?stamp(agent.lastSeen):"pending"}</small></div><State agent={agent}/></div>
@@ -184,10 +185,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
           {page==="Services"&&owner&&<ServerCard agent={agent} owner={owner} refresh={refresh}/>}
           {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length}</h2>
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
-          {owner&&page==="Databases"&&<section className="px-card"><h2><Database size={19}/>Database services</h2>
-            <p>Detected by service name. Open the project settings to manage dependencies.</p>
-            {databases.map(s=><div key={s.name} className="px-bar"><strong>{s.name}</strong><span className="px-tag">{s.state}</span></div>)}
-            {items.map(p=><a key={p.id} href={"#projects/"+p.id+"/settings"}>{p.plan.app} settings →</a>)}</section>}
+          {owner&&page==="Databases"&&<Databases key={agent.id} agent={agent} projects={items} detected={databases} refresh={refresh} online={serverState(agent)==="Online"}/>}
           {owner&&["Storage","Backups"].includes(page)&&<section className="px-card"><h2><Box size={19}/>{page==="Storage"?"Docker volumes":"Encrypted snapshots"}</h2>
             {(page==="Storage"?agent.host?.volumes:agent.host?.backups)?.map(name=><code key={name}>{name}</code>)}
             {page==="Backups"&&<p>To restore, securely copy the encrypted archive from /opt/dimarak-vps-agent/backups/ to your computer. Run <code>vps-launchpad restore</code> locally with your private age identity.</p>}

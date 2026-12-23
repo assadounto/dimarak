@@ -32,3 +32,7 @@ console.log("9 server sections, 5 project tabs and owner/member marketplace view
 import {parseEnv} from "../src/components/ImportEnv";
 assert.deepEqual(parseEnv("export A='a # b'\r\nB= # literal\nC=\nD=x=y # comment"),[["A","a # b"],["B","# literal"],["C",""],["D","x=y"]]);
 for(const text of ["PORT=80","NODE_ENV=test","A=b\nA=c","invalid line"])assert.throws(()=>parseEnv(text));
+
+const dbView=render(<Servers {...options} agents={[{...agent,host:{databases:[{name:'shop-db',engine:'mongo',port:27018,state:'running'}],volumes:[],backups:[],firewall:'Unknown'}}]} id="local" tab="databases"/>);
+assert.ok(dbView.includes('shop-db')&&dbView.includes("Encrypt backup")&&dbView.includes("MongoDB"));
+assert.ok(!render(<Servers {...options} owner={false} id="local" tab="databases"/>).includes('New database'));

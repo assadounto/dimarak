@@ -7,6 +7,7 @@ const templates=[
  ["wordpress","WordPress","WordPress 6 with a private MySQL database",18080,Globe2],
  ["postgres","PostgreSQL","PostgreSQL 16 with a persistent data volume",15432,Database],
  ["mysql","MySQL","MySQL 8.4 with persistent storage",13306,Database],
+ ["mongo","MongoDB","MongoDB 8 with persistent storage",27018,Database],
  ["redis","Redis","Redis 7 with append-only persistence",16379,Blocks],
  ["n8n","n8n","Automation workflows and encrypted credentials",15678,Workflow],
  ["next","Next.js","Deploy an existing Node.js project from GitHub",0,Code2],
@@ -20,7 +21,7 @@ export function Marketplace({agents,owner,refresh}:{agents:Agent[];owner:boolean
    fail("");wait(true);
    try{
      await request("/api/agents/"+id+"/stacks",{operation:"template-install",template:choice,instance,port});
-     await refresh();location.hash="#agents/"+id+"/services";
+     await refresh();location.hash="#agents/"+id+ (["postgres","mysql","mongo","redis"].includes(choice)?"/databases":"/services");
    }catch(e){fail((e as Error).message)}finally{wait(false)}
  }
  return <article className="project-page px-stack">
@@ -34,7 +35,7 @@ export function Marketplace({agents,owner,refresh}:{agents:Agent[];owner:boolean
          choice===key?<form onSubmit={e=>{e.preventDefault();void install(new FormData(e.currentTarget))}}>
            <label>Instance name<input name="instance" required maxLength={24} pattern="[a-z][a-z0-9\-]*" defaultValue={key}/></label>
            <label>Local port<input name="port" type="number" required min={1024} max={65535} defaultValue={port}/></label>
-           <p>Use an SSH tunnel to connect. Credentials stay in the private compose.json under /opt/dimarak-vps-agent/marketplace/ on the VPS.</p>
+           <p>Use an SSH tunnel to connect. Credentials stay on the VPS. Create from the Databases tab for a one-time connection URL.</p>
            {error&&<p role="alert">{error}</p>}
            <button disabled={busy||!agent||serverState(agent)!=="Online"} className="button primary">Install {title}</button>
            <button type="button" disabled={busy} className="button secondary" onClick={()=>set("")}>Cancel</button>

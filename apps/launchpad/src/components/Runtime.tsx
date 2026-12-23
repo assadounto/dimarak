@@ -2,14 +2,14 @@ import { Bell, CalendarClock, Cpu, ShieldCheck } from "lucide-react";
 import {useState,useEffect} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project} from "./PlanForm";
-type Policy={root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
+type Policy={database?:string;databases?:{name:string;engine:string;state:string}[];root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
 export function Runtime({project,environment}:{project:Project;environment:string}){
  const [data,set]=useState<Policy>(),[message,note]=useState(""),[op,choose]=useState("off"),[busy,wait]=useState(false);
  const endpoint="/api/plans/"+project.id+"/policy";
  async function submit(form?:FormData){
   wait(true);note("");
   try{
-    const settings=form?{root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
+    const settings=form?{database:form.get("database"),root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
       cpu:Number(form.get("cpu")),memory:Number(form.get("memory")),hour:Number(form.get("hour")),minute:Number(form.get("minute"))}:undefined;
     const result=await request<Policy>(endpoint,{environment,settings,version:project.version});
     set(result);choose(result.operation||"off");
@@ -19,6 +19,12 @@ export function Runtime({project,environment}:{project:Project;environment:strin
  useEffect(()=>{void submit()},[]);
  return <section className="px-card"><h2><Cpu size={18}/>Runtime and access</h2>
    {data&&<form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
+    <label>Managed database<select name="database" defaultValue={data.database||""}>
+      <option value="">No managed connection</option>
+      {data.database&&!data.databases?.some(d=>d.name===data.database)&&<option value={data.database}>{data.database} · scan required</option>}
+      {data.databases?.map(d=><option key={d.name} value={d.name}>{d.name} · {d.engine} · {d.state}</option>)}
+    </select></label>
+    <p>On the next deployment, the app receives DATABASE_URL or REDIS_URL over a private Docker network. Remove any conflicting variable first. Only connect trusted code.</p>
     <h2>Build settings</h2>
     <div className="field-pair">
       <label>Root directory<input name="root" maxLength={180} placeholder="Repository root" defaultValue={data.root}/></label>

@@ -249,11 +249,19 @@ const server = createServer(async (req, res) => {
       try{
         const {environment,settings,version}=await readBody(req);
         if(row.version!==version||!JSON.parse(row.config).environments.some(e=>e.name===environment))throw new Error('Refresh the project first.');
+        const project=JSON.parse(row.config);
+        const databases=agents.list(workspace.workspaceId,true).find(a=>a.address===project.vps)?.host?.databases||[];
         if(settings){
+          if(settings.database){
+            const database=databases.find(d=>d.name===settings.database);
+            if(!database)throw new Error('Refresh database inventory on this VPS first.');
+            const target=project.environments.find(e=>e.name===environment);
+            if(database.engine==='redis'?target.redis:target.postgres)throw new Error('Disable the conflicting built-in dependency first.');
+          }
           if(settings.email&&(!workspace.email||!health.ready))throw new Error('Email delivery is not configured.');
           policy.save(row.id,environment,{...settings,email:settings.email&&settings.monitor?workspace.email:''});
         }
-        return json(res,200,{...policy.read(row.id,environment),mailReady:health.ready});
+        return json(res,200,{...policy.read(row.id,environment),databases,mailReady:health.ready});
       }catch(e){return json(res,400,{error:e.message});}
     }
     if (path === '/api/navigation' && req.method === 'GET') {
