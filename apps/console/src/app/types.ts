@@ -9,7 +9,7 @@ export type Account = {
 export type Workspace = {
   id: string;
   name: string;
-  role: "owner" | "member";
+  role: string;
   created_at: string;
 };
 export type Product = {
@@ -26,16 +26,19 @@ export type Product = {
   connected: boolean;
 };
 export type Member = {
+  projects?:string[];
   id: string;
   name: string;
   email: string;
   role: string;
   created_at: string;
 };
-export type Invitation = { role: Workspace['role']; id: string; email: string; expires_at: string };
+export type Invitation = { projects?:string[]; role: Workspace['role']; id: string; email: string; expires_at: string };
 export type Activity = { id: string; label: string; created_at: string };
 export type DailyActivity = { day: string; total: number; apps: number; team: number };
 export type Dashboard = {
+  roles?:{id:string;name:string;permissions:string[]}[];
+  billing?:{billing_email?:string};
   account: Account;
   workspaces: Workspace[];
   workspace: Workspace;

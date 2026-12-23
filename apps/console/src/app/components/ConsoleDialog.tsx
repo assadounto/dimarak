@@ -1,3 +1,4 @@
+import {RolePicker,scoped} from "./RolePicker";
 import { useState } from "react";
 import { ArrowRight, ExternalLink, LockKeyhole, Search, ShieldCheck, Users } from "lucide-react";
 import type { ConsoleProps, Dialog } from "../types";
@@ -48,6 +49,7 @@ export function ConsoleDialog({
   setSearch,
   setCreatedLink,
 }: Props) {
+  const [assigned,setAssigned]=useState<string[]>([]);
   const [inviteRole,setInviteRole]=useState("member");
   return (
     <Modal
@@ -124,12 +126,12 @@ export function ConsoleDialog({
             onSubmit={(event) => {
               event.preventDefault();
               const body = Object.fromEntries(new FormData(event.currentTarget));
-              if(body.role==="owner"&&!confirm("Give "+body.email+" full owner access to "+workspace.name+"? They can manage people, deployments and credentials."))return;
+              if(["owner","admin"].includes(inviteRole)&&!confirm("Give "+body.email+" "+inviteRole+" access to "+workspace.name+"? They can manage people, deployments and credentials."))return;
               void mutate(async () => {
                 const result = await request<{ token: string }>(
                   `/workspaces/${workspace.id}/invites`,
                   "POST",
-                  body,
+                  {...body,projects:assigned},
                 );
                 setCreatedLink(`${location.origin}/?invite=${result.token}`);
                 await load(workspace.id);
@@ -141,20 +143,13 @@ export function ConsoleDialog({
               Email address
               <input type="email" name="email" placeholder="team@example.com" autoFocus required />
             </label>
-            <label>Workspace role
-              <select name="role" value={inviteRole} onChange={e=>setInviteRole(e.target.value)}>
-                <option value="member">Member</option><option value="owner">Owner</option>
-              </select>
-            </label>
-            <div className="role-info">
-              <Users size={18} /> {inviteRole==="owner"?"Full workspace access, including people, apps, deployments and credentials.":"Can use enabled apps without managing workspace access."}
-            </div>
+            <RolePicker data={data} role={inviteRole} set={setInviteRole} selected={assigned} select={setAssigned}/>
             {error && <p className="form-error">{error}</p>}
             <div className="dialog-actions">
               <button type="button" className="button secondary" onClick={() => setDialog(null)}>
                 Cancel
               </button>
-              <button className="button primary" disabled={busy}>
+              <button className="button primary" disabled={busy||(scoped(inviteRole)&&!assigned.length)}>
                 Create invitation
               </button>
             </div>

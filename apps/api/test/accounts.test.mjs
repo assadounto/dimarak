@@ -1,3 +1,4 @@
+import {createServer as catalog} from "node:http";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -13,7 +14,11 @@ test(
     const port = probe.address().port;
     await new Promise((resolve) => probe.close(resolve));
     const base = `http://127.0.0.1:${port}/api`;
+    const projects=catalog((req,res)=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify([{id:"g",name:"Griotiq"}]));});
+    await new Promise(resolve=>projects.listen(0,"127.0.0.1",resolve));
+    t.after(()=>projects.close());
     const env = {
+      VPSPAD_INTERNAL_URL:"http://127.0.0.1:"+projects.address().port,
       ...process.env,
       AUTH_MODE: "demo",
       API_HOST: "127.0.0.1",
@@ -208,11 +213,32 @@ test(
     const alice=joined.body.members.find(m=>m.role==="owner").id;
     assert.equal((await change(alice,"member","owner")).status,409);
     assert.equal((await change(bob,"owner","member",b.cookie)).status,403);
-    assert.equal((await change(bob,"admin","member")).status,400);
+    const teamPost=(url,body,cookie=a.cookie)=>call("/workspaces/"+id+"/"+url,"POST",body,cookie);
+    const edit=(role,previous,projects)=>teamPost("members/"+bob,{role,previous,projects});
+    assert.equal((await edit("admin","member")).status,201);
+    assert.equal((await change(alice,"member","owner",b.cookie)).status,403);
+    assert.equal((await teamPost("invites",{email:"other@example.test",role:"owner"},b.cookie)).status,403);
+    assert.equal((await edit("contributor","admin",["unrelated"])).status,400);
+    assert.equal((await edit("contributor","admin",["g"])).status,201);
+    const grantAccess=async()=> (await internal("access",{grant:switchedGrant.body.grant},true,"vpspad")).body;
+    assert.deepEqual((await grantAccess()).projects,["g"]);
+    assert.deepEqual((await grantAccess()).permissions,["view","authorize"]);
+    assert.equal((await internal("access",{grant:redeemed.body.grant},true)).status,403);
+    assert.equal((await teamPost("roles",{name:"Super",permissions:["owner"]})).status,400);
+    const custom=await teamPost("roles",{name:"Release testers",permissions:["deploy"]});
+    assert.equal(custom.status,201);
+    assert.equal((await edit(custom.body.id,"contributor",["g"])).status,201);
+    assert.deepEqual((await grantAccess()).permissions,["view","deploy"]);
+    assert.equal((await teamPost("roles",{remove:custom.body.id})).status,409);
+    assert.equal((await edit("billing",custom.body.id)).status,201);
+    assert.equal((await teamPost("billing",{email:"billing@example.test"},b.cookie)).status,201);
+    assert.equal((await internal("access",{grant:switchedGrant.body.grant},true,"vpspad")).status,403);
+    assert.equal((await edit("member","billing")).status,201);
+    assert.equal((await teamPost("roles",{remove:custom.body.id})).status,201);
     assert.equal((await change(bob,"owner","member")).status,201);
     assert.equal((await internal("access",{grant:switchedGrant.body.grant},true,"vpspad")).body.role,"owner");
     const inviteUser=(role,cookie=b.cookie)=>call("/workspaces/"+id+"/invites","POST",{email:"carol@example.test",role},cookie);
-    assert.equal((await inviteUser("admin")).status,400);
+    assert.equal((await inviteUser("unknown")).status,400);
     const revoked=await inviteUser("owner");
     assert.equal(revoked.status,201);
     assert.equal((await change(bob,"member","owner")).status,201);
@@ -230,6 +256,14 @@ test(
     assert.equal((await change(team.account.id,"remove","owner")).status,409);
     assert.equal((await change(team.account.id,"member","owner")).status,201);
     assert.equal((await change(team.account.id,"remove","member")).status,201);
+    const restricted=await teamPost("invites",{email:"carol@example.test",role:"contributor",projects:["g"]});
+    assert.equal(restricted.status,201);
+    assert.equal((await accept(restricted.body.token)).status,201);
+    const assigned=(await call("/dashboard?workspace="+id,"GET",undefined,c.cookie)).body;
+    assert.equal(assigned.workspace.role,"contributor");
+    assert.deepEqual(assigned.members[0].projects,["g"]);
+    assert.deepEqual(assigned.products.map(p=>p.slug),["vpspad"]);
+    assert.equal((await change(team.account.id,"remove","contributor")).status,201);
     assert.equal((await call("/dashboard?workspace="+id,"GET",undefined,c.cookie)).status,404);
     assert.equal((await internal('redeem', { code: switchedCode }, true, 'vpspad')).status, 401);
     assert.equal(

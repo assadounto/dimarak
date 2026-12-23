@@ -11,6 +11,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dnsRecords } from '../cli/dns.mjs';
 import { exportWebPlan, normalizeWebPlan } from '../cli/web-plan.mjs';
+import {allows,assignedProjects,assignedAction} from './assigned.mjs';
 import {projectAccess} from './project-access.mjs';
 import {stackReleases} from './stack-releases.mjs';
 import { agentControl } from './agent-control.mjs';
@@ -173,6 +174,13 @@ const server = createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com");
   const path = new URL(req.url, origin).pathname;
   try {
+    if(path==='/internal/project-list'&&req.method==='POST'){
+      if(req.headers.authorization!=='Bearer '+secret)return json(res,403,{error:'Service authorization required.'});
+      const {workspaceId}=await readBody(req);
+      const projects=listPlans(workspaceId).filter(p=>!policy.restricted(p.id)).map(p=>({id:p.id,name:p.plan.app+' · '+p.plan.repository}));
+      const stacks=db.prepare("SELECT l.id,l.name FROM stack_links l JOIN agents a ON a.id=l.agent WHERE a.workspace_id=?").all(workspaceId);
+      return json(res,200,[...projects,...stacks.map(s=>({id:s.id,name:s.name+' · CLI stack'}))]);
+    }
     if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', service: 'vps-launchpad' });
     if (req.method === 'GET' && path === '/agent.py') {
       res.writeHead(200, { 'Content-Type': 'text/x-python; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -185,15 +193,20 @@ const server = createServer(async (req, res) => {
       const workspace = await access(req), query = new URL(req.url, origin).searchParams;
       let location = '/#github';
       try {
-        if (workspace?.role !== 'owner') throw new Error('Owner access required.');
+        const manager=['owner','admin'].includes(workspace?.role);
+        if(!workspace||(!manager&&(path!=='/github/callback'||!workspace.permissions?.includes('authorize'))))throw Error('Access denied.');
+        const authorize=async id=>{
+          const current=await access(req);
+          if(current?.workspaceId!==workspace.workspaceId||!allows(current,id,'authorize')||(!manager&&policy.restricted(id)))throw Error('Access changed.');
+        };
         if (path === '/github/registered') {
           if (workspace.platformOwner !== true) throw new Error('Platform owner required.');
           location = await github.registered(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'));
         } else {
-          const project=await projectGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'))||
-            await stackGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'));
+          const project=await projectGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'),authorize)||
+            await stackGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'),authorize);
           if(project)location=project;
-          else await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
+          else if(manager)await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
         }
       } catch {
         location = '/?github=' + (path === '/github/registered' ? 'registration' : 'authorization') + '#github';
@@ -258,6 +271,23 @@ const server = createServer(async (req, res) => {
     if (!workspace) return json(res, 401, { error: 'Open VPS Launchpad from Dimarak Accounts.' });
     if (!['GET', 'HEAD'].includes(req.method) && (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && req.headers.origin !== origin))) {
       return json(res, 403, { error: 'Cross-site request blocked.' });
+    }
+    const membershipRole=workspace.role;
+    if(workspace.role==='admin'){workspace.role='owner';workspace.platformOwner=false;}
+    const limited=!['owner','member'].includes(workspace.role);
+    if(limited){
+      workspace.platformOwner=false;
+      const wid=workspace.workspaceId;
+      if(path==='/api/plans'&&req.method==='GET')return json(res,200,{workspace,plans:[],agents:[],portal,
+        assigned:assignedProjects(workspace,listPlans(wid),agents.list(wid,true),id=>policy.restricted(id))});
+      if(path==='/api/assigned'&&req.method==='POST'&&req.headers.origin===origin){
+        try{return json(res,200,await assignedAction(workspace,await readBody(req),sessionKey(req),
+          {getPlan,agents,db,projectGit,stackGit,watches,verifyTarget,pendingRoute,restricted:id=>policy.restricted(id)}));}
+        catch(e){return json(res,400,{error:e.message});}
+      }
+      const domains=path.match(/^\/api\/plans\/([a-f0-9-]{36})\/domains$/);
+      if(!['/api/navigation','/api/logout'].includes(path)&&!(domains&&req.method==='POST'&&allows(workspace,domains[1],'domains')))
+        return json(res,403,{error:'This role cannot access that resource.'});
     }
     const scoped=path.match(/^\/api\/plans\/([a-f0-9-]{36})(?:\/|$)/);
     if(scoped&&workspace.role!=='owner'&&policy.restricted(scoped[1]))return json(res,404,{error:'Project not found.'});
@@ -338,7 +368,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
       observations:workspace.role==='owner'?health.list(workspace.workspaceId):[],
-      plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
+      plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace:{...workspace,role:membershipRole}, portal });
     const infra=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/infrastructure$/);
     if(infra&&req.method==='POST'){
       if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});
@@ -581,11 +611,12 @@ const server = createServer(async (req, res) => {
     }
     const domainMatch = path.match(/^\/api\/plans\/([a-f0-9-]{36})\/domains$/);
     if (domainMatch && req.method==='POST') {
-      if (workspace.role!=='owner') return json(res,403,{error:'Workspace owner required.'});
+      if (!allows(workspace,domainMatch[1],'domains')) return json(res,403,{error:'Domain access required.'});
       const row=getPlan(workspace.workspaceId,domainMatch[1]);
       if (!row) return json(res,404,{error:'Project not found.'});
       try {
         const {environment,domain,action,version,redirect,rules}=await readBody(req);
+        if(limited&&action==='dns')throw Error('Only a workspace administrator may create DNS records.');
         const plan=JSON.parse(row.config), env=plan.environments.find(e=>e.name===environment);
         if(!env) return json(res,400,{error:'Environment not found.'});
         if(!action) {

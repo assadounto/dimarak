@@ -10,6 +10,7 @@ import {
   useDashboard,
   type Workspace,
 } from "../../../../packages/ui/Dashboard";
+import {Assigned,type SharedProject} from "./Assigned";
 import { StackProject } from "./StackProject";
 import { ProjectPage } from "./Operations";
 import { useWorkflows } from "./Workflows";
@@ -29,7 +30,7 @@ const items = {
 
 import {Marketplace} from "./Marketplace";
 import { Servers, type Agent } from "./Servers";
-type Data = { observations?:{plan:string;env:string;app:string;summary:string;checked:number;mail:string}[]; workspace: Workspace & {platformOwner?:boolean}; plans: Plan[]; agents: Agent[] };
+type Data = { assigned?:SharedProject[]; observations?:{plan:string;env:string;app:string;summary:string;checked:number;mail:string}[]; workspace: Workspace & {platformOwner?:boolean;permissions?:string[]}; plans: Plan[]; agents: Agent[] };
 
 function Plans({ plans, agents, owner }: { plans: Plan[]; agents:Agent[]; owner: boolean }) {
   const stacks=agents.flatMap(agent=>(agent.links||[]).map(link=>({agent,link})));
@@ -242,8 +243,11 @@ export default function Launchpad() {
   const project = page==="projects" && id ? data?.plans.find(p=>p.id===id) : undefined;
   useEffect(()=>{document.title=(project ? project.plan.app+" · " : "")+"VPS Launchpad | Dimarak";},[project?.plan.app]);
   const [revision, reload] = useReducer((n) => n + 1, 0);
-  const owner = data?.workspace.role === "owner";
+  const owner = ["owner","admin"].includes(data?.workspace.role||"");
   const { modal, onClick, notice, actions } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? [],data?.workspace.platformOwner===true);
+  if(data?.assigned)return <ProductShell product="vpspad" items={{projects:"Assigned projects"}} page="projects" workspace={data.workspace} integrated mode="Assigned projects" refresh={refresh} onClick={onClick}>
+    <Assigned projects={data.assigned} id={id} permissions={data.workspace.permissions||[]}/>
+  </ProductShell>;
   return (
     <>
       {!data ? (

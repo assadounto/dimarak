@@ -213,6 +213,15 @@ export class PlatformController {
     this.appAccess.authorize(slug, req.headers.authorization);
     return this.appAccess.checkWorkspace(slug, objectBody(body).workspaceId);
   }
+  @Get("workspaces/:id/projects") async projects(@Req() req:Request,@Param("id") id:string){
+    return this.accounts.projects(await this.user(req),id);
+  }
+  @Post("workspaces/:id/roles") async roles(@Req() req:Request,@Param("id") id:string,@Body() body:unknown){
+    return this.accounts.customRole(await this.user(req),id,objectBody(body));
+  }
+  @Post("workspaces/:id/billing") async billing(@Req() req:Request,@Param("id") id:string,@Body() body:unknown){
+    return this.accounts.billing(await this.user(req),id,objectBody(body));
+  }
   @Post("workspaces/:id/members/:member") async changeMember(
     @Req() req: Request, @Param("id") id: string, @Param("member") member: string, @Body() body: unknown,
   ) {

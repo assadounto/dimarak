@@ -34,14 +34,16 @@ export function projectAccess(db,github){
     }
     return {kind:get(row)?.source.kind||'',install:github.status(wid).installUrl};
   }
-  async function authorize(wid,session,state,code){
+  async function authorize(wid,session,state,code,check){
     const p=pending.get(state);
     if(!p)return;
     if(p.row.workspace_id!==wid||p.session!==session||p.expires<Date.now())throw Error('Authorization expired.');
     pending.delete(state);
+    await check(p.row.id);
     const repo=JSON.parse(p.row.config).repository;
     const grant=await github.grantStack(wid,session,state,code,repo,'project:');
     const {source}=await github.stackSource(wid,repo,p.env.branch,grant);
+    await check(p.row.id);
     save(p.row,source);
     return '/#projects/'+p.row.id+'/deployments';
   }

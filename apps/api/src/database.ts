@@ -70,6 +70,15 @@ CREATE TABLE IF NOT EXISTS invitations (
   expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), accepted_at timestamptz
 );
 ALTER TABLE invitations ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'member' CHECK (role IN ('member','owner'));
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS access_role text;
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS projects jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE invitations ADD COLUMN IF NOT EXISTS access_role text;
+ALTER TABLE invitations ADD COLUMN IF NOT EXISTS projects jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS billing_email text;
+CREATE TABLE IF NOT EXISTS workspace_roles(
+ workspace_id text NOT NULL REFERENCES workspaces(id),id text NOT NULL,name text NOT NULL,permissions jsonb NOT NULL,
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,name)
+);
 CREATE TABLE IF NOT EXISTS activity (
   id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id),
   label text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()

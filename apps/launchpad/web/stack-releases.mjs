@@ -72,13 +72,15 @@ export function stackReleases(db,agents,github){
     return agents.stackJob(wid,link.agent,{operation:'stack-release',name:link.name,release:stack.release},
       {link:link.id,version:saved.version,service:row.name,container:row.container,repository,branch,sha});
   }
-  async function authorize(wid,session,state,code){
+  async function authorize(wid,session,state,code,check){
     const p=pending.get(state);
     if(!p)return;
     if(p.wid!==wid||p.session!==session||p.expires<Date.now())throw Error('Authorization expired.');
     pending.delete(state);
+    await check(p.id);
     const grant=await github.grantStack(wid,session,state,code,p.repository);
     const {source}=await github.stackSource(wid,p.repository,p.input.branch,grant);
+    await check(p.id);
     assertCurrent(wid,p.id,p.input);
     save(p.id,p.input.service,source);
     return '/#projects/'+p.id;

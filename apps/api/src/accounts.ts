@@ -13,6 +13,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import type { Database, Queryable } from "./database.js";
+import {assignment,directory,managers,roles} from "./permissions.js";
 import { products } from "./catalog.js";
 
 export type Account = {
@@ -28,7 +29,7 @@ export type Account = {
 type Workspace = {
   id: string;
   name: string;
-  role: "owner" | "member";
+  role: string;
   created_at: Date;
 };
 export const digest = (value: string) =>
@@ -300,7 +301,7 @@ export class Accounts {
   }
   async membership(account: Account, workspaceId: string, owner = false) {
     const [result] = await this.db.query<Workspace>(
-      "SELECT w.id,w.name,w.created_at,m.role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.account_id=$1 AND w.id=$2",
+      "SELECT w.id,w.name,w.created_at,coalesce(m.access_role,m.role) AS role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.account_id=$1 AND w.id=$2",
       [account.id, workspaceId],
     );
     if (!result) throw new NotFoundException("Workspace not found.");
@@ -310,7 +311,7 @@ export class Accounts {
   }
   async dashboard(account: Account, workspaceId?: string) {
     const workspaces = await this.db.query<Workspace>(
-      "SELECT w.id,w.name,w.created_at,m.role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.account_id=$1 ORDER BY w.created_at",
+      "SELECT w.id,w.name,w.created_at,coalesce(m.access_role,m.role) AS role FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.account_id=$1 ORDER BY w.created_at",
       [account.id],
     );
     const workspace = workspaceId
@@ -328,13 +329,13 @@ export class Accounts {
       role: string;
       created_at: Date;
     }>(
-      "SELECT a.id,a.name,a.email,m.role,m.created_at FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 ORDER BY m.created_at",
+      "SELECT a.id,a.name,a.email,coalesce(m.access_role,m.role) AS role,m.projects,m.created_at FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 ORDER BY m.created_at",
       [workspace.id],
     );
     const invites =
-      workspace.role === "owner"
+      managers.includes(workspace.role)
         ? await this.db.query(
-            "SELECT digest AS id,email,role,created_at,expires_at,accepted_at FROM invitations WHERE workspace_id=$1 AND accepted_at IS NULL AND expires_at>now() ORDER BY created_at DESC",
+            "SELECT digest AS id,email,coalesce(access_role,role) AS role,projects,created_at,expires_at,accepted_at FROM invitations WHERE workspace_id=$1 AND accepted_at IS NULL AND expires_at>now() ORDER BY created_at DESC",
             [workspace.id],
           )
         : [];
@@ -356,14 +357,16 @@ export class Accounts {
       account: publicAccount(account),
       workspaces,
       workspace,
-      products: products.map((product) => ({
+      roles:managers.includes(workspace.role)?await this.db.query("SELECT id,name,permissions FROM workspace_roles WHERE workspace_id=$1 ORDER BY name",[workspace.id]):[],
+      billing: ["owner","billing"].includes(workspace.role)?(await this.db.query("SELECT billing_email FROM workspaces WHERE id=$1",[workspace.id]))[0]:undefined,
+      products: products.filter(p=>["owner","admin","member"].includes(workspace.role)||(workspace.role!=="billing"&&p.slug==="vpspad")).map((product) => ({
         ...product,
         enabled: installed.some((item) => item.slug === product.slug),
       })),
-      members,
+      members: managers.includes(workspace.role)||workspace.role==="member"?members.map(m=>managers.includes(workspace.role)?m:{...m,projects:undefined}):members.filter(m=>m.id===account.id),
       invites,
-      recent,
-      daily,
+      recent:["owner","admin","member"].includes(workspace.role)?recent:[],
+      daily:["owner","admin","member"].includes(workspace.role)?daily:[],
     };
   }
   async createWorkspace(account: Account, input: Record<string, unknown>) {
@@ -401,33 +404,65 @@ export class Accounts {
     });
     return { enabled: true };
   }
+  async projects(account:Account,id:string){
+    const ws=await this.membership(account,id);
+    if(!managers.includes(ws.role))throw new ForbiddenException();
+    return directory(id);
+  }
+  async billing(account:Account,id:string,input:Record<string,unknown>){
+    const email=emailAddress(input.email);
+    const changed=await this.db.query("UPDATE workspaces SET billing_email=$3 WHERE id=$1 AND EXISTS(SELECT 1 FROM memberships WHERE workspace_id=$1 AND account_id=$2 AND coalesce(access_role,role) IN ('owner','billing')) RETURNING id",[id,account.id,email]);
+    if(!changed.length)throw new ForbiddenException();
+    return {email};
+  }
+  async customRole(account:Account,id:string,input:Record<string,unknown>){
+    return this.db.transaction(async tx=>{
+      if(await this.lockTeam(tx,id,account.id)!=="owner")throw new ForbiddenException();
+      if(typeof input.remove==="string"){
+        const active=await tx.query("SELECT 1 FROM memberships WHERE workspace_id=$1 AND access_role=$2 UNION SELECT 1 FROM invitations WHERE workspace_id=$1 AND access_role=$2 AND accepted_at IS NULL AND expires_at>now()",[id,input.remove]);
+        if(active.length)throw new ConflictException("Reassign members and revoke pending invitations first.");
+        await tx.query("DELETE FROM workspace_roles WHERE workspace_id=$1 AND id=$2",[id,input.remove]);
+        await activity(tx,id,"Team access · "+account.email+" removed a custom role");
+        return {removed:true};
+      }
+      const name=clean(input.name,"Role name",40),permissions=input.permissions;
+      if(Object.hasOwn(roles,name.toLowerCase())||["repository contributor","billing manager"].includes(name.toLowerCase())||!Array.isArray(permissions)||permissions.some(p=>!roles.developer.includes(p)))throw new BadRequestException("Choose a unique role name and project permissions.");
+      const key="custom-"+randomUUID();
+      const saved=await tx.query("INSERT INTO workspace_roles VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id",[id,key,name,JSON.stringify([...new Set(["view",...permissions])])]);
+      if(!saved.length)throw new ConflictException("Role already exists.");
+      await activity(tx,id,"Team access · "+account.email+" created "+name);
+      return {id:key};
+    });
+  }
   private async lockTeam(tx: Queryable, id: string, actor: string) {
     await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [id]);
-    const [owner] = await tx.query("SELECT 1 FROM memberships WHERE workspace_id=$1 AND account_id=$2 AND role='owner'", [id,actor]);
-    if (!owner) throw new ForbiddenException("Workspace owner access is required.");
+    const [owner] = await tx.query("SELECT coalesce(access_role,role) AS role FROM memberships WHERE workspace_id=$1 AND account_id=$2 AND coalesce(access_role,role) IN ('owner','admin')", [id,actor]);
+    if (!owner) throw new ForbiddenException("Workspace manager access is required.");
+    return String(owner.role);
   }
 
   async changeMember(account: Account, id: string, member: string, input: Record<string, unknown>) {
     const role=input.role;
-    if (role!=="member" && role!=="owner" && role!=="remove")
+    if(typeof role!=="string")
       throw new BadRequestException("Choose a valid workspace role.");
     return this.db.transaction(async tx=>{
-      await this.lockTeam(tx,id,account.id);
+      const actor=await this.lockTeam(tx,id,account.id);
+      const projects=await assignment(tx,id,actor,role,input.projects);
       if(member===account.id) throw new ConflictException("Another owner must change your access.");
       const [target]=await tx.query<{role:string;email:string}>(
-        "SELECT m.role,a.email FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND m.account_id=$2",[id,member]);
+        "SELECT coalesce(m.access_role,m.role) AS role,a.email FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND m.account_id=$2",[id,member]);
       if(!target) throw new NotFoundException("Workspace member not found.");
       if(input.previous!==target.role) throw new ConflictException("Access changed. Refresh the team first.");
       if(role==="remove" && target.role==="owner")throw new ConflictException("Change this owner to Member before removing them.");
-      if(role===target.role)return {role};
+      if(actor!=="owner"&&managers.includes(target.role))throw new ForbiddenException();
       if(role==="remove"){
         await tx.query("DELETE FROM memberships WHERE workspace_id=$1 AND account_id=$2",[id,member]);
         for(const table of ["app_grants","app_launches"])
           await tx.query("DELETE FROM "+table+" WHERE workspace_id=$1 AND session_digest IN (SELECT digest FROM sessions WHERE account_id=$2)",[id,member]);
       }else{
-        await tx.query("UPDATE memberships SET role=$3 WHERE workspace_id=$1 AND account_id=$2",[id,member,role]);
+        await tx.query("UPDATE memberships SET role=$3,access_role=$4,projects=$5 WHERE workspace_id=$1 AND account_id=$2",[id,member,role==='owner'?'owner':'member',['owner','member'].includes(role)?null:role,projects]);
       }
-      if(target.role==="owner")await tx.query("DELETE FROM invitations WHERE workspace_id=$1 AND created_by=$2 AND accepted_at IS NULL",[id,member]);
+      if(managers.includes(target.role))await tx.query("DELETE FROM invitations WHERE workspace_id=$1 AND created_by=$2 AND accepted_at IS NULL",[id,member]);
       await activity(tx,id,"Team access · "+account.email+" changed "+target.email+" from "+target.role+" to "+(role==="remove"?"removed":role));
       return {role};
     });
@@ -435,24 +470,27 @@ export class Accounts {
 
   async invite(account: Account, id: string, input: Record<string, unknown>) {
     const role=input.role===undefined?"member":input.role;
-    if(role!=="member" && role!=="owner")throw new BadRequestException("Choose Member or Owner.");
+    if(typeof role!=="string"||role==="remove")throw new BadRequestException("Invalid role.");
     const email=emailAddress(input.email);
     const token=randomBytes(32).toString("base64url");
     await this.db.transaction(async tx=>{
-      await this.lockTeam(tx,id,account.id);
+      const actor=await this.lockTeam(tx,id,account.id);
+      const projects=await assignment(tx,id,actor,role,input.projects);
+      if(actor!=="owner"&&(await tx.query("SELECT 1 FROM invitations WHERE workspace_id=$1 AND lower(email)=$2 AND accepted_at IS NULL AND expires_at>now() AND coalesce(access_role,role) IN ('admin','owner')",[id,email])).length)throw new ForbiddenException();
       const existing=await tx.query("SELECT 1 FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND lower(a.email)=$2",[id,email]);
       if(existing.length)throw new ConflictException("This person is already a member.");
       await tx.query("DELETE FROM invitations WHERE workspace_id=$1 AND lower(email)=$2 AND accepted_at IS NULL",[id,email]);
-      await tx.query("INSERT INTO invitations(digest,workspace_id,email,created_by,expires_at,role) VALUES($1,$2,$3,$4,now()+interval '7 days',$5)",[digest(token),id,email,account.id,role]);
+      await tx.query("INSERT INTO invitations(digest,workspace_id,email,created_by,expires_at,role,access_role,projects) VALUES($1,$2,$3,$4,now()+interval '7 days',$5,$6,$7)",[digest(token),id,email,account.id,role==='owner'?'owner':'member',['owner','member'].includes(role)?null:role,projects]);
       await activity(tx,id,"Invitation created for "+email+" · "+role+" by "+account.email);
     });
     return {token,email,role};
   }
   async revokeInvite(account: Account, id: string, inviteId: string) {
-    await this.membership(account, id, true);
+    const actor=await this.membership(account,id);
+    if(!managers.includes(actor.role))throw new ForbiddenException();
     await this.db.query(
-      "DELETE FROM invitations WHERE digest=$1 AND workspace_id=$2 AND accepted_at IS NULL",
-      [inviteId, id],
+      "DELETE FROM invitations WHERE digest=$1 AND workspace_id=$2 AND accepted_at IS NULL AND ($3='owner' OR coalesce(access_role,role) NOT IN ('owner','admin'))",
+      [inviteId, id,actor.role],
     );
     return { revoked: true };
   }
@@ -464,8 +502,8 @@ export class Accounts {
         "SELECT workspace_id,created_by FROM invitations WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now()",[digest(token),account.email.toLowerCase()]);
       if(!source)throw new BadRequestException("Invalid or expired invitation.");
       await this.lockTeam(tx,source.workspace_id,source.created_by);
-      const [invite] = await tx.query<{ workspace_id: string; email: string; role:string }>(
-        "UPDATE invitations SET accepted_at=now() WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() RETURNING workspace_id,email,role",
+      const [invite] = await tx.query<{ workspace_id: string; email: string; role:string;access_role:string|null;projects:string[] }>(
+        "UPDATE invitations SET accepted_at=now() WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() RETURNING workspace_id,email,role,access_role,projects",
         [digest(token), account.email.toLowerCase()],
       );
       if (!invite)
@@ -473,8 +511,8 @@ export class Accounts {
           "Invitation expired, was already accepted, or belongs to a different email address.",
         );
       await tx.query(
-        "INSERT INTO memberships(workspace_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-        [invite.workspace_id, account.id, invite.role],
+        "INSERT INTO memberships(workspace_id,account_id,role,access_role,projects) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+        [invite.workspace_id, account.id, invite.role,invite.access_role,JSON.stringify(invite.projects)],
       );
       await activity(
         tx,

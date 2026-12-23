@@ -91,3 +91,31 @@ test('CLI plans share repository authorization across production and development
  assert.equal(watches.get('p','development'),undefined);
  await assert.rejects(access.prepare({id,workspace_id:'w'},job));
 });
+
+import {allows,assignedAction,assignedProjects} from '../web/assigned.mjs';
+test('repository contributor can authorize only Griotiq and revocation interrupts OAuth', async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE plans(id TEXT PRIMARY KEY,workspace_id TEXT,version INTEGER,config TEXT);CREATE TABLE watches(plan TEXT)");
+ const plan={app:'griotiq',repository:'chris/griotiq',environments:[{name:'production',branch:'main'}]};
+ const row={id:'g',workspace_id:'w',version:1,config:JSON.stringify(plan)};
+ db.prepare("INSERT INTO plans VALUES('g','w',1,?)").run(row.config);
+ const ws={role:'contributor',projects:['g'],permissions:['view','authorize'],workspaceId:'w'};
+ assert.deepEqual(assignedProjects(ws,[{id:'g',plan},{id:'other',plan}],[{links:[{id:'secret'}]}],()=>false).map(p=>p.id),['g']);
+ let revoke=true;
+ const github={start:()=> 'https://github.com/login/oauth/authorize?state=one',status:()=>({}),
+   grantStack:async(w,s,state,code,repo)=>{assert.equal(repo,'chris/griotiq');if(revoke)ws.projects=[];return {kind:'grant',repository:repo,id:1}},
+   stackSource:async(w,r,b,source)=>({source})};
+ const projectGit=projectAccess(db,github);
+ const invoke=(id,action)=>assignedAction(ws,{action,id,target:'production',version:1,repository:'fake/project'},'session',
+    {projectGit,getPlan:()=>row,restricted:()=>false,agents:{jobs:()=>[]}});
+ const check=id=>{if(!allows(ws,id,'authorize'))throw Error('Access revoked')};
+ await assert.rejects(invoke('other','authorize'));
+ await assert.rejects(invoke('g','deploy'));
+ await invoke('g','authorize');
+ await assert.rejects(projectGit.authorize('w','session','one','code',check),/Access revoked/);
+ assert.equal(projectGit.get(row),undefined);
+ revoke=false;ws.projects=['g'];
+ await invoke('g','authorize');
+ assert.equal(await projectGit.authorize('w','session','one','code',check),'/#projects/g/deployments');
+ assert.equal(projectGit.get(row).source.repository,plan.repository);
+});
