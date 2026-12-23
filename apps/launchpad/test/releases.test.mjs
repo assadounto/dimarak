@@ -44,3 +44,17 @@ test('build profile follows Dockerfile precedence and detects Next.js and pnpm',
  assert.equal(info.framework,'Next.js');assert.equal(info.build,'pnpm run build');
  assert.throws(()=>buildProfile([]));
 });
+
+test('host charts reject malformed samples and only expose metrics to owners',()=>{
+ const db=new DatabaseSync(':memory:');
+ const control=agentControl(db,'local');
+ const agent=control.redeem(control.enroll('w','server.example.org').enrollment);
+ const sample={tick:1,cpu:20,memory:50,disk:60,uptime:100,rx:10,tx:20,memoryGiB:4,diskGiB:80,secret:'private'};
+ control.sample(agent,{...sample,cpu:999});
+ assert.deepEqual(control.list('w',true)[0].samples,[]);
+ control.sample(agent,sample);
+ assert.equal(control.list('w',true)[0].samples[0].cpu,20);
+ assert.equal(control.list('w',true)[0].samples[0].secret,undefined);
+ assert.equal(control.list('w')[0].samples,undefined);
+ assert.deepEqual(control.list('other',true),[]);db.close();
+});

@@ -361,7 +361,15 @@ def stack_operation(job, config):
         snapshot = {"stacks": [stack_report(name) for name in approved], "services": []}
         try:
             items = service_inventory()
-            budget = 54000 - len(json.dumps(snapshot))
+            volumes = subprocess.check_output(["docker","volume","ls","--format","{{.Name}}"], timeout=15, text=True)
+            snapshot["volumes"] = [v[:100] for v in volumes.splitlines()[:50]]
+            snapshot["backups"] = [p.name[:100] for p in sorted((ROOT/"backups").glob("*.age"), reverse=True)[:30]]
+            snapshot["reboot"] = Path("/var/run/reboot-required").exists()
+            snapshot["firewall"] = "Unknown"
+            if shutil.which("ufw"):
+                status = subprocess.run(["ufw","status"], timeout=10, capture_output=True, text=True, env=dict(os.environ,LC_ALL="C"))
+                snapshot["firewall"] = "Active" if status.stdout.startswith("Status: active") else "Inactive" if status.stdout.startswith("Status: inactive") else "Unknown"
+            budget = 50000 - len(json.dumps(snapshot))
             for item in items:
                 budget -= len(json.dumps(item)) + 2
                 if budget < 0:
@@ -604,9 +612,40 @@ def invoke_helper(job, config):
             timer.cancel()
 
 
+def host_sample(previous, root=Path("/proc")):
+    ticks = list(map(int,(root / "stat").read_text().splitlines()[0].split()[1:9]))
+    total, idle = sum(ticks), ticks[3]+ticks[4]
+    ram = {}
+    for row in (root / "meminfo").read_text().splitlines():
+        key, _, value = row.partition(":")
+        if key in ("MemTotal", "MemAvailable"):
+            ram[key] = int(value.split()[0])
+    disk = shutil.disk_usage("/")
+    incoming = outgoing = 0
+    for row in (root / "net/dev").read_text().splitlines()[2:]:
+        name, _, data = row.partition(":")
+        if name.strip().startswith(("lo","docker","veth","br-")):
+            continue
+        parts = data.split()
+        incoming += int(parts[0])
+        outgoing += int(parts[8])
+    now = time.monotonic()
+    before = previous.copy()
+    previous.update(total=total, idle=idle, incoming=incoming, outgoing=outgoing, time=now)
+    if not before or total <= before["total"]:
+        return None
+    seconds = max(0.1, now - before["time"])
+    return dict(cpu=round(100*(1-(idle-before["idle"])/(total-before["total"])),1),
+                memory=round(100*(1-ram["MemAvailable"]/ram["MemTotal"]),1),
+                memoryGiB=round(ram["MemTotal"]/2**20,2), disk=round(100*disk.used/disk.total,1),
+                diskGiB=round(disk.total/2**30,2), uptime=int(float((root / "uptime").read_text().split()[0])),
+                rx=max(0,round((incoming-before["incoming"])/seconds)), tx=max(0,round((outgoing-before["outgoing"])/seconds)))
+
+
 def run():
     config = json.loads((STATE / "config.json").read_text())
     identity = {"id": config["id"]}
+    previous = {}
     pending = STATE / "pending-result.json"
     while True:
         try:
@@ -614,7 +653,10 @@ def run():
                 result = json.loads(pending.read_text())
                 post(config["url"], "/agent/finish", {**identity, **result}, config["credential"])
                 pending.unlink()
-            job = post(config["url"], "/agent/poll", identity, config["credential"]).get("job")
+            sample = None
+            with contextlib.suppress(OSError, KeyError, ValueError, IndexError, ArithmeticError):
+                sample = host_sample(previous)
+            job = post(config["url"], "/agent/poll", {**identity, "sample":sample}, config["credential"]).get("job")
             if job:
                 try:
                     if not job.get("envelope"):

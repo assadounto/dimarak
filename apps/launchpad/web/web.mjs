@@ -163,6 +163,7 @@ const server = createServer(async (req, res) => {
       const agent = agents.authenticate(input.id, req.headers.authorization?.replace(/^Bearer /, ''));
       if (!agent) return json(res, 401, { error: 'Invalid agent credential.' });
       if (path === '/agent/poll') {
+        agents.sample(agent,input.sample);
         const job = agents.poll(agent);
         if (job?.payload.github) {
           try {

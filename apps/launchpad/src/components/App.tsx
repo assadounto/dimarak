@@ -269,7 +269,7 @@ export default function Launchpad() {
                     <Guide />
                   </>
                 ) : page === "agents" ? (
-                  <Servers agents={data.agents} owner={owner} refresh={refresh} />
+                  <Servers id={id} tab={tab} plans={data.plans} agents={data.agents} owner={owner} refresh={refresh} />
                 ) : page === "github" ? (
                   <Integration plans={data.plans} key={page + revision} owner={owner} />
                 ) : (

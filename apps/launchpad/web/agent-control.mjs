@@ -28,6 +28,7 @@ export function agentControl(db, serviceSecret) {
       enroll_hash TEXT, enroll_expires INTEGER, auth_hash TEXT, last_seen TEXT,
       UNIQUE(workspace_id,address)
     );
+    CREATE TABLE IF NOT EXISTS samples(agent TEXT, tick INTEGER, data TEXT, PRIMARY KEY(agent,tick), FOREIGN KEY(agent) REFERENCES agents(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS agent_jobs (
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, agent_id TEXT NOT NULL,
       plan_id TEXT NOT NULL, operation TEXT NOT NULL, payload TEXT NOT NULL,
@@ -36,15 +37,30 @@ export function agentControl(db, serviceSecret) {
     );
     CREATE INDEX IF NOT EXISTS agent_jobs_queue ON agent_jobs(agent_id,status,created_at);
   `);
+  function sample(agent,input){
+    if(!input)return;
+    const data={};
+    for(const key of ['cpu','memory','disk','memoryGiB','diskGiB','uptime','rx','tx']){
+      const n=input[key];
+      if(!Number.isFinite(n)||n<0||n>(['cpu','memory','disk'].includes(key)?100:1e16))return;
+      data[key]=n;
+    }
+    const tick=Math.floor(Date.now()/15000)*15000;
+    db.prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?)').run(agent.id,tick,JSON.stringify(data));
+    db.prepare('DELETE FROM samples WHERE agent=? AND tick<?').run(agent.id,tick-3600000);
+  }
   function stackState(workspace, agentId) {
     const history = db.prepare("SELECT operation,status,created_at,result FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' ORDER BY created_at DESC,rowid DESC LIMIT 8").all(workspace,agentId);
     const last = db.prepare("SELECT result,finished_at FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1").get(workspace,agentId);
-    let stacks = [], services, truncated=false;
+    let stacks = [], services, truncated=false, host;
     if (last) {
       try {
         const report=JSON.parse(last.result);
         const data=report.stacks??report;
         truncated=report.truncated===true;
+        const names=v=>Array.isArray(v)?v.filter(s=>typeof s==='string').slice(0,50):[];
+        host={volumes:names(report.volumes),backups:names(report.backups),reboot:report.reboot,
+          firewall:['Active','Inactive'].includes(report.firewall)?report.firewall:'Unknown'};
         if(Array.isArray(report.services)&&!report.unavailable)
           services=report.services.filter(s=>s&&['System','Docker'].includes(s.kind)&&typeof s.name==='string'&&typeof s.state==='string')
             .map(({kind,name,state,id,group,detail,ports,managed})=>({
@@ -57,7 +73,9 @@ export function agentControl(db, serviceSecret) {
             .map(({name,state,health})=>({name,state,health}))}));
       } catch { /* No usable snapshot. */ }
     }
-    return {stacks, services, truncated, checked:last?.finished_at, history:history.map(({result,...job})=>({
+    const samples=db.prepare('SELECT tick,data FROM samples WHERE agent=? ORDER BY tick DESC LIMIT 60').all(agentId)
+      .reverse().map(s=>({tick:s.tick,...JSON.parse(s.data)}));
+    return {stacks, services, samples, host, truncated, checked:last?.finished_at, history:history.map(({result,...job})=>({
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
@@ -233,5 +251,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }

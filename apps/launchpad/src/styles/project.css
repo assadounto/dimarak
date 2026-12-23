@@ -114,3 +114,11 @@
 .vps-card .inventory-item .button {font-size:12px;padding:7px 12px}
 .project-page .px-host {max-width:100%;overflow-wrap:anywhere}
 .project-page .px-host>div {min-width:0}
+
+.host-layout {display:grid;grid-template-columns:168px minmax(0,1fr);gap:22px}
+.host-layout nav {display:flex;flex-direction:column;gap:4px}
+.host-layout nav a {padding:12px 14px;border-radius:10px;color:inherit;text-decoration:none;font-weight:550}
+.host-layout nav a[aria-current],.host-layout nav a:hover {color:#6554d9;background:#8977ff20}
+.host-charts {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.host-charts svg {color:#7562e9;background:linear-gradient(transparent,#8977ff0d)}
+@container(max-width:760px){.host-layout{grid-template-columns:minmax(0,1fr)}.host-layout nav{flex-direction:row;overflow:auto}}
