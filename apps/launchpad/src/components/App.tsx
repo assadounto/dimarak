@@ -10,6 +10,7 @@ import {
   useDashboard,
   type Workspace,
 } from "../../../../packages/ui/Dashboard";
+import { StackProject } from "./StackProject";
 import { ProjectPage } from "./Operations";
 import { useWorkflows } from "./Workflows";
 import type { Project as Plan } from "./PlanForm";
@@ -30,8 +31,9 @@ import {Marketplace} from "./Marketplace";
 import { Servers, type Agent } from "./Servers";
 type Data = { observations?:{plan:string;env:string;app:string;summary:string;checked:number;mail:string}[]; workspace: Workspace & {platformOwner?:boolean}; plans: Plan[]; agents: Agent[] };
 
-function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
-  if (!plans.length)
+function Plans({ plans, agents, owner }: { plans: Plan[]; agents:Agent[]; owner: boolean }) {
+  const stacks=agents.flatMap(agent=>(agent.links||[]).map(link=>({agent,link})));
+  if (!plans.length && !stacks.length)
     return (
       <div className="empty">
         <div className="empty-icon">▤</div>
@@ -46,6 +48,12 @@ function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
     );
   return (
     <Table columns={["Project", "VPS", "Environments", "Status", "Updated", ""]}>
+      {stacks.map(({link,agent})=><tr key={link.id}>
+        <td><a className="project-link" href={"#projects/"+link.id}><strong>{link.name}</strong></a><small>Launchpad CLI stack</small></td>
+        <td>{agent.address}</td><td>Compose</td><td><span className="badge">Linked</span></td>
+        <td>{new Date(link.linked).toLocaleDateString()}</td>
+        <td><a className="button link" href={"#projects/"+link.id}>Open project →</a></td>
+      </tr>)}
       {plans.map(({ plan, id, updatedAt }) => (
         <tr key={id}>
           <td>
@@ -104,10 +112,10 @@ function Projects({
       <section className="panel">
         <div className="panel-heading">
           <h2>
-            All projects <span className="count">{plans.length}</span>
+            All projects <span className="count">{plans.length+agents.reduce((n,a)=>n+(a.links?.length||0),0)}</span>
           </h2>
         </div>
-        <Plans plans={plans} owner={owner} />
+        <Plans agents={agents} plans={plans} owner={owner} />
       </section>
     </>
   );
@@ -229,6 +237,8 @@ export default function Launchpad() {
   },[]);
   const [section,id,tab] = route.split("/");
   const page = Object.hasOwn(items,section) ? section as keyof typeof items : "overview";
+  const host=data?.agents.find(a=>a.links?.some(l=>l.id===id));
+  const stack=host?.links?.find(l=>l.id===id);
   const project = page==="projects" && id ? data?.plans.find(p=>p.id===id) : undefined;
   useEffect(()=>{document.title=(project ? project.plan.app+" · " : "")+"VPS Launchpad | Dimarak";},[project?.plan.app]);
   const [revision, reload] = useReducer((n) => n + 1, 0);
@@ -267,6 +277,7 @@ export default function Launchpad() {
                 {page==="projects" && id ? project ?
                   <ProjectPage key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
                     refreshProject={refresh} {...actions(project)} />
+                  : owner && host && stack ? <StackProject key={id} agent={host} link={stack} refresh={refresh}/>
                   : <div className="empty"><h2>Project unavailable</h2><p>Check your workspace or return to the project list.</p><a className="button secondary" href="#projects">All projects</a></div>
                   : page === "guide" ? (
                   <>

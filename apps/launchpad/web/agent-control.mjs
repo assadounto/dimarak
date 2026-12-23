@@ -29,6 +29,10 @@ export function agentControl(db, serviceSecret) {
       enroll_hash TEXT, enroll_expires INTEGER, auth_hash TEXT, last_seen TEXT,
       UNIQUE(workspace_id,address)
     );
+    CREATE TABLE IF NOT EXISTS stack_links(
+      id TEXT PRIMARY KEY, agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, release TEXT NOT NULL, linked TEXT NOT NULL, UNIQUE(agent,name)
+    );
     CREATE TABLE IF NOT EXISTS samples(agent TEXT, tick INTEGER, data TEXT, PRIMARY KEY(agent,tick), FOREIGN KEY(agent) REFERENCES agents(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS agent_jobs (
       id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, agent_id TEXT NOT NULL,
@@ -189,7 +193,7 @@ export function agentControl(db, serviceSecret) {
   function list(workspace, details=false) {
     return db.prepare('SELECT id,address,last_seen,enroll_expires FROM agents WHERE workspace_id=? ORDER BY address').all(workspace)
       .map(a => ({ id: a.id, address: a.address, lastSeen: a.last_seen, pending: !a.last_seen && a.enroll_expires > Date.now(),
-        ...(details ? stackState(workspace,a.id) : {}) }));
+        ...(details ? {...stackState(workspace,a.id),links:db.prepare('SELECT * FROM stack_links WHERE agent=?').all(a.id)} : {}) }));
   }
   function enroll(workspace, address) {
     const existing = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND address=?').get(workspace, address);
@@ -369,7 +373,7 @@ export function agentControl(db, serviceSecret) {
     return id;
   }
   function discovery(workspace, id) {
-    const row = db.prepare("SELECT j.status,j.result,a.address FROM agent_jobs j JOIN agents a ON a.id=j.agent_id WHERE j.workspace_id=? AND j.id=? AND j.operation='discover'").get(workspace, id);
+    const row = db.prepare("SELECT j.agent_id,j.status,j.result,a.address FROM agent_jobs j JOIN agents a ON a.id=j.agent_id WHERE j.workspace_id=? AND j.id=? AND j.operation='discover'").get(workspace, id);
     return row || null;
   }
   function jobs(workspace, planId) {

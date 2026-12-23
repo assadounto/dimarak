@@ -13,7 +13,8 @@ type Sample={tick:number;cpu:number;disk:number;memory:number;memoryGiB:number;d
 type Service={id?:string;kind:"Docker"|"System";group?:string;name:string;state:string;detail?:string;ports?:string;managed:boolean};
 type Stack = { name:string; release:string; services:{ name:string; state:string; health:string }[] };
 type Job = {operation:string;status:string;created_at:string;error:string};
-export type Agent = {id:string; address:string; lastSeen:string|null; pending:boolean;
+export type StackLink={id:string; name:string; release:string; linked:string};
+export type Agent = {links?:StackLink[];id:string; address:string; lastSeen:string|null; pending:boolean;
   samples?:Sample[];host?:{grants?:Grant[];updates?:number;security?:number;databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
   checked?:string;services?:Service[];truncated?:boolean; stacks?:Stack[]; history?:Job[]};
 
@@ -219,7 +220,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
         <div className="px-stack">
           {page==="Overview"&&<>
             <section className="px-card host-facts">
-              <a href={path+"/projects"}><Layers3/><div><small>Projects</small><strong>{items.length}</strong></div><ChevronRight/></a>
+              <a href={path+"/projects"}><Layers3/><div><small>Projects</small><strong>{items.length+(agent.links?.length||0)}</strong></div><ChevronRight/></a>
               {owner&&<><a href={path+"/services"}><Activity/><div><small>Services running</small><strong>{agent.services?.filter(s=>s.state==="running").length??"—"} / {agent.services?.length??"—"}</strong></div><ChevronRight/></a>
               <div><Clock3/><div><small>Uptime at last sample</small><strong>{agent.samples?.length?uptime(agent.samples.at(-1)!.uptime):"—"}</strong></div></div></>}
             </section>
@@ -229,7 +230,9 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
           {page==="Monitoring"&&owner&&<Monitoring agent={agent}/>}
           {page==="Files"&&owner&&<Files key={agent.id} agent={agent} online={serverState(agent)==="Online"}/>}
           {page==="Terminal"&&owner&&<Terminal key={agent.id} agent={agent} online={serverState(agent)==="Online"}/>}
-          {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length}</h2>
+          {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length+(agent.links?.length||0)}</h2>
+            {owner&&<button className="button secondary" data-action="import" data-id={agent.id}>Import from this VPS</button>}
+            {agent.links?.map(s=><a className="px-link" key={s.id} href={"#projects/"+s.id}>{s.name} · CLI stack →</a>)}
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
           {owner&&page==="Databases"&&<Databases key={agent.id} agent={agent} projects={items} detected={databases} refresh={refresh} online={serverState(agent)==="Online"}/>}
           {owner&&page==="Backups"&&<Recovery agent={agent} items={items} refresh={refresh} online={serverState(agent)==="Online"}/>}

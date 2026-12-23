@@ -241,7 +241,13 @@ def discover_projects(root=Path("/opt/apps")):
                 if compose.stat().st_size > 1024 * 1024:
                     continue
                 content = compose.read_text()
-                mappings = re.findall(r'^\s*-\s*"127\.0\.0\.1:(\d+):(\d+)"\s*$', content, re.MULTILINE)
+                # Other services can expose different ports. Only trust the app mapping.
+                block = re.search(r"^  app:[ \t]*\n((?:    [^\n]*\n|\n)+)", content, re.MULTILINE)
+                if block:
+                    content_ports = block[1]
+                else:
+                    content_ports = content
+                mappings = re.findall(r'^\s*-\s*"127\.0\.0\.1:(\d+):(\d+)"\s*$', content_ports, re.MULTILINE)
                 if not mappings or len({int(p[1]) for p in mappings}) != 1:
                     continue
                 host_port, container_port = map(int, mappings[0])
@@ -294,6 +300,46 @@ def stack_report(name):
         health = next((v for v in ("healthy", "unhealthy", "health: starting") if "(" + v + ")" in status), "")
         services.append({"name": service, "state": state, "health": health})
     return {"name": name, "release": dest.name, "services": sorted(services, key=lambda s: s["name"])}
+
+
+def discovery_report(root=Path("/opt/apps"), registry=Path("/var/lib/vps-launchpad/projects")):
+    projects = discover_projects(root)
+    for project in projects:
+        path = registry / (project["app"] + ".json")
+        try:
+            if registry.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+                continue
+            saved = json.loads(path.read_text())
+            if any(saved[k] != project[k] for k in ("app", "repository", "appPort")):
+                continue
+            for env in project["environments"]:
+                for item in saved["environments"]:
+                    if not all(item[k] == env[k] for k in ("name", "domain", "hostPort")):
+                        continue
+                    branch = item.get("branch")
+                    if isinstance(branch, str) and re.fullmatch("[A-Za-z0-9._/-]{1,200}", branch):
+                        env["branch"] = branch
+                    env["homepageCheck"] = item.get("healthPath") == "/"
+                    env["prisma"] = env["postgres"] and item.get("prisma") is True
+                    env["actions"] = item.get("actions") is True
+                    break
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    report = {"version": 2, "projects": projects, "stacks": [], "truncated": len(projects) == 30}
+    if STACK_ROOT.is_dir() and not STACK_ROOT.is_symlink():
+        for folder in sorted(STACK_ROOT.iterdir()):
+            if len(report["stacks"]) >= 30:
+                report["truncated"] = True
+                break
+            try:
+                _, release = current_release(folder.name)
+                report["stacks"].append({"name": folder.name, "release": release.name})
+            except (ValueError, OSError, RuntimeError):
+                continue
+    while len(json.dumps(report)) > 63000:
+        projects.pop()
+        report["truncated"] = True
+    return report
 
 
 def service_inventory():
@@ -852,7 +898,7 @@ def execute(job, config):
         app, repo, env, _ = checked_payload(payload)
         return project_action(app, repo, env, operation.split("-")[1])
     if operation == "discover":
-        return True, json.dumps(discover_projects())
+        return True, json.dumps(discovery_report())
     app, repo, env, email = checked_payload(payload)
     runtime = dict(os.environ)
     if env.get("homepageCheck") is True or env.get("internal") is True:

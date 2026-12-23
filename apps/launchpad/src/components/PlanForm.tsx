@@ -74,7 +74,7 @@ function Fields({
   const [label,setLabel]=useState<string|undefined>(env?.domain.endsWith(suffix)?env.domain.slice(0,-suffix.length):undefined);
   const slug=label ?? (projectName + (name==="development"?"-dev":""));
   const prod = name === "production";
-  const branch = confirm ? "" : env?.branch || (prod ? fallback || "main" : "dev");
+  const branch = env?.branch || (confirm ? "" : prod ? fallback || "main" : "dev");
   return (
     <fieldset className="environment">
       <legend>{prod ? "Production" : "Development"} environment</legend>
@@ -259,7 +259,7 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
     <form id="project-form" onSubmit={submit}>
       {draft && (
         <p className="notice">
-          Review the imported settings and enter the actual Git branches before saving.
+          Confirm the Git branches and keep the scanned ports and domains. Saving leaves the running app unchanged.
         </p>
       )}
       <div className="field-grid">

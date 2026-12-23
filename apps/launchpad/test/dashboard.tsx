@@ -53,3 +53,11 @@ assert.equal(backupCommand("example.com","../"+archive),"");
 const infra=render(<Servers {...options} id="local" tab="infrastructure" agents={[agent,{...agent,id:"other",address:"192.0.2.2"}]}/>);
 assert.ok(infra.includes("Prepare migration")&&infra.includes("Check TLS")&&infra.includes("Clean unused image tags"));
 assert.ok(!render(<Servers {...options} id="local" tab="security" owner={false}/>).includes("Restricted access"));
+
+import {StackProject} from "../src/components/StackProject";
+const link={id:"linked",name:"dimarak",release:"release.old",linked:now};
+const approved={name:"dimarak",release:"release.new",services:[{name:"website",state:"running",health:"healthy"}]};
+const linkedHost={...agent,links:[link]};
+assert.match(render(<Servers {...options} agents={[linkedHost]} id="local" tab="projects"/>),/#projects\/linked/);
+assert.doesNotMatch(render(<StackProject agent={linkedHost} link={link} refresh={options.refresh}/>),/Rebuild this release/);
+assert.match(render(<StackProject agent={{...linkedHost,stacks:[approved]}} link={link} refresh={options.refresh}/>),/release.new.*Rebuild this release.*website.*healthy/s);

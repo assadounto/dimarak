@@ -132,3 +132,25 @@ with tempfile.TemporaryDirectory() as tmp:
             agent.write_observer({})
             assert not (home/".ssh"/"authorized_keys").read_text()
 print("Autoscaling bounds and restricted grant validation passed")
+
+with tempfile.TemporaryDirectory() as folder:
+    base=Path(folder)
+    app=base/"apps/shop/production"
+    app.mkdir(parents=True)
+    (app/".launchpad-owner").write_text("org/shop\nshop.example.org\n13001\n")
+    (app/"compose.yml").write_text('services:\n  app:\n    ports:\n      - "127.0.0.1:13001:3000"\n  db:\n    ports:\n      - "127.0.0.1:15000:5432"\n')
+    record={"app":"shop","repository":"org/shop","appPort":3000,"secret":"DO_NOT_COPY",
+            "environments":[dict(name="production",domain="shop.example.org",hostPort=13001,branch="stable",healthPath="/")]}
+    (base/"shop.json").write_text(json.dumps(record))
+    stacks=base/"stacks"
+    (stacks/"shop").mkdir(parents=True)
+    (stacks/"broken").mkdir()
+    with patch.object(agent,"STACK_ROOT",stacks),patch.object(agent,"current_release",side_effect=[ValueError(),(stacks, stacks/"release.a")]):
+        report=agent.discovery_report(base/"apps",base)
+        assert report["stacks"]==[dict(name="shop",release="release.a")]
+        env=report["projects"][0]["environments"][0]
+        assert env["branch"]=="stable" and env["homepageCheck"] and "DO_NOT_COPY" not in str(report)
+    record["repository"]="org/other"
+    (base/"shop.json").write_text(json.dumps(record))
+    with patch.object(agent,"STACK_ROOT",base/"missing"):
+        assert agent.discovery_report(base/"apps",base)["projects"][0]["environments"][0]["branch"]==""

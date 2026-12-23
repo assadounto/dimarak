@@ -118,6 +118,26 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call('/api/plans', a, 'POST', { plan, discoveryId: discovery.id })).status, 409);
   assert.equal((await agentCall('/agent/enroll', { token: registration.enrollment })).status, 401);
   assert.equal((await agentCall('/agent/poll', { id: enrolled.id }, 'wrong')).status, 401);
+  {
+  const second=await (await call('/api/agents/'+enrolled.id+'/discover',a,'POST',{})).json();
+  const nextScan=(await (await agentCall('/agent/poll',{id:enrolled.id},enrolled.credential)).json()).job;
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:nextScan.id,success:true,
+    result:JSON.stringify({version:2,projects:[plan],stacks:[{name:'demo',release:'release.a',secret:'never'},{name:'../bad',release:'release.b'}]})},enrolled.credential);
+  const found=await (await call('/api/discoveries/'+second.id,a)).json();
+  assert.deepEqual(found.stacks,[{name:'demo',release:'release.a'}]);
+  assert.equal(found.plans[0].environments[0].branch,plan.environments[0].branch);
+  const url='/api/stack-links/'+second.id;
+  const linkDemo=async who=>call(url,who,'POST',{name:'demo'});
+  assert.equal((await linkDemo(member)).status,403);
+  assert.equal((await linkDemo(b)).status,400);
+  assert.equal((await call(url,a,'POST',{name:'missing'})).status,400);
+  const linked=await (await linkDemo(a)).json();
+  assert.ok(linked.id);
+  assert.deepEqual(await (await linkDemo(a)).json(),linked);
+  assert.equal((await (await call('/api/plans',a)).json()).agents[0].links[0].id,linked.id);
+  assert.equal((await call('/api/stack-links/'+linked.id,b,'POST',{unlink:true})).status,404);
+  assert.equal((await call('/api/stack-links/'+linked.id,a,'POST',{unlink:true})).status,200);
+  }
   const stackPath = '/api/agents/' + enrolled.id + '/stacks';
   const instance={operation:'template-install',template:'postgres',instance:'lab',port:15432};
   assert.equal((await call(stackPath,member,'POST',instance)).status,403);

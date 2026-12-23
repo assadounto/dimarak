@@ -5,7 +5,7 @@ import { PlanForm, change, type Draft, type Project } from "./PlanForm";
 import { ImportPlan } from "./ImportPlan";
 type Panel =
   | { screen: "create"; repository?: string; project?: Project; draft?: Draft }
-  | { screen: "import" | "server" }
+  | { screen: "import" | "server"; server?:string }
   | { screen: "agent"; project?: Project; origin: string; enrollment: string };
 function title(panel: Panel) {
   switch (panel.screen) {
@@ -79,7 +79,7 @@ export function useWorkflows(
           show({ screen: "create", repository:button.dataset.repository });
           break;
         case "import":
-          show({ screen: "import" });
+          show({ screen: "import", server:id });
           break;
         case "add-server":
           show({ screen: "server" });
@@ -140,7 +140,7 @@ export function useWorkflows(
           />
         )}
         {panel.screen === "import" && owner && (
-          <ImportPlan
+          <ImportPlan initial={panel.server} refresh={refresh}
             plans={plans}
             close={close}
             review={(draft) => show({ screen: "create", draft })}

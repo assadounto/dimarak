@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import type { Project, Draft, Plan } from "./PlanForm";
+type Scan = {status:string; plans:Plan[]; stacks:{name:string;release:string;id?:string}[]; error:string; truncated?:boolean; legacy?:boolean};
 export function ImportPlan({
+  initial, refresh,
   plans,
   review,
   close,
 }: {
+  initial?:string;
+  refresh:()=>Promise<void>;
   plans: Project[];
   review: (draft: Draft) => void;
   close: () => void;
@@ -14,7 +18,17 @@ export function ImportPlan({
   const [server, pick] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState("");
-  const [results, show] = useState<Draft[]>();
+  const [results, show] = useState<Scan & {scanId:string}>();
+  const open=(id:string)=>{close();location.hash="projects/"+id;};
+  async function link(name:string){
+    if(!results)return;
+    wait(true);fail("");
+    try{
+      const row=await request<{id:string}>("/api/stack-links/"+results.scanId,{name});
+      await refresh();
+      if(active.current)open(row.id);
+    }catch(e){fail((e as Error).message);}finally{wait(false);}
+  }
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
@@ -22,7 +36,7 @@ export function ImportPlan({
       .then(({ agents }) => {
         const online = agents.filter((a) => a.lastSeen && Date.now() - Date.parse(a.lastSeen) < 120000);
         setAgents(online);
-        pick(online[0]?.id || "");
+        pick(online.find(a=>a.id===initial)?.id || online[0]?.id || "");
       })
       .catch((e) => fail(e.message));
     return () => {
@@ -39,12 +53,12 @@ export function ImportPlan({
       while (Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (!active.current) return;
-        const result = await request<{ status: string; plans: Plan[]; error: string }>(
+        const result = await request<Scan>(
           "/api/discoveries/" + id,
         );
         if (["queued", "running"].includes(result.status)) continue;
         if (result.status !== "succeeded") throw Error(result.error || "Could not scan this VPS.");
-        show(result.plans.map((plan) => ({ plan, discoveryId: id })));
+        show({...result,scanId:id});
         return;
       }
       throw Error("Scan timed out. Check the VPS agent.");
@@ -85,14 +99,20 @@ export function ImportPlan({
               ))}
             </select>
           </label>
-          <p>Read Launchpad deployment metadata from /opt/apps.</p>
+          <p>Find Launchpad apps and CLI stacks. Importing keeps services, domains and traffic unchanged.</p>
           <button className="button primary" onClick={scan} disabled={busy}>
             {busy ? "Scanning VPS projects…" : "Scan server"}
           </button>
-          {results?.length === 0 && <p>No supported deployments found.</p>}
-          {results?.map((draft) => {
-            const { plan } = draft,
-              exists = plans.some((row) => row.plan.app === plan.app && row.plan.vps === plan.vps);
+          {results?.legacy && <p>Update the VPS agent to discover CLI stacks.</p>}
+          {results?.truncated && <p>Showing a partial scan due to the agent response limit.</p>}
+          {results && !results.plans.length && !results.stacks.length && <p>No supported Launchpad installations found.</p>}
+          {results?.stacks.map(s=><div className="server-row" key={s.name}>
+            <div><strong>{s.name}</strong><p>CLI stack · {s.release}</p></div>
+            <button className="button secondary" disabled={busy} onClick={()=>s.id?open(s.id):link(s.name)}>{s.id?"Open project":"Import stack"}</button>
+          </div>)}
+          {results?.plans.map((plan) => {
+            const draft={plan,discoveryId:results.scanId},
+              exists = plans.find((row) => row.plan.app === plan.app && row.plan.vps === plan.vps);
             return (
               <div className="server-row" key={plan.app}>
                 <div>
@@ -101,8 +121,8 @@ export function ImportPlan({
                     {plan.repository} · {plan.environments.length} environments
                   </p>
                 </div>
-                <button className="button secondary" disabled={exists} onClick={() => review(draft)}>
-                  {exists ? "Already imported" : "Review"}
+                <button className="button secondary" disabled={busy} onClick={() => exists?open(exists.id):review(draft)}>
+                  {exists ? "Open project" : "Review"}
                 </button>
               </div>
             );

@@ -12,7 +12,7 @@ import { dnsRecords } from '../cli/dns.mjs';
 import { exportWebPlan, normalizeWebPlan } from '../cli/web-plan.mjs';
 import { agentControl } from './agent-control.mjs';
 import { githubApp } from './github-app.mjs';
-import { discoveredPlans } from './discovery.mjs';
+import { discoveredPlans, discoveredStacks } from './discovery.mjs';
 import { isIP } from 'node:net';
 import { isHostname, normalizeHostname } from '../cli/dns.mjs';
 
@@ -385,8 +385,24 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/agents') return json(res, 200, { agents: agents.list(workspace.workspaceId) });
     const discoverStart = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/discover$/);
     const discoverRead = path.match(/^\/api\/discoveries\/([a-f0-9-]{36})$/);
-    if ((discoverStart || discoverRead) && workspace.role !== 'owner')
+    const link = path.match(/^\/api\/stack-links\/([a-f0-9-]{36})$/);
+    if ((discoverStart || discoverRead || link) && workspace.role !== 'owner')
       return json(res, 403, { error: 'Only owners may import server projects.' });
+    if (link && req.method==='POST') {
+      try {
+        const {name,unlink}=await readBody(req);
+        if(unlink===true){
+          const change=db.prepare('DELETE FROM stack_links WHERE id=? AND agent IN (SELECT id FROM agents WHERE workspace_id=?)').run(link[1],workspace.workspaceId);
+          return change.changes ? json(res,200,{removed:true}) : json(res,404,{error:'Project not found.'});
+        }
+        const job=agents.discovery(workspace.workspaceId,link[1]);
+        const stack=job?.status==='succeeded' && discoveredStacks(job.result).find(s=>s.name===name);
+        if(!stack)return json(res,400,{error:'Choose a CLI stack from a successful scan.'});
+        db.prepare('INSERT INTO stack_links VALUES(?,?,?,?,?) ON CONFLICT(agent,name) DO NOTHING')
+          .run(randomUUID(),job.agent_id,stack.name,stack.release,timestamp());
+        return json(res,200,db.prepare('SELECT id FROM stack_links WHERE agent=? AND name=?').get(job.agent_id,name));
+      } catch {return json(res,400,{error:'Could not link this CLI stack.'});}
+    }
     if (discoverStart && req.method === 'POST') {
       try {
         await readBody(req);
@@ -398,7 +414,10 @@ const server = createServer(async (req, res) => {
       if (!job) return json(res, 404, { error: 'Discovery not found.' });
       try {
         const plans = job.status === 'succeeded' ? discoveredPlans(job.result, job.address) : [];
-        return json(res, 200, { status: job.status, plans, error: job.status === 'failed' ? 'Discovery failed. Check that the VPS agent is up to date.' : '' });
+        const stacks=job.status==='succeeded'?discoveredStacks(job.result).map(s=>({...s,
+          id:db.prepare('SELECT id FROM stack_links WHERE agent=? AND name=?').get(job.agent_id,s.name)?.id})):[];
+        const meta=job.status==='succeeded'?JSON.parse(job.result):{};
+        return json(res, 200, { status: job.status, plans, stacks, legacy:Array.isArray(meta), truncated:meta.truncated===true, error: job.status === 'failed' ? 'Discovery failed. Check that the VPS agent is up to date.' : '' });
       } catch { return json(res, 400, { error: 'The VPS returned an invalid discovery response.' }); }
     }
     if (req.method === 'POST' && path === '/api/agents') {
@@ -644,7 +663,9 @@ const server = createServer(async (req, res) => {
           const discovery = agents.discovery(workspace.workspaceId, input.discoveryId);
           let candidates = [];
           try { if (discovery?.status === 'succeeded') candidates = discoveredPlans(discovery.result, discovery.address); } catch {}
-          if (!candidates.some(p => p.app === plan.app && p.repository === plan.repository && p.vps === plan.vps))
+          if (!candidates.some(p => p.app === plan.app && p.repository === plan.repository && p.vps === plan.vps &&
+            p.appPort===plan.appPort && p.environments.length===plan.environments.length &&
+            p.environments.every(e=>plan.environments.some(v=>v.name===e.name && v.domain===e.domain && v.hostPort===e.hostPort))))
             return json(res, 400, { error: 'Select a project from a successful server scan.' });
           if (listPlans(workspace.workspaceId).some(p => p.plan.app === plan.app && p.plan.vps === plan.vps))
             return json(res, 409, { error: 'This project is already in the workspace.' });
