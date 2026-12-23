@@ -14,7 +14,7 @@ directory="/opt/apps/$app/$environment"
 file="$directory/app.env"
 owner="$directory/.launchpad-owner"
 case "$operation" in
-  build-env-list|build-env-view|build-env-merge|build-env-remove|build-env-replace|build-env-source)
+  build-env-list|build-env-view|build-env-merge|build-env-remove|build-env-replace|build-env-source|build-env-checked-source)
     file="$directory/build.env"
     operation=${operation#build-}
     ;;
@@ -253,7 +253,7 @@ if [[ $operation == env-list ]]; then
   exit 0
 fi
 
-[[ $operation == env-merge || $operation == env-remove || $operation == env-replace || $operation == env-source ]] || exit 1
+[[ $operation == env-merge || $operation == env-remove || $operation == env-replace || $operation == env-source || $operation == env-checked-source ]] || exit 1
 exec 9>/run/lock/vps-launchpad.lock
 flock -n 9 || { echo "A Launchpad operation is running on the VPS. Try again when it finishes." >&2; exit 1; }
 
@@ -271,6 +271,14 @@ if [[ -e $file || -L $file ]]; then
 fi
 
 umask 077
+if [[ $operation == env-checked-source ]]; then
+  IFS= read -r revision
+  current=absent
+  if [[ -e $file ]]; then current=$(stat -c '%d:%i:%s:%Y' -- "$file"); fi
+  [[ $current == "$revision" ]] || { echo "Settings changed. Verify again." >&2; exit 1; }
+  env_records "$file" >/dev/null
+  operation=env-source
+fi
 if [[ $operation == env-source ]]; then
   source_tmp=$(mktemp "$directory/.env-source.XXXXXX")
   index_tmp=$(mktemp "$directory/.env-index.XXXXXX")

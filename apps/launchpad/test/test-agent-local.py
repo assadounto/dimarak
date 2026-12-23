@@ -200,3 +200,30 @@ with patch.object(agent.fcntl,"flock",create=True),patch.object(agent,"project_d
         agent.project_database_action({"operation":"project-db-restart","payload":row})
         assert run.call_args.args[0]==["docker","restart","--timeout","-1",row["id"]]
 print("Production and development database isolation and mocked backup/restart checks passed")
+
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    env=dict(name="production",domain="shop.example.org",hostPort=13000)
+    (root/".launchpad-owner").write_text("example/shop\nshop.example.org\n13000\n")
+    (root/"build.env").write_bytes(b"BUILD_KEY=build_secret\n")
+    pairs=[["TOKEN","not_public"],["MULTI","line1\nline2"],["MISSING","absent"],["EMPTY",""]]
+    first,records=agent.env_input(pairs).split("\n",1)
+    assert first.startswith("append:")
+    source=agent.base64.b64decode(first[7:])
+    (root/"app.env").write_bytes(source)
+    (root/".app.env.launchpad-values").write_bytes((agent.hashlib.sha256(source).hexdigest()+"\n"+records).encode())
+    containers=[dict(TOKEN="not_public",MULTI="line1\nline2",EMPTY=""),dict(TOKEN="different",MULTI="line1\nline2",EMPTY="")]
+    report=agent.environment_report(root,"example/shop",env,containers)
+    assert "not_public" not in report and "build_secret" not in report
+    status=json.loads(report)
+    assert status["runtime"]==dict(TOKEN="changed",MULTI="matched",MISSING="missing",EMPTY="matched")
+    assert status["empty"]=={"app.env":["EMPTY"],"build.env":[]}
+    assert status["build"]==["BUILD_KEY"] and status["replicas"]==2
+    assert json.loads(agent.environment_report(root,"example/shop",env,[]))["runtime"]["EMPTY"]=="offline"
+    (root/"app.env").write_bytes(b"modified")
+    try:
+        agent.environment_report(root,"example/shop",env,containers)
+        raise AssertionError("Stale checksum accepted")
+    except ValueError:
+        pass
+print("CLI and dashboard settings, per-replica checks and redaction passed")

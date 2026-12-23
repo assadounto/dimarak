@@ -50,7 +50,12 @@ const operations = {
   "project-start":"Resume",
   "project-stop":"Pause",
   "project-restart":"Restart",
-  "env-bulk":"Import variables",
+  "env-bulk":"Import app.env",
+  "env-check":"Verify environment",
+  "env-replace":"Replace app.env",
+  "build-env-replace":"Replace build.env",
+  "build-env-bulk":"Import build.env",
+  "build-env-set":"Set build variable",
   "preview-cleanup":"Close preview",
   doctor: "Run checks",
   info: "Status",
@@ -163,7 +168,7 @@ export function ProjectPage({
     wait(true);
     notify("");
     try {
-      await request(url, { operation, environment:target.name,rollback:rollback?.id, ...input });
+      await request(url, { operation:operation==="env-set"&&fields?.get("scope")==="build"?"build-env-set":operation, environment:target.name,rollback:rollback?.id, ...input });
       refresh((n) => n + 1);
       notify("Operation queued for the VPS agent.");
       select(undefined);
@@ -213,6 +218,10 @@ export function ProjectPage({
                   </>
                 ) : (
                   <>
+                    <label>
+                      Save to
+                      <select name="scope"><option value="runtime">app.env · runtime</option><option value="build">build.env · build only</option></select>
+                    </label>
                     <label>
                       Variable name
                       <input name="name" required autoComplete="off" />
@@ -328,6 +337,7 @@ export function ProjectPage({
           <div className="px-checks">{[["Repository",plan.repository],["Branch",target.branch],["Hostname",destination],["Server",plan.vps],["SSH port",plan.sshPort],["Container port",plan.appPort],["VPS port",target.hostPort],["Health check",target.homepageCheck?"/":"/health"],["Services",(Object.keys(services) as (keyof typeof services)[]).filter(key=>target[key]).map(key=>services[key]).join(", ")||"None"]].map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
           <div className="px-row"><a className="button secondary" href={"/api/plans/"+id+"/export"} download={plan.app+".dimarak-vps.json"}><Download size={15}/>Export plan</a></div>
         </section>
+        {owner&&<section className="px-card"><ImportEnv jobs={current} key={id+target.name} url={url} environment={target.name} refresh={()=>refresh(n=>n+1)}/></section>}
         {owner&&agent&&<ProjectDatabases key={agent.id+target.name} agent={agent} project={project} environment={target.name} refresh={refreshProject}/>}
         {owner&&<Runtime key={target.name+project.version} project={project} environment={target.name}/>}
         {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}
@@ -338,7 +348,6 @@ export function ProjectPage({
         <p>Only app replicas are affected. Deployments can start paused apps again.</p>
         {lifecycle&&<div className="px-row">{operations[lifecycle.operation as Operation]} <Badge value={lifecycle.status}/></div>}
         {form||tools(internal?["env-set","backup"]:["env-set","scale","backup"])}
-        <ImportEnv key={id+target.name} url={url} environment={target.name} refresh={()=>refresh(n=>n+1)}/>
         <a className="px-link" href={path("logs")}>View operations <ChevronRight size={15}/></a>
       </aside>}
     </div>}

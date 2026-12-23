@@ -886,6 +886,89 @@ def env_records(pairs):
     return "".join(records.values())
 
 
+def saved_env(path):
+    index = path.with_name("."+path.name+".launchpad-values")
+    for file in (path,index):
+        if file.is_symlink() or (file.exists() and (not file.is_file() or file.stat().st_size>1048576)):
+            raise ValueError("Invalid settings file.")
+    if not path.exists() and not index.exists():
+        return None
+    raw = path.read_bytes()
+    if index.exists():
+        checksum,_,raw_records = index.read_bytes().partition(b"\n")
+        if hashlib.sha256(raw).hexdigest().encode()!=checksum:
+            raise ValueError("Settings index mismatch.")
+        raw = raw_records
+    result = {}
+    for line in raw.decode().split("\n"):
+        if not line or line.startswith("#"):
+            continue
+        match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)([:=])(.*)",line)
+        if not match:
+            raise ValueError("Invalid environment record.")
+        name,sep,value = match.groups()
+        result[name] = base64.b64decode(value,validate=True).decode() if sep==":" else value
+    return result
+
+
+def environment_report(directory,repo,env,containers):
+    owner = directory/".launchpad-owner"
+    if directory.is_symlink() or directory.parent.is_symlink() or (directory.exists() and
+            (owner.is_symlink() or not owner.is_file() or owner.read_text().splitlines()[:3]!=[repo,env["domain"],str(env["hostPort"])])):
+        raise ValueError("Environment ownership mismatch.")
+    runtime,build = (saved_env(directory/name) for name in ("app.env","build.env"))
+    report = {"replicas":len(containers),"runtime":None,"build":None,"empty":{},"revision":{}}
+    for scope,values in (("app.env",runtime),("build.env",build)):
+        report["empty"][scope] = sorted(k for k,v in (values or {}).items() if v=="")
+        if values is None:
+            report["revision"][scope] = "absent"
+        else:
+            st = (directory/scope).stat()
+            report["revision"][scope] = f"{st.st_dev}:{st.st_ino}:{st.st_size}:{st.st_mtime_ns//1000000000}"
+    if runtime is not None:
+        report["runtime"] = {key:("offline" if not containers else
+            "missing" if any(key not in c for c in containers) else
+            "matched" if all(c[key]==value for c in containers) else "changed")
+            for key,value in sorted(runtime.items())}
+    if build is not None:
+        report["build"] = sorted(build)
+    result = json.dumps(report)
+    if len(result)>60000:
+        raise ValueError("Too many keys to display.")
+    return result
+
+
+def check_environment(app,repo,env):
+    with open("/run/lock/vps-launchpad.lock","a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+        group = app+"-"+env["name"]
+        ids = [s["id"] for s in service_inventory() if s["managed"] and s["group"]==group and s["state"]=="running"]
+        containers = []
+        if ids:
+            output = subprocess.check_output(["docker","container","inspect","--format","{{json .Config.Env}}",*ids],
+                                              text=True,timeout=20,stderr=subprocess.DEVNULL)
+            for line in output.splitlines():
+                containers.append(dict(entry.split("=",1) for entry in json.loads(line) if "=" in entry))
+            if len(containers)!=len(ids):
+                raise ValueError("App replicas changed.")
+        return environment_report(Path("/opt/apps")/app/env["name"],repo,env,containers)
+
+
+def env_input(pairs):
+    records = env_records(pairs)
+    # Use the CLI append protocol, preserving comments, untouched keys and its checksum index.
+    source = []
+    for name,value in pairs:
+        for quote in ("'", '"', "`"):
+            if quote not in value and (quote != '"' or not re.search(r"\\[nr]", value)):
+                source.append(name+"="+quote+value+quote+"\n")
+                break
+        else:
+            raise ValueError("Cannot serialize this variable as dotenv.")
+    encoded = base64.b64encode("".join(source).encode()).decode()
+    return "append:"+encoded+"\n"+records
+
+
 def project_action(app, repo, env, action):
     project = app + "-" + env["name"]
     owner = Path("/opt/apps") / app / env["name"] / ".launchpad-owner"
@@ -1005,6 +1088,11 @@ def execute(job, config):
     if operation == "discover":
         return True, json.dumps(discovery_report())
     app, repo, env, email = checked_payload(payload)
+    if operation=="env-check":
+        try:
+            return True,check_environment(app,repo,env)
+        except (ValueError,OSError,subprocess.SubprocessError):
+            return False,"Cannot verify project ownership, environment files or app containers. Run checks and retry."
     runtime = dict(os.environ)
     if env.get("homepageCheck") is True or env.get("internal") is True:
         runtime["LAUNCHPAD_HEALTH_PATH"] = "/"
@@ -1155,10 +1243,20 @@ def execute(job, config):
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
             return result.returncode == 0, ("Configured " + str(count) + " replicas." if result.returncode == 0
                                              else "Scaling failed. Inspect the VPS deployment log.")
-        if operation in ("env-set", "env-bulk"):
-            pairs = json.loads(payload["value"]) if operation == "env-bulk" else [[payload["name"], payload["value"]]]
-            record = env_records(pairs)
-            result = subprocess.run(["bash", str(ROOT / "manage.sh"), *common, "env-merge"],
+        if operation in ("env-set", "env-bulk", "build-env-set", "build-env-bulk", "env-replace", "build-env-replace"):
+            replace = operation.endswith("env-replace")
+            pairs = [[payload["name"], payload["value"]]] if operation.endswith("env-set") else json.loads(payload["value"])
+            record = env_input(pairs)
+            write_op = "env-source"
+            if replace:
+                revision = payload["revision"]
+                if not re.fullmatch(r"(?:absent|[0-9]+:[0-9]+:[0-9]+:[0-9]+)",revision):
+                    raise ValueError("Verify settings before replacing.")
+                record = revision+"\n"+record.removeprefix("append:")
+                write_op = "env-checked-source"
+            if operation.startswith("build-"):
+                write_op = "build-"+write_op
+            result = subprocess.run(["bash", str(ROOT / "manage.sh"), *common, write_op],
                                     input=record, text=True, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, timeout=90)
             return result.returncode == 0, ("Variable saved. Redeploy to apply it." if result.returncode == 0
@@ -1222,7 +1320,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

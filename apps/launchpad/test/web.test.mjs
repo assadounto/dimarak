@@ -296,6 +296,20 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.deepEqual(JSON.parse(bulk.payload.value),lines);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:bulk.id,success:true,result:'private-bulk-value'},enrolled.credential);
   assert.ok(!(await (await call(pathJobs,a)).text()).includes('private-bulk-value'));
+  assert.equal((await submit({operation:'env-replace',lines})).status,400);
+  for(const operation of ['env-check','build-env-bulk','env-replace','build-env-replace']){
+    assert.equal((await call(pathJobs,member,'POST',{operation,environment:'production',lines})).status,403);
+    assert.equal((await submit({operation,lines,revision:'1:2:3:4',confirmReplace:true})).status,202);
+    const action=await polling();
+    assert.equal(action.operation,operation);
+    if(operation==='build-env-bulk')assert.deepEqual(JSON.parse(action.payload.value),lines);
+    const result=operation==='env-check'?JSON.stringify({replicas:1,runtime:{KEY:'matched'},build:['BUILD'],empty:{'app.env':[],'build.env':['BUILD']},revision:{'app.env':'1:2:3:4','build.env':'absent'},ignored:'private-bulk-value'}):
+      'private-bulk-value';
+    await agentCall('/agent/finish',{id:enrolled.id,jobId:action.id,success:true,result},enrolled.credential);
+    const recent=(await (await call(pathJobs,a)).json()).jobs.find(j=>j.id===action.id);
+    assert.ok(!JSON.stringify(recent).includes('private-bulk-value'));
+    if(operation==='env-check')assert.equal(JSON.parse(recent.result).runtime.KEY,'matched');
+  }
   const queued = await call(`/api/plans/${project.id}/jobs`, a, 'POST', {
     operation: 'env-set', environment: 'production', name: 'DATABASE_URL', value: 'private-test-value'
   });

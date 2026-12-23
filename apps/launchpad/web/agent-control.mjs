@@ -10,6 +10,27 @@ const matches = (value, digest) => {
   if (!value || !digest) return false;
   return timingSafeEqual(Buffer.from(hash(value)), Buffer.from(digest));
 };
+function environmentSummary(success,result){
+  if(!success)return 'Could not verify settings. Check the agent version, project ownership and file integrity.';
+  try{
+    const data=JSON.parse(result);
+    const valid=k=>typeof k==='string'&&/^[A-Za-z_][A-Za-z0-9_]*$/.test(k);
+    if(!Number.isInteger(data.replicas)||data.replicas<0||
+      !(data.build===null||Array.isArray(data.build)&&data.build.every(valid))||
+      !(data.runtime===null||typeof data.runtime==='object'&&!Array.isArray(data.runtime)&&
+        Object.entries(data.runtime).every(([k,v])=>valid(k)&&['matched','changed','offline','missing'].includes(v))))throw Error();
+    const empty={},revision={};
+    for(const file of ['app.env','build.env']){
+      const names=new Set(file==='app.env'?Object.keys(data.runtime??{}):data.build??[]);
+      const missing=data.empty[file],stamp=data.revision[file];
+      if(!Array.isArray(missing)||!missing.every(k=>names.has(k))||
+        typeof stamp!=='string'||!/^(absent|\d+:\d+:\d+:\d+)$/.test(stamp)) throw Error();
+      empty[file]=missing;
+      revision[file]=stamp;
+    }
+    return JSON.stringify({replicas:data.replicas,runtime:data.runtime,build:data.build,empty,revision});
+  }catch{return 'Invalid environment check response. Update the agent and try again.';}
+}
 export function agentControl(db, serviceSecret) {
   const signer = jobSigner(serviceSecret);
   const key = createHash('sha256').update('dimarak-vps-job-v1:' + serviceSecret).digest();
@@ -277,7 +298,7 @@ export function agentControl(db, serviceSecret) {
     if (!row) return false;
     const payload = JSON.parse(row.payload);
     delete payload.sealedValue;
-    const output = row.operation==='console-run'?seal(String(result??'').slice(0,20000)):['env-set','env-bulk'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    const output = row.operation==='console-run'?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
       if(!plan) throw new Error('Project changed during routing.');
@@ -303,7 +324,7 @@ export function agentControl(db, serviceSecret) {
     if(!changed.changes)throw new Error('This deployment is no longer active.');
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -363,7 +384,12 @@ export function agentControl(db, serviceSecret) {
       }
       payload.recipient = options.recipient;
     }
-    if(operation==='env-bulk'){
+    if(['env-bulk','build-env-bulk','env-replace','build-env-replace'].includes(operation)){
+      if(operation.endsWith('env-replace')){
+        if(typeof options.revision!=='string'||! /^(absent|\d+:\d+:\d+:\d+)$/.test(options.revision)||options.confirmReplace!==true)
+          throw new Error('Verify the file and confirm replacement first.');
+        payload.revision=options.revision;
+      }
       const lines=options.lines;
       if(!Array.isArray(lines)||!lines.length||lines.length>100||Buffer.byteLength(JSON.stringify(lines))>24000)
         throw new Error('Import up to 100 variables and 24 KB at once.');
@@ -376,7 +402,7 @@ export function agentControl(db, serviceSecret) {
       }
       payload.sealedValue=seal(JSON.stringify(lines));
     }
-    if (operation === 'env-set') {
+    if (operation === 'env-set'||operation==='build-env-set') {
       if (typeof options.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(options.name) ||
           ['PORT','NODE_ENV'].includes(options.name) || typeof options.value !== 'string' || Buffer.byteLength(options.value) > 16000) {
         throw new Error('Enter a valid variable name and value. PORT and NODE_ENV are managed by Launchpad.');

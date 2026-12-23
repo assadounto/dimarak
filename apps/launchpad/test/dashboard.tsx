@@ -29,7 +29,7 @@ assert.ok(render(<Marketplace {...options}/>).includes("PostgreSQL"));
 assert.ok(!render(<Marketplace {...options} owner={false}/>).includes("Configure"));
 console.log("13 server sections, 5 project tabs and owner/member marketplace views rendered.");
 
-import {parseEnv} from "../src/components/ImportEnv";
+import {ImportEnv,parseEnv} from "../src/components/ImportEnv";
 assert.deepEqual(parseEnv("export A='a # b'\r\nB= # literal\nC=\nD=x=y # comment"),[["A","a # b"],["B","# literal"],["C",""],["D","x=y"]]);
 for(const text of ["PORT=80","NODE_ENV=test","A=b\nA=c","invalid line"])assert.throws(()=>parseEnv(text));
 
@@ -78,3 +78,12 @@ const dbPanel=render(<ProjectDatabases agent={dbAgent} project={project} environ
 assert.match(dbPanel,/production_redisdata/);
 assert.match(dbPanel,/2 MiB/);
 assert.doesNotMatch(dbPanel,/development_redisdata/);
+
+const settings=render(<ImportEnv url="/jobs" environment="development" refresh={()=>{}} jobs={[{
+  created_at:now,status:"succeeded",operation:"env-check",result:JSON.stringify({
+    replicas:2,runtime:{TOKEN:"matched",BLANK:"missing"},build:["BUILD"],empty:{"app.env":["BLANK"],"build.env":[]},
+    revision:{"app.env":"1:2:3:4","build.env":"absent"},ignored:"never-show-me"
+  })
+}]}/>);
+for(const word of ["Value set","Empty","Matches","Missing","TOKEN","BLANK","Paste variables","Verify saved settings","Change"])assert.ok(settings.includes(word),word);
+assert.ok(!settings.includes("never-show-me"));
