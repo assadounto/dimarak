@@ -2,15 +2,16 @@ import { Bell, CalendarClock, Cpu, ShieldCheck } from "lucide-react";
 import {useState,useEffect} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project} from "./PlanForm";
-type Policy={database?:string;databases?:{name:string;engine:string;state:string}[];root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
+type Policy={network?:string;autoscale?:boolean;minimum?:number;maximum?:number;threshold?:number;database?:string;databases?:{name:string;engine:string;state:string}[];root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
 export function Runtime({project,environment}:{project:Project;environment:string}){
  const [data,set]=useState<Policy>(),[message,note]=useState(""),[op,choose]=useState("off"),[busy,wait]=useState(false);
  const endpoint="/api/plans/"+project.id+"/policy";
  async function submit(form?:FormData){
   wait(true);note("");
   try{
-    const settings=form?{database:form.get("database"),root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
+    const settings=form?{network:form.get("network"),autoscale:form.has("autoscale"),minimum:Number(form.get("minimum")),maximum:Number(form.get("maximum")),threshold:Number(form.get("threshold")),database:form.get("database"),root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
       cpu:Number(form.get("cpu")),memory:Number(form.get("memory")),hour:Number(form.get("hour")),minute:Number(form.get("minute"))}:undefined;
+    if(settings?.autoscale&&!data?.autoscale&&!confirm("Allow VPS Pad to start and stop replicas for "+project.plan.app+" in "+environment+" automatically? This takes effect after saving."))return;
     const result=await request<Policy>(endpoint,{environment,settings,version:project.version});
     set(result);choose(result.operation||"off");
     if(form)note("Saved. Build settings and limits apply on the next deployment.");
@@ -25,6 +26,8 @@ export function Runtime({project,environment}:{project:Project;environment:strin
       {data.databases?.map(d=><option key={d.name} value={d.name}>{d.name} · {d.engine} · {d.state}</option>)}
     </select></label>
     <p>On the next deployment, the app receives DATABASE_URL or REDIS_URL over a private Docker network. Remove any conflicting variable first. Only connect trusted code.</p>
+    <label>Private app network<input name="network" placeholder="e.g. storefront" maxLength={24} defaultValue={data.network}/></label>
+    <p>Give trusted apps on this VPS the same network name and redeploy each. Peers can reach all listening ports. This app’s internal address is <code>{project.plan.app}-{environment}:{project.plan.appPort}</code>. Leave blank to detach on redeploy.</p>
     <h2>Build settings</h2>
     <div className="field-pair">
       <label>Root directory<input name="root" maxLength={180} placeholder="Repository root" defaultValue={data.root}/></label>
@@ -35,6 +38,16 @@ export function Runtime({project,environment}:{project:Project;environment:strin
     <div className="field-pair">
       <label>CPUs<input type="number" name="cpu" min="0" max="64" defaultValue={data.cpu??0} required/></label>
       <label>Memory (MiB)<input type="number" name="memory" min="0" max="65536" defaultValue={data.memory??0} required/></label>
+    </div>
+    <div className="option-group">
+      <h2>Load balancing</h2>
+      <label><input name="autoscale" type="checkbox" defaultChecked={data.autoscale} disabled={project.plan.environments.find(e=>e.name===environment)?.domain.endsWith(".internal.invalid")}/><span>Automatically scale app replicas</span>
+        <small>Public stateless apps only. Editing the project plan turns automatic scaling off. Every five minutes, add one replica at the CPU target or remove one below a third of it. CPU is measured per replica in percent of a single core. Caddy distributes traffic across healthy replicas.</small></label>
+      <div className="field-pair">
+        <label>Minimum replicas<input required name="minimum" type="number" min={1} max={8} defaultValue={data.minimum??1}/></label>
+        <label>Maximum replicas<input required name="maximum" type="number" min={1} max={8} defaultValue={data.maximum??3}/></label>
+      </div>
+      <label>CPU target (%)<input required name="threshold" type="number" min={30} max={95} defaultValue={data.threshold??75}/></label>
     </div>
     <div className="option-group">
       <h2><Bell size={18}/>Monitoring</h2>

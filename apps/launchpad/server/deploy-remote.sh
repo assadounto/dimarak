@@ -484,6 +484,14 @@ COMPOSE
 if [[ ${LAUNCHPAD_CPU:-0} =~ ^[1-9][0-9]?$ ]]; then printf '    cpus: "%s"\n' "$LAUNCHPAD_CPU" >> "$work/compose.yml"; fi
 if [[ ${LAUNCHPAD_MEMORY:-0} =~ ^[1-9][0-9]{2,4}$ ]]; then printf '    mem_limit: "%sm"\n' "$LAUNCHPAD_MEMORY" >> "$work/compose.yml"; fi
 stage_app_env
+private_net=${LAUNCHPAD_PRIVATE_NETWORK:-}
+if [[ -n $private_net ]]; then
+  [[ $private_net =~ ^pad-private-[0-9a-f]{16}-[a-z][a-z0-9-]{0,23}$ ]] || exit 1
+  if ! docker network inspect "$private_net" >/dev/null 2>&1; then
+    docker network create --internal --driver bridge --label dimarak.private="$private_net" "$private_net" >/dev/null
+  fi
+  [[ $(docker network inspect --format '{{.Internal}} {{index .Labels "dimarak.private"}}' "$private_net") == "true $private_net" ]] || exit 1
+fi
 db_name=${LAUNCHPAD_DB_NAME:-}
 if [[ -n $db_name ]]; then
   [[ $db_name =~ ^[a-z][a-z0-9-]{0,23}$ && -f $LAUNCHPAD_DB_ENV && ! -L $LAUNCHPAD_DB_ENV ]] || exit 1
@@ -510,8 +518,9 @@ if (( postgres || redis )); then
   if (( postgres )); then printf '      db:\n        condition: service_healthy\n' >> "$work/compose.yml"; fi
   if (( redis )); then printf '      redis:\n        condition: service_healthy\n' >> "$work/compose.yml"; fi
 fi
-if [[ -n $proxy_network || -n $db_name ]]; then
+if [[ -n $proxy_network || -n $db_name || -n $private_net ]]; then
   printf '    networks:\n      default: {}\n' >> "$work/compose.yml"
+  if [[ -n $private_net ]]; then printf '      private_apps:\n        aliases: ["%s"]\n' "$project" >> "$work/compose.yml"; fi
   if [[ -n $db_name ]]; then printf '      managed_db: {}\n' >> "$work/compose.yml"; fi
 fi
 if [[ -n $proxy_network ]]; then
@@ -522,8 +531,11 @@ if [[ -n $proxy_network ]]; then
 COMPOSE
 fi
 append_services >> "$work/compose.yml"
-if [[ -n $proxy_network || -n $db_name ]]; then
+if [[ -n $proxy_network || -n $db_name || -n $private_net ]]; then
   printf 'networks:\n' >> "$work/compose.yml"
+  if [[ -n $private_net ]]; then
+    printf '  private_apps:\n    external: true\n    name: "%s"\n' "$private_net" >> "$work/compose.yml"
+  fi
   if [[ -n $db_name ]]; then
     printf '  managed_db:\n    external: true\n    name: "pad-market-%s_default"\n' "$db_name" >> "$work/compose.yml"
   fi

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Dimarak VPS agent. Install on a dedicated, supported Ubuntu/Debian VPS."""
 import argparse
+import ipaddress
+import hashlib
 import base64
 import getpass
 import contextlib
@@ -510,9 +512,127 @@ def backup_names(root):
             key=lambda path:path.name,reverse=True)[:30] if path.is_file() and not path.is_symlink()]
 
 
+OBSERVER = "pad-observer"
+OBSERVER_HOME = ROOT / "observer"
+
+
+def grant_details(payload):
+    kind, source = payload.get("kind"), payload.get("source")
+    ip = ipaddress.IPv4Address(source)
+    if str(ip) != source or ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+        raise ValueError("Use one source IPv4 address.")
+    if kind == "key":
+        key = payload.get("publicKey","")
+        if not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]{68}",key):
+            raise ValueError("Expected an Ed25519 public key.")
+        raw = base64.b64decode(key.split()[1], validate=True)
+        if not raw.startswith(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20") or len(raw)!=51:
+            raise ValueError("Invalid public key.")
+        fingerprint = base64.b64encode(hashlib.sha256(raw).digest()).decode().rstrip("=")
+        return dict(kind=kind,source=source,publicKey=key,label="SHA256:"+fingerprint)
+    port = payload.get("port")
+    if kind != "rule" or type(port) is not int or not 1024<=port<=65535 or port in (2375,2376,3306,5432,6379,11211,27017):
+        raise ValueError("Invalid application port.")
+    return dict(kind=kind,source=source,port=port,label="TCP "+str(port))
+
+
+def read_grants():
+    path = ROOT / "access.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text())
+
+
+def write_observer(grants):
+    home = OBSERVER_HOME
+    script = home / "report"
+    try:
+        user = pwd.getpwnam(OBSERVER)
+    except KeyError:
+        if home.exists():
+            raise ValueError("Observer directory already exists.")
+        home.mkdir(mode=0o755)
+        home.chmod(0o755)
+        script.write_text("#!/bin/sh\n/usr/bin/uptime\n/usr/bin/free -h\n/usr/bin/df -h /\n")
+        script.chmod(0o755)
+        subprocess.run(["useradd","--system","--no-create-home","--home-dir",str(home),
+                        "--shell",str(script),OBSERVER],capture_output=True,check=True,timeout=15)
+        user = pwd.getpwnam(OBSERVER)
+    if (user.pw_uid==0 or user.pw_dir!=str(home) or user.pw_shell!=str(script)
+            or home.is_symlink() or home.stat().st_uid!=0 or home.stat().st_mode & 0o022
+            or script.is_symlink() or script.stat().st_uid!=0 or script.stat().st_mode & 0o022):
+        raise ValueError("Unmanaged account.")
+    folder = home / ".ssh"
+    folder.mkdir(mode=0o755,exist_ok=True)
+    if folder.is_symlink() or folder.stat().st_uid!=0 or folder.stat().st_mode & 0o022:
+        raise ValueError("Unmanaged key directory.")
+    folder.chmod(0o755)
+    lines = ['restrict,from="'+g["source"]+'",command="'+str(script)+'" '+g["publicKey"]+"\n"
+             for g in grants.values() if g["kind"]=="key"]
+    with tempfile.NamedTemporaryFile("w",dir=folder,delete=False) as out:
+        out.writelines(lines)
+        os.fchmod(out.fileno(),0o644)
+    os.replace(out.name,folder/"authorized_keys")
+
+
+def firewall_grant(info, tag, remove):
+    status = subprocess.check_output(["ufw","status"],text=True,timeout=10,env=dict(os.environ,LC_ALL="C"))
+    if not status.startswith("Status: active"):
+        raise ValueError("UFW is inactive.")
+    port, source = str(info["port"]),info["source"]
+    rules = [line for line in status.splitlines() if line.split() and line.split()[0] in (port,port+"/tcp") and source in line.split()]
+    if remove:
+        if len(rules)!=1 or not rules[0].endswith("# "+tag):
+            raise ValueError("The original firewall rule has changed.")
+    elif rules:
+        raise ValueError("Existing firewall rule.")
+    args = ["allow","proto","tcp","from",source,"to","any","port",port,"comment",tag]
+    subprocess.run(["ufw",*(["--force","delete"] if remove else []),*args],check=True,capture_output=True,timeout=25)
+
+
+def access_change(payload):
+    with open("/run/lock/vps-launchpad.lock","a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        grants = read_grants()
+        remove = payload.get("remove")
+        if remove:
+            if not re.fullmatch("[0-9a-f]{16}",remove) or remove not in grants:
+                raise ValueError("Unknown grant.")
+            info = grant_details(grants.pop(remove))
+            tag = remove
+        else:
+            info = grant_details(payload)
+            if info in grants.values() or len(grants)>=40:
+                raise ValueError("Duplicate grant or grant limit reached.")
+            tag = secrets.token_hex(8)
+            grants[tag] = info
+        # Stage the registry before changing host state, including on a full disk.
+        write_private(ROOT/"access.next",json.dumps(grants))
+        if info["kind"]=="key":
+            write_observer(grants)
+        else:
+            firewall_grant(info,"pad-"+tag,bool(remove))
+        os.replace(ROOT/"access.next",ROOT/"access.json")
+
+
+def maintenance():
+    data = {"grants":[dict(id=k,kind=v["kind"],source=v["source"],label=v["label"]) for k,v in read_grants().items()]}
+    if shutil.which("apt"):
+        result = subprocess.run(["apt","list","--upgradable"],text=True,capture_output=True,timeout=15,env=dict(os.environ,LC_ALL="C"))
+        if result.returncode==0:
+            packages=[s for s in result.stdout.splitlines() if "/" in s]
+            data.update(updates=len(packages),security=sum("-security" in s for s in packages))
+    return data
+
+
 def stack_operation(job, config):
     approved = config.get("stacks", [])
     try:
+        if job["operation"] == "access-change":
+            try:
+                access_change(job["payload"])
+            except (ValueError,OSError,subprocess.SubprocessError):
+                return False, "Access change failed. Check active UFW, overlapping rules and the managed observer account."
         if job["operation"].startswith("database-"):
             database_action(job)
         if job["operation"] == "template-install" and not install_template(job["payload"]):
@@ -544,6 +664,8 @@ def stack_operation(job, config):
         try:
             items = service_inventory()
             volumes = subprocess.check_output(["docker","volume","ls","--format","{{.Name}}"], timeout=15, text=True)
+            with contextlib.suppress(OSError,ValueError,subprocess.SubprocessError):
+                snapshot["maintenance"] = maintenance()
             snapshot["databases"] = database_inventory(items)
             snapshot["volumes"] = [v[:100] for v in volumes.splitlines()[:50]]
             snapshot["backups"] = backup_names(ROOT/"backups")
@@ -694,11 +816,37 @@ def console_run(payload):
                 proc.kill()
 
 
+def desired_replicas(current, cpu, settings):
+    low, high, threshold = (settings[k] for k in ("minimum", "maximum", "threshold"))
+    if (not all(type(n) is int for n in (low,high,threshold,current)) or not 1 <= low <= high <= 8
+            or not 1 <= current <= 8 or not 30 <= threshold <= 95 or not 0 <= cpu <= 100000):
+        raise ValueError("Invalid capacity policy.")
+    if current < low or (current < high and cpu >= threshold):
+        return current + 1
+    if current > high or (current > low and cpu < threshold / 3):
+        return current - 1
+    return current
+
+
+def replica_cpu(project, count):
+    ids = [s["id"] for s in service_inventory() if s["managed"] and s["group"] == project and s["state"] == "running"]
+    if len(ids) != count:
+        return None
+    values = []
+    for sample in range(3):
+        report = subprocess.check_output(["docker","stats","--no-stream","--format","{{.CPUPerc}}",*ids], text=True, timeout=20)
+        lines = report.strip().splitlines()
+        if len(lines) != count or not all(re.fullmatch(r"[0-9]+(?:[.][0-9]+)?%", line) for line in lines):
+            return None
+        values.extend(float(v[:-1]) for v in lines)
+    return sum(values)/len(values)
+
+
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
     if operation == "console-run":
         return console_run(payload)
-    if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
+    if operation in ("access-change", "stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
         app, repo, env, _ = checked_payload(payload)
@@ -790,6 +938,11 @@ def execute(job, config):
                 return True, "Closed preview. Route removed and containers stopped."
             return True, "Updated the live Caddy routes without rebuilding the application."
         if operation == "deploy":
+            if payload.get("network"):
+                network = payload["network"]
+                if not re.fullmatch(r"pad-private-[a-f0-9]{16}-[a-z][a-z0-9-]{0,23}",network):
+                    raise ValueError("Invalid private network.")
+                runtime["LAUNCHPAD_PRIVATE_NETWORK"] = network
             if payload.get("database"):
                 runtime.update(database_connection(payload["database"], directory))
             runtime.update(build_options(payload.get("build", {})))
@@ -823,15 +976,28 @@ def execute(job, config):
                 return False, "Cancelled before activation."
             return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
                                              "Deployment failed. Inspect the local agent job log on the VPS.")
-        if operation == "scale":
+        if operation in ("scale", "autoscale"):
             count = payload.get("count")
-            if type(count) is not int or not 1 <= count <= 8:
-                raise ValueError("Invalid replica count.")
             compose = Path("/opt/apps") / app / env["name"] / "compose.yml"
             text = compose.read_text()
             previous = len(re.findall(r"^  app(?:_[1-9][0-9]*)?:$", text, re.MULTILINE))
             if not 1 <= previous <= 8:
                 raise ValueError("Could not determine the current replica count.")
+            if operation == "autoscale":
+                if time.time()-payload.get("scheduledAt",0)>120:
+                    return False, "Expired capacity check. Waiting for the next interval."
+                owner = compose.parent / ".launchpad-owner"
+                if (env.get("internal") or owner.is_symlink() or compose.is_symlink()
+                        or owner.read_text().splitlines()[:3] != [repo,env["domain"],str(env["hostPort"])]):
+                    raise ValueError("Deployment settings changed.")
+                cpu = replica_cpu(app+"-"+env["name"],previous)
+                if cpu is None:
+                    return True, "Stable. Scaling skipped while replicas are stopped or unavailable."
+                count = desired_replicas(previous,cpu,payload["capacity"])
+                if count == previous:
+                    return True, f"Stable at {count} replicas, average CPU {cpu:.1f}%."
+            if type(count) is not int or not 1 <= count <= 8:
+                raise ValueError("Invalid replica count.")
             runtime = dict(runtime, LAUNCHPAD_PREVIOUS_REPLICAS=str(previous), LAUNCHPAD_DEPLOY_SUMMARY="1")
             result = subprocess.run(["bash", str(ROOT / "deploy.sh"), *common, "0" * 40, "", "0", "0", "0",
                                      "scale", str(count)], env=runtime, stdin=subprocess.DEVNULL,
@@ -905,7 +1071,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("console-run", "stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

@@ -1,4 +1,5 @@
 import {Terminal} from "./Terminal";
+import {Infrastructure,Security,type Grant} from "./Infrastructure";
 import {Recovery} from "./Recovery";
 import {Files} from "./Files";
 import {SquareTerminal,FolderOpen} from "lucide-react";
@@ -13,7 +14,7 @@ type Service={id?:string;kind:"Docker"|"System";group?:string;name:string;state:
 type Stack = { name:string; release:string; services:{ name:string; state:string; health:string }[] };
 type Job = {operation:string;status:string;created_at:string;error:string};
 export type Agent = {id:string; address:string; lastSeen:string|null; pending:boolean;
-  samples?:Sample[];host?:{databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
+  samples?:Sample[];host?:{grants?:Grant[];updates?:number;security?:number;databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
   checked?:string;services?:Service[];truncated?:boolean; stacks?:Stack[]; history?:Job[]};
 
 export function serverState(a:Pick<Agent,"lastSeen"|"pending"|"history">){
@@ -118,7 +119,7 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
     </>
   </section>;
 }
-const navigation={Overview:LayoutDashboard,Monitoring:Activity,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
+const navigation={Overview:LayoutDashboard,Monitoring:Activity,Infrastructure:Network,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
 const sections=Object.keys(navigation) as (keyof typeof navigation)[];
 const metrics=[["cpu","CPU",Cpu,"#7561e4"],["memory","Memory",MemoryStick,"#2584cf"],["disk","Disk",HardDrive,"#119986"]] as const;
 const stamp=(v:string|number)=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
@@ -237,9 +238,8 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
             <p>Inventory as of {agent.checked?new Date(agent.checked).toLocaleString():"the next scan"}. <a href={path+"/services"}>Refresh services</a></p></section>}
           {owner&&page==="Logs"&&<section className="px-card"><h2><ScrollText size={19}/>Server activity</h2>{agent.history?.map(j=><div className="host-event" key={j.created_at}><Activity size={16}/><div>{jobLabel(j.operation)}<small>{stamp(j.created_at)}</small></div><span className="px-tag">{j.status}</span>{j.error&&<p>{j.error}</p>}</div>)}
             {items.map(p=><a key={p.id} href={"#projects/"+p.id+"/logs"}>View {p.plan.app} logs →</a>)}</section>}
-          {owner&&page==="Security"&&<section className="px-card"><h2><ShieldCheck size={19}/>Security</h2>
-            <p>UFW firewall · {agent.host?.firewall||"Unknown"}</p><p>Reboot required · {agent.host?.reboot===undefined?"Unknown":agent.host.reboot?"Yes":"No"}</p>
-            <p>Service controls are restricted to workspace owners and signed jobs for managed applications.</p></section>}
+          {owner&&page==="Infrastructure"&&<Infrastructure key={agent.id} {...{agent,items,agents,refresh}}/>}
+          {owner&&page==="Security"&&<Security key={agent.id} {...{agent,refresh}}/>}
           {owner&&page==="Settings"&&<section className="px-card"><h2><Settings2 size={19}/>Agent settings</h2><p>{agent.address} · {agent.id}</p>
             <a className="px-link" href="/agent.py" download><Download size={16}/>Download current agent</a><button className="button danger" data-action="revoke" data-id={agent.id}>Revoke connection</button></section>}
         </div>

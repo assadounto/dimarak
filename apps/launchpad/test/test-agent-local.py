@@ -99,3 +99,36 @@ with patch.object(agent,"service_inventory",return_value=[dict(id=cid,state="run
             assert not privileged and args[:4]==["docker","exec","-i",cid] and data==b"pwd\n"
         except ValueError:
             assert privileged
+
+capacity=dict(minimum=1,maximum=3,threshold=75)
+assert [agent.desired_replicas(n,cpu,capacity) for n,cpu in [(1,90),(2,45),(2,20),(3,97),(1,0)]]==[2,2,1,3,1]
+for source in ("0.0.0.0","127.0.0.1","1.2.3.0/24","::1","224.0.0.2"):
+    try:
+        agent.grant_details(dict(kind="rule",source=source,port=1234))
+        raise AssertionError("Invalid access source")
+    except ValueError:
+        pass
+grant=agent.grant_details(dict(kind="rule",source="192.0.2.5",port=8080))
+with patch.object(agent.subprocess,"check_output",return_value="Status: active"),patch.object(agent.subprocess,"run") as mocked:
+    agent.firewall_grant(grant,"pad-example",False)
+    assert mocked.call_args[0][0]==["ufw","allow","proto","tcp","from","192.0.2.5","to","any","port","8080","comment","pad-example"]
+    try:
+        agent.firewall_grant(grant,"pad-example",True)
+        raise AssertionError("Missing UFW grant removed")
+    except ValueError:
+        pass
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp)/"observer"
+    home.mkdir()
+    script=home/"report"
+    script.touch()
+    key="ssh-ed25519 "+agent.base64.b64encode(bytes.fromhex("0000000b7373682d6564323535313900000020")+"a".encode()*32).decode()
+    grant=agent.grant_details(dict(kind="key",source="192.0.2.5",publicKey=key))
+    with patch.object(agent,"OBSERVER_HOME",home),patch.object(agent.pwd,"getpwnam",return_value=SimpleNamespace(pw_uid=500,pw_dir=str(home),pw_shell=str(script))):
+        if sys.platform!="win32" and agent.os.geteuid()==0:
+            agent.write_observer({"one":grant})
+            line=(home/".ssh"/"authorized_keys").read_text()
+            assert line.startswith('restrict,from="192.0.2.5",command=') and line.endswith(key+"\n")
+            agent.write_observer({})
+            assert not (home/".ssh"/"authorized_keys").read_text()
+print("Autoscaling bounds and restricted grant validation passed")

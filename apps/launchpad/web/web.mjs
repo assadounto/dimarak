@@ -120,6 +120,8 @@ async function verifyTarget(row,plan,target) {
     if(!status.ready)throw new Error('Verify DNS for '+domain+' first.');
   }
 }
+const capacityTimer=setInterval(()=>policy.autoscale(verifyTarget).catch(()=>console.error('Capacity check failed')),300000);
+capacityTimer.unref();
 const watches=automation(db,github,async(row,plan,target,{repo,sha},stillEnabled)=>{
   await verifyTarget(row,plan,target);
   if(!stillEnabled()||getPlan(row.workspace_id,row.id)?.version!==row.version||pendingRoute(row.id))
@@ -252,6 +254,8 @@ const server = createServer(async (req, res) => {
         const project=JSON.parse(row.config);
         const databases=agents.list(workspace.workspaceId,true).find(a=>a.address===project.vps)?.host?.databases||[];
         if(settings){
+          if(settings.autoscale===true&&project.environments.find(e=>e.name===environment).domain.endsWith('.internal.invalid'))
+            throw new Error('Automatic scaling requires a public deployment.');
           if(settings.database){
             const database=databases.find(d=>d.name===settings.database);
             if(!database)throw new Error('Refresh database inventory on this VPS first.');
@@ -259,8 +263,11 @@ const server = createServer(async (req, res) => {
             if(database.engine==='redis'?target.redis:target.postgres)throw new Error('Disable the conflicting built-in dependency first.');
           }
           if(settings.email&&(!workspace.email||!health.ready))throw new Error('Email delivery is not configured.');
+          if(db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation='autoscale' AND status='running'").get(row.id))
+            throw new Error('Wait for the capacity check to finish before changing settings.');
           policy.save(row.id,environment,{...settings,email:settings.email&&settings.monitor?workspace.email:''});
         }
+        if(settings)db.prepare("DELETE FROM agent_jobs WHERE plan_id=? AND operation='autoscale' AND status='queued' AND json_extract(payload,'$.environment.name')=?").run(row.id,environment);
         return json(res,200,{...policy.read(row.id,environment),databases,mailReady:health.ready});
       }catch(e){return json(res,400,{error:e.message});}
     }
@@ -310,6 +317,45 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
       observations:workspace.role==='owner'?health.list(workspace.workspaceId):[],
       plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
+    const infra=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/infrastructure$/);
+    if(infra&&req.method==='POST'){
+      if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});
+      try{
+        const {action,source,version,environment,domain}=await readBody(req);
+        const wid=workspace.workspaceId,server=agents.list(wid).find(a=>a.id===infra[1]&&!a.pending);
+        const row=getPlan(wid,source);
+        if(!row||!server||version!==row.version)throw new Error('Refresh the server and project first.');
+        const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===environment);
+        if(!target)throw new Error('Invalid environment.');
+        if(action==='certificate'){
+          if(plan.vps!==server.address||![target.domain,...(target.aliases||[])].includes(domain)||domain.endsWith('.internal.invalid'))
+            throw new Error('Select a published hostname on this VPS.');
+          const result=await checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps,true);
+          return json(res,200,{ready:result.ready,expires:result.expires||null});
+        }
+        if(action!=='migrate'||plan.vps===server.address||!server.lastSeen||Date.now()-Date.parse(server.lastSeen)>120000)
+          throw new Error('Select a different online destination.');
+        const peers=listPlans(wid).filter(p=>p.plan.vps===server.address);
+        if(peers.some(p=>p.plan.app===plan.app))throw new Error('This app already has a destination plan.');
+        const reserved=new Set(peers.flatMap(p=>p.plan.environments.map(e=>e.hostPort)));
+        let hostPort=24000;
+        while(reserved.has(hostPort))hostPort++;
+        const last=agents.jobs(wid,row.id).find(j=>j.operation==='deploy'&&j.environment===environment&&j.status==='succeeded'&&j.repository===plan.repository&&j.app===plan.app);
+        const revision=last?.result.match(/^Deployed commit ([a-f0-9]{40})\b/)?.[1];
+        const replica=normalizeWebPlan({...plan,vps:server.address,sshPort:22,environments:[{name:environment,internal:true,
+          hostPort,branch:revision||target.branch,homepageCheck:true}]});
+        const id=randomUUID(),date=timestamp(),build=policy.read(row.id,environment);
+        validateRoutes(replica,id,workspace);
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          db.prepare('INSERT INTO plans(id,workspace_id,config,created_at,updated_at) VALUES(?,?,?,?,?)').run(id,wid,JSON.stringify(replica),date,date);
+          policy.save(id,environment,{root:build.root,script:build.script,cpu:build.cpu??0,memory:build.memory??0,
+            operation:'off',hour:0,minute:0,privateProject:true});
+          db.exec('COMMIT');
+        }catch(e){db.exec('ROLLBACK');throw e}
+        return json(res,201,{id});
+      }catch(error){return json(res,400,{error:error.message})}
+    }
     const telemetry=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/metrics$/);
     if(telemetry&&req.method==='POST'){
       if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});
@@ -331,6 +377,8 @@ const server = createServer(async (req, res) => {
       if (workspace.role !== 'owner') return json(res,403,{error:'Only workspace owners may manage stacks.'});
       try {
         const input = await readBody(req);
+        if(input.operation==='access-change'&&(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json')))
+          return json(res,403,{error:'Use the VPS Pad dashboard.'});
         return json(res,202,{id:agents.stackJob(workspace.workspaceId,stackJob[1],input)});
       } catch (error) { return json(res,400,{error:error.message}); }
     }
@@ -473,7 +521,7 @@ const server = createServer(async (req, res) => {
           if(action==='preview'||action==='dns')return json(res,200,{...status,provider:!!providerFor(workspace.workspaceId,info)});
           if(!status.ready)throw new Error('Verify DNS and ownership first.');
         }
-        if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','routes','preview-cleanup') AND status IN ('queued','running')").get(row.id))
+        if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','autoscale','routes','preview-cleanup') AND status IN ('queued','running')").get(row.id))
           throw new Error('Wait for pending changes and refresh the project.');
         validateRoutes(next,row.id,workspace);
         const id=agents.queue(workspace.workspaceId,row.id,next,'routes',environment,'',{version});
@@ -498,6 +546,7 @@ const server = createServer(async (req, res) => {
           agents.cancel(workspace.workspaceId,row.id,input.jobId);
           return json(res,202,{accepted:true});
         }
+        if(input.operation==='autoscale')throw new Error('Use runtime settings for automatic scaling.');
         if(input.operation==='preview-cleanup')throw new Error('Reserved for closed previews.');
         if(input.operation==='routes')throw new Error('Use domain controls.');
         let githubSource;
@@ -609,6 +658,8 @@ const server = createServer(async (req, res) => {
       if (!changed.changes) return json(res, 409, { error: 'This plan changed. Refresh and try again.' });
       db.prepare('DELETE FROM runtime_policy WHERE plan=? AND env NOT IN (SELECT value FROM json_each(?))').run(match[1],JSON.stringify(plan.environments.map(e=>e.name)));
       db.prepare('DELETE FROM watches WHERE plan=?').run(match[1]);
+      db.prepare("DELETE FROM agent_jobs WHERE plan_id=? AND operation='autoscale' AND status='queued'").run(match[1]);
+      db.prepare("UPDATE runtime_policy SET settings=json_set(settings,'$.autoscale',json('false')) WHERE plan=?").run(match[1]);
       return json(res, 200, rowView(getPlan(workspace.workspaceId, match[1])));
     }
     return json(res, 404, { error: 'Not found.' });
@@ -619,6 +670,6 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(port, host, () => console.log(`VPS Launchpad at http://${host}:${server.address().port}`));
-function stop() { clearInterval(watchTimer); clearInterval(schedule);clearInterval(healthTimer); server.close(() => { db.close(); process.exit(0); }); }
+function stop() { clearInterval(capacityTimer); clearInterval(watchTimer); clearInterval(schedule);clearInterval(healthTimer); server.close(() => { db.close(); process.exit(0); }); }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

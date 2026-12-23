@@ -1,3 +1,4 @@
+import {isIPv4} from "node:net";
 import { randomBytes, randomUUID, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { teamFiles } from '../cli/deploy.mjs';
 import { jobSigner } from './job-signing.mjs';
@@ -103,7 +104,12 @@ export function agentControl(db, serviceSecret) {
           typeof d.name==='string'&&/^[a-z][a-z0-9-]{0,23}$/.test(d.name)&&['postgres','mysql','redis','mongo'].includes(d.engine)&&
           Number.isInteger(d.port)&&d.port>=1024&&d.port<=65535&&typeof d.state==='string')
           .slice(0,80).map(({name,engine,port,state})=>({name,engine,port,state})):undefined;
-        host={databases,volumes:names(report.volumes),backups:names(report.backups),reboot:report.reboot,
+        const maintenance=report.maintenance;
+        const grants=Array.isArray(maintenance?.grants)?maintenance.grants.filter(g=>g&&typeof g.id==='string'&&/^[a-f0-9]{16}$/.test(g.id)&&
+          ['rule','key'].includes(g.kind)&&isIPv4(g.source)&&typeof g.label==='string')
+          .slice(0,40).map(({id,kind,source,label})=>({id,kind,source,label:label.slice(0,64)})):undefined;
+        host={grants,updates:Number.isInteger(maintenance?.updates)?maintenance.updates:undefined,
+          security:Number.isInteger(maintenance?.security)?maintenance.security:undefined,databases,volumes:names(report.volumes),backups:names(report.backups),reboot:report.reboot,
           firewall:['Active','Inactive'].includes(report.firewall)?report.firewall:'Unknown'};
         if(Array.isArray(report.services)&&!report.unavailable)
           services=report.services.filter(s=>s&&['System','Docker'].includes(s.kind)&&typeof s.name==='string'&&typeof s.state==='string')
@@ -123,11 +129,11 @@ export function agentControl(db, serviceSecret) {
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
-  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient}) {
+  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient,kind,source,publicKey,remove}) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['stack-status','stack-redeploy','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','template-install'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['access-change','stack-status','stack-redeploy','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','template-install'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
     if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
@@ -149,7 +155,28 @@ export function agentControl(db, serviceSecret) {
       throw new Error('Enter a public age recipient.');
     if(installing&&state.host?.databases?.some(d=>d.port===port||d.name===instance))
       throw new Error('Choose an unused instance name and port.');
-    const id=randomUUID(), payload=dbAction?{instance,...(operation==='database-backup'?{recipient}:{})}:installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
+    let grant;
+    if(operation==='access-change'){
+      if(!state.host?.grants)throw new Error('Scan with the current VPS agent first.');
+      if(remove){
+        if(typeof remove!=='string'||!state.host.grants.some(g=>g.id===remove))throw new Error('Select a managed grant.');
+        grant={remove};
+      }else{
+        if(typeof source!=='string'||!isIPv4(source)||/^(0|127|169\.254)\./.test(source)||Number(source.split('.')[0])>=224)
+          throw new Error('Enter a single unicast IPv4 address.');
+        if(kind==='key'){
+          if(typeof publicKey!=='string'||!/^ssh-ed25519 [a-zA-Z0-9+/]{68}$/.test(publicKey)||
+            !Buffer.from(publicKey.slice(12),'base64').subarray(0,19).equals(Buffer.from('0000000b7373682d6564323535313900000020','hex')))
+            throw new Error('Paste a valid Ed25519 public key.');
+          grant={kind,source,publicKey};
+        }else{
+          if(kind!=='rule'||state.host.firewall!=='Active'||!Number.isInteger(port)||port<1024||port>65535||[2375,2376,3306,5432,6379,11211,27017].includes(port))
+            throw new Error('Choose an unreserved application port on an active UFW firewall.');
+          grant={kind,source,port};
+        }
+      }
+    }
+    const id=randomUUID(), payload=grant?grant:dbAction?{instance,...(operation==='database-backup'?{recipient}:{})}:installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
     if(installing&&credential!==undefined){
       if(!['postgres','mysql','redis','mongo'].includes(template)||typeof credential!=='string'||!/^[a-f0-9]{64}$/.test(credential))
         throw new Error('Invalid generated database credential.');
@@ -196,6 +223,8 @@ export function agentControl(db, serviceSecret) {
     // An interrupted execution is never automatically retried.
     db.prepare("UPDATE agent_jobs SET status='unknown',finished_at=?,result='Agent stopped reporting during execution. Inspect the VPS before retrying.' WHERE agent_id=? AND status='running' AND started_at<?")
       .run(now(), agent.id, new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());
+    db.prepare("DELETE FROM agent_jobs WHERE agent_id=? AND operation='autoscale' AND status='succeeded' AND result LIKE 'Stable%' AND finished_at<?")
+      .run(agent.id,new Date(Date.now()-86400000).toISOString());
     const running = db.prepare("SELECT id FROM agent_jobs WHERE agent_id=? AND status='running' LIMIT 1").get(agent.id);
     if (running) return null;
     const job = db.prepare("SELECT * FROM agent_jobs WHERE agent_id=? AND status='queued' ORDER BY created_at,id LIMIT 1").get(agent.id);
@@ -245,7 +274,7 @@ export function agentControl(db, serviceSecret) {
     if(!changed.changes)throw new Error('This deployment is no longer active.');
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['project-start','project-stop','project-restart','preview-cleanup','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -270,7 +299,8 @@ export function agentControl(db, serviceSecret) {
     if(operation==='deploy'&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
       const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
       if(row){
-        const {cpu,memory,root,script,database}=JSON.parse(row.settings);
+        const {cpu,memory,root,script,database,network}=JSON.parse(row.settings);
+        if(network)payload.network='pad-private-'+hash(workspace).slice(0,16)+'-'+network;
         if(database)payload.database=database;
         payload.build={root,script};
         payload.limits={cpu,memory};
@@ -288,6 +318,11 @@ export function agentControl(db, serviceSecret) {
         payload.environment={...payload.environment,branch:sha};
         payload.sourceBranch=env.branch;
       }
+    }
+    if(operation==='autoscale'){
+      const {minimum,maximum,threshold}=options;
+      payload.capacity={minimum,maximum,threshold};
+      payload.scheduledAt=Math.floor(Date.now()/1000);
     }
     if (operation === 'scale') {
       if (!Number.isInteger(options.count) || options.count < 1 || options.count > 8) throw new Error('Choose 1–8 replicas.');
@@ -339,7 +374,7 @@ export function agentControl(db, serviceSecret) {
   }
   function jobs(workspace, planId) {
     return db.prepare(`WITH recent AS (
-        SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50
+        SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? AND (operation<>'autoscale' OR status<>'succeeded' OR result NOT LIKE 'Stable%') ORDER BY created_at DESC,rowid DESC LIMIT 50
       ), releases AS (
         SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? AND operation='deploy' ORDER BY created_at DESC,rowid DESC LIMIT 25
       ) SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs

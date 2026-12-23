@@ -116,3 +116,42 @@ test('promotion is scoped to matching development and staging successes',()=>{
  assert.deepEqual(promotionCandidates(projects,'a',{...app,repository:'elsewhere/repo'},'production',history),[]);
  assert.deepEqual(promotionCandidates(projects,'a',app,'production',id=>[{...history(id)[0],status:'failed'}]),[]);
 });
+
+test('private networks are scoped and capacity decisions require fresh verified routing',async()=>{
+ const {policies}=await import('../web/policy.mjs');
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE plans(id TEXT PRIMARY KEY, workspace_id TEXT,version INTEGER,config TEXT)");
+ db.prepare("INSERT INTO plans VALUES('x','w',1,?)").run(JSON.stringify(plan));
+ const agents=agentControl(db,'local'),policy=policies(db,agents);
+ const {id}=agents.redeem(agents.enroll('w',plan.vps).enrollment);
+ const settings={cpu:1,memory:512,hour:2,minute:10,operation:'off',network:'shop'};
+ for(const change of [{minimum:0},{maximum:9},{threshold:100},{network:'host:other'},{minimum:5,maximum:4}])
+   assert.throws(()=>policy.save('x','production',{...settings,...change}));
+ policy.save('x','production',settings);
+ await policy.autoscale(async()=>{});assert.equal(agents.poll({id}),null);
+ policy.save('x','production',{...settings,autoscale:true});
+ await policy.autoscale(async()=>{throw Error("DNS")});assert.equal(agents.poll({id}),null);
+ await policy.autoscale(async()=>{});
+ const job=agents.poll({id});assert.equal(job.operation,'autoscale');
+ assert.deepEqual(job.payload.capacity,{minimum:1,maximum:3,threshold:75});
+ agents.finish({id},job.id,true,'Stable');
+ await policy.autoscale(async()=>{});assert.equal(agents.poll({id}),null);
+ agents.queue('w','x',plan,'deploy','production','');
+ assert.match(agents.poll({id}).payload.network,/^pad-private-[0-9a-f]{16}-shop$/);
+ db.close();
+});
+
+test('restricted access grants require managed state and exact source IPs',()=>{
+ const db=new DatabaseSync(':memory:');
+ const agents=agentControl(db,'local'),agent=agents.redeem(agents.enroll('w',plan.vps).enrollment);
+ const submit=fields=>agents.stackJob('w',agent.id,{operation:'access-change',kind:'rule',source:'192.0.2.5',port:8080,...fields});
+ assert.throws(()=>submit({}));
+ agents.stackJob('w',agent.id,{operation:'stack-status'});
+ agents.finish(agent,agents.poll(agent).id,true,JSON.stringify({firewall:'Active',maintenance:{grants:[]}}));
+ for(const change of [{source:'0.0.0.0/0'},{port:22},{port:3306},{kind:'key',publicKey:'private'},{remove:'123'}])
+   assert.throws(()=>submit(change));
+ submit({});const job=agents.poll(agent);
+ assert.deepEqual(job.payload,{kind:'rule',source:'192.0.2.5',port:8080});
+ assert.equal(agents.list('w')[0].host,undefined);
+ db.close();
+});
