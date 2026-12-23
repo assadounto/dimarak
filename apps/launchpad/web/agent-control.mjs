@@ -169,7 +169,18 @@ export function agentControl(db, serviceSecret) {
       payload.environment = {...env, internal: true, domain: ''};
     }
     if(operation==='routes')payload.version=options.version;
-    if (githubSource) payload.github = githubSource;
+    if (githubSource) {
+      const {sha,trigger,...github}=githubSource;
+      payload.github=github;
+      if(sha){
+        if(!/^[a-f0-9]{40}$/.test(sha))throw new Error('Invalid revision.');
+        payload.revision=sha;
+        payload.trigger=trigger;
+        // Older helpers use the branch field directly.
+        payload.environment={...payload.environment,branch:sha};
+        payload.sourceBranch=env.branch;
+      }
+    }
     if (operation === 'scale') {
       if (!Number.isInteger(options.count) || options.count < 1 || options.count > 8) throw new Error('Choose 1–8 replicas.');
       payload.count = options.count;
@@ -208,8 +219,8 @@ export function agentControl(db, serviceSecret) {
   function jobs(workspace, planId) {
     return db.prepare('SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs WHERE workspace_id=? AND plan_id=? ORDER BY created_at DESC,id DESC LIMIT 50')
       .all(workspace, planId).map(({payload,...job})=>{
-        const {environment,repository,app,appPort}=JSON.parse(payload);
-        return {...job,environment:environment.name,branch:environment.branch,domain:environment.domain,
+        const {environment,repository,app,appPort,sourceBranch,trigger}=JSON.parse(payload);
+        return {...job,environment:environment.name,branch:sourceBranch||environment.branch,trigger,domain:environment.domain,
           hostPort:environment.hostPort,appPort,app,repository};
       });
   }

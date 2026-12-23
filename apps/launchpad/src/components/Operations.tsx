@@ -1,3 +1,4 @@
+import {Releases} from "./Releases";
 import {Layers3,Globe2,LayoutDashboard,Settings2,Terminal,GitBranch,GitCommitHorizontal,ArrowUpRight,ChevronRight,Box,Server,RefreshCw,ArrowUp,Clock3,Download,Activity,FolderGit2} from "lucide-react";
 
 const tabs=[
@@ -11,7 +12,7 @@ function Badge({value}:{value:string}){
   const tone=["Online","succeeded","Ready"].includes(value)?"positive":value==="failed"?"negative":"";
   return <span className={"px-tag "+tone}><i/>{title(value)}</span>;
 }
-function History({rows,owner}:{rows?:Job[];owner:boolean}){
+function History({rows,owner,restore}:{rows?:Job[];owner:boolean;restore?:(j:Job)=>void}){
   if(!rows)return <p>Loading activity…</p>;
   if(!rows.length)return <p>No activity yet for this environment.</p>;
   return <div className="px-history">{rows.map(job=>
@@ -19,11 +20,12 @@ function History({rows,owner}:{rows?:Job[];owner:boolean}){
       <summary>
         <span className="px-job-icon">{job.operation==="deploy"?<Layers3 size={17}/>:<Terminal size={17}/>}</span>
         <div><strong>{job.operation==="deploy"?"Deployment":operations[job.operation as Operation]||job.operation}</strong>
-          <small>{job.branch} {commit(job)?" · "+commit(job)?.slice(0,7):""}</small></div>
+          <small>{job.trigger&&job.trigger+" · "}{job.branch} {commit(job)?" · "+commit(job)?.slice(0,7):""}</small></div>
         <Badge value={job.status}/><time dateTime={job.created_at}>{date(job.created_at)}</time><ChevronRight size={15}/>
       </summary>
       <div className="px-expanded"><p>{title(job.environment)} · {job.domain||"Internal only"} · {job.id.slice(0,8)}</p>
         {owner&&<pre>{job.result||(["queued","running"].includes(job.status)?"Waiting for the VPS agent…":"No output recorded.")}</pre>}
+        {restore&&commit(job)&&job.status==="succeeded"&&<button className="button secondary" onClick={()=>restore(job)}>Roll back to {commit(job)?.slice(0,7)}</button>}
       </div>
     </details>)}</div>;
 }
@@ -34,7 +36,7 @@ import { request } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
 type Job = {
   id: string;
-  operation: string;
+  operation: string;trigger?:string;
   environment: string;
   status: string;
   created_at: string;
@@ -104,11 +106,11 @@ export function ProjectPage({
       clearInterval(timer);
     };
   }, [url, revision]);
-  async function queue(operation: Operation, fields?: FormData) {
+  async function queue(operation: Operation, fields?: FormData, rollback?:Job) {
     if (
       operation === "deploy" &&
       !confirm(
-        "Deploy " + plan.repository + " (" + target.branch + ") to " + destination +
+        rollback?"Rebuild "+commit(rollback)?.slice(0,7)+" on "+destination+" with current settings? Database changes are not reversed.":"Deploy " + plan.repository + " (" + target.branch + ") to " + destination +
           " on " + plan.vps + " in " + target.name + "? This can change running services and install server software.",
       )
     )
@@ -125,7 +127,7 @@ export function ProjectPage({
     wait(true);
     notify("");
     try {
-      await request(url, { operation, environment:target.name, ...input });
+      await request(url, { operation, environment:target.name,rollback:rollback?.id, ...input });
       refresh((n) => n + 1);
       notify("Operation queued for the VPS agent.");
       select(undefined);
@@ -257,10 +259,13 @@ export function ProjectPage({
       </div>
     </div>}
     {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} check={host} liveDomain={target.routed?target.domain:live?.domain} job={current?.find(j=>j.operation==="routes")} deployHref={path("deployments")}/>}
-    {section==="deployments"&&<div className="px-grid"><section className="px-card">
+    {section==="deployments"&&<div className="px-grid"><div className="px-stack"><section className="px-card">
       <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
-      {activity(releases)}
-    </section><aside className="px-card"><h2>Deployment target</h2><strong>{destination}</strong><p>{target.branch} · {plan.vps}</p>
+      {last?.status==="running"&&<pre role="status" style={{whiteSpace:"pre-wrap"}}>{last.result||"Fetching source…"}</pre>}
+      <History rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
+    </section>
+    {owner&&<Releases key={target.name} project={project} target={target} shared={platformOwner&&plan.vps==="187.7.23.201"}/>}
+    </div><aside className="px-card"><h2>Deployment target</h2><p>For rolling updates, scale to at least two healthy replicas in Settings. Keep the same ports and hostname.</p><strong>{destination}</strong><p>{target.branch} · {plan.vps}</p>
       {owner&&!internal&&<label>Certificate email (optional)<input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
       <a className="px-link" href={path("domains")}>Check routing <ChevronRight size={15}/></a>
       {owner&&<button className="button secondary" onClick={edit}>Edit deployment settings</button>}</aside></div>}

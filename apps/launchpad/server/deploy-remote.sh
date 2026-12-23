@@ -321,6 +321,7 @@ if [[ $operation == scale ]]; then
   exit 0
 fi
 
+echo 'VPS_STAGE Preparing source'
 phase='source extraction and image build'
 build_user=${LAUNCHPAD_BUILD_USER:-launchpad-deploy}
 [[ $build_user == launchpad-deploy || $build_user == dimarak-build ]] || { echo "Invalid build user." >&2; exit 1; }
@@ -339,6 +340,7 @@ for file in Dockerfile Dockerfile.dockerignore .dockerignore; do
   fi
 done
 
+echo 'VPS_STAGE Building image'
 build_options=()
 build_values="$work/build.env"
 install -m 0600 /dev/null "$build_values"
@@ -514,6 +516,7 @@ fi
 
 publish_compose
 
+echo 'VPS_STAGE Starting services'
 phase='managed services and Prisma migrations'
 if [[ $operation == restore && $redis == 1 ]]; then
   phase='Redis data restore'
@@ -525,6 +528,7 @@ if [[ $operation == restore && $postgres == 1 ]]; then
   restore_postgres
 fi
 startup_started=$(date -u +%FT%T.%NZ)
+echo 'VPS_STAGE Checking app health'
 phase='application startup and health check'
 if (( ${#replica_ports[@]} > 1 )) && [[ -f $pending/previous.caddy &&
     $(sed -n '2p' "$pending/previous.owner") == "$domain" &&
@@ -533,6 +537,11 @@ if (( ${#replica_ports[@]} > 1 )) && [[ -f $pending/previous.caddy &&
     { [[ $proxy_kind != nginx ]] || [[ -s $nginx_cert/fullchain.pem && -s $nginx_cert/privkey.pem ]]; }; then
   touch "$pending/proxy-touched"
   for index in "${!replica_ports[@]}"; do
+    echo 'VPS_STAGE Rolling update'
+    # Ensure the pool still has healthy peers before draining each replica.
+    for peer in "${!replica_ports[@]}"; do
+      if [[ $peer != "$index" ]]; then health_on_port "${replica_ports[$peer]}"; fi
+    done
     route_replicas "$index"
     compose "$active" up -d --no-deps "$(replica_name "$index")"
     health_on_port "${replica_ports[$index]}"
@@ -545,6 +554,7 @@ else
 fi
 
 if [[ $proxy_kind != internal ]]; then
+echo 'VPS_STAGE Updating HTTPS'
 phase='proxy routing and TLS'
 touch "$pending/proxy-touched"
 if [[ $proxy_kind == nginx ]]; then

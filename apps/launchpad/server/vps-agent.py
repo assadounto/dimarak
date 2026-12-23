@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -374,6 +375,26 @@ def stack_operation(job, config):
         return False, "Stack operation failed. Check the active release and local agent logs."
 
 
+def build_events(path, stop):
+    # Only structured milestones go to the dashboard. Build commands can echo secrets.
+    seen = set()
+    with path.open(errors="replace") as stream:
+        while not stop.wait(1):
+            for _ in range(4000):
+                line = stream.readline(4096)
+                if not line:
+                    break
+                step = re.match(r"^#(\d{1,4}) (DONE|CACHED|ERROR)\b", line)
+                milestone = re.match(r"^VPS_STAGE (.{1,60})$", line)
+                event = "Build step " + " ".join(step.groups()) if step else None
+                if milestone and milestone[1] in ("Preparing source", "Building image", "Starting services",
+                                                   "Checking app health", "Updating HTTPS", "Rolling update"):
+                    event = milestone[1]
+                if event and event not in seen and len(seen) < 100:
+                    seen.add(event)
+                    print(json.dumps({"progress": event}), flush=True)
+
+
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
     if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart"):
@@ -437,13 +458,22 @@ def execute(job, config):
             scoped_token = payload.get("githubToken")
             source_config = {**config, "scopedToken": scoped_token} if scoped_token else config
             commit = github_source(repo, env["branch"], source_config, archive)
+            if payload.get("revision") and payload["revision"] != commit:
+                return False, "The requested Git revision was not returned."
             args = ["bash", str(ROOT / "deploy.sh"), *common, commit, email,
                     str(int(env.get("postgres") is True)), str(int(env.get("redis") is True)),
                     str(int(env.get("prisma") is True))]
             log = ROOT / ("job-" + job["id"] + ".log")
             with archive.open("rb") as source, log.open("wb") as output:
                 os.chmod(log, 0o600)
-                result = subprocess.run(args, stdin=source, stdout=output, stderr=subprocess.STDOUT, timeout=3600, env=runtime)
+                stop = threading.Event()
+                monitor = threading.Thread(target=build_events, args=(log,stop), daemon=True)
+                monitor.start()
+                try:
+                    result = subprocess.run(args, stdin=source, stdout=output, stderr=subprocess.STDOUT, timeout=3600, env=runtime)
+                finally:
+                    stop.set()
+                    monitor.join(2)
             return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
                                              "Deployment failed. Inspect the local agent job log on the VPS.")
         if operation == "scale":
@@ -536,6 +566,35 @@ def privileged_helper():
     print(json.dumps({"success": success, "result": result}))
 
 
+def invoke_helper(job, config):
+    with subprocess.Popen(["sudo", "-n", "--", str(ROOT / "helper")], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as process:
+        timer = threading.Timer(4000, process.kill)
+        timer.start()
+        try:
+            process.stdin.write(json.dumps(job["envelope"]))
+            process.stdin.close()
+            history, response, last = [], None, 0
+            for line in process.stdout:
+                entry = json.loads(line)
+                if "progress" in entry:
+                    history.append(time.strftime("%H:%M:%S", time.gmtime()) + " UTC  " + entry["progress"])
+                    if time.monotonic() - last >= 3:
+                        last = time.monotonic()
+                        with contextlib.suppress(OSError, ValueError):
+                            post(config["url"], "/agent/progress", {"id":config["id"],"jobId":job["id"],
+                                 "progress":"\n".join(history)}, config["credential"])
+                else:
+                    response = entry
+            if process.wait() or not response:
+                raise ValueError("No result.")
+            if history:
+                response["result"] += "\n" + "\n".join(history)
+            return response
+        finally:
+            timer.cancel()
+
+
 def run():
     config = json.loads((STATE / "config.json").read_text())
     identity = {"id": config["id"]}
@@ -551,10 +610,7 @@ def run():
                 try:
                     if not job.get("envelope"):
                         raise ValueError("A signed job is required.")
-                    result = subprocess.run(["sudo", "-n", "--", str(ROOT / "helper")],
-                                            input=json.dumps(job["envelope"]), text=True, capture_output=True,
-                                            timeout=4000, check=True)
-                    response = json.loads(result.stdout)
+                    response = invoke_helper(job,config)
                     success, output = response["success"], response["result"]
                 except Exception:
                     success, output = False, "Agent operation failed. Inspect the VPS service journal and local deployment logs."

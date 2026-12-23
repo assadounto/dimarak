@@ -187,6 +187,21 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if (!repo) throw new Error('Repository is not accessible through the connected GitHub App.');
     return (await pages('/repos/' + repo.fullName + '/branches', await userToken(workspace))).map(b => b.name);
   }
+  async function source(workspace,name,branch,inspect=false){
+    const repo=(await repositories(workspace)).find(r=>r.fullName.toLowerCase()===name.toLowerCase());
+    if(!repo)throw new Error('Connect this repository to GitHub first.');
+    const token=await userToken(workspace),base='/repos/'+repo.fullName;
+    const {sha}=await api(base+'/commits/'+encodeURIComponent(branch),token);
+    if(!/^[a-f0-9]{40}$/.test(sha))throw new Error('GitHub returned an invalid revision.');
+    if(!inspect)return {repo,sha};
+    const files=(await api(base+'/contents?ref='+sha,token)).filter(f=>f.type==='file').map(f=>f.name);
+    let pkg={};
+    if(files.includes('package.json')&&!files.includes('Dockerfile')){
+      const file=await api(base+'/contents/package.json?ref='+sha,token);
+      pkg=JSON.parse(Buffer.from(file.content,'base64').toString());
+    }
+    return {repo,sha,files,pkg};
+  }
   function appJwt(config) {
     const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
     const time = Math.floor(Date.now() / 1000);
@@ -209,5 +224,5 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     db.prepare('DELETE FROM github_states WHERE workspace_id=?').run(workspace);
     db.prepare('DELETE FROM github_connections WHERE workspace_id=?').run(workspace);
   }
-  return { status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
+  return { source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
 }

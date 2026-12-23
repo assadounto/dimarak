@@ -1,3 +1,4 @@
+import { automation,buildProfile,rollbackCommit } from './releases.mjs';
 import { routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
@@ -103,6 +104,21 @@ function validateRoutes(plan,id,workspace){
   for(const row of pending)others.push({environments:[JSON.parse(row.payload).environment]});
   validateDomains(plan,workspace.platformOwner===true,others);
 }
+async function verifyTarget(row,plan,target) {
+  for(const domain of [target.domain,...(target.aliases||[])]){
+    const status=await checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps);
+    if(!status.ready)throw new Error('Verify DNS for '+domain+' first.');
+  }
+}
+const watches=automation(db,github,async(row,plan,target,{repo,sha},stillEnabled)=>{
+  await verifyTarget(row,plan,target);
+  if(!stillEnabled()||getPlan(row.workspace_id,row.id)?.version!==row.version||pendingRoute(row.id))
+    throw new Error('Settings changed while checking GitHub.');
+  agents.queue(row.workspace_id,row.id,plan,'deploy',target.name,'',{},{
+    installationId:repo.installationId,repositoryId:repo.id,sha,trigger:'Push'});
+});
+const watchTimer=setInterval(()=>watches.tick().catch(()=>console.error('Branch check failed')),90000);
+watchTimer.unref();
 const rowView = row => ({ id: row.id, plan: JSON.parse(row.config), createdAt: row.created_at, updatedAt: row.updated_at, version: row.version });
 const getPlan = (workspaceId, id) => db.prepare('SELECT * FROM plans WHERE workspace_id=? AND id=?').get(workspaceId, id);
 const listPlans = workspaceId => db.prepare('SELECT * FROM plans WHERE workspace_id=? ORDER BY updated_at DESC').all(workspaceId).map(rowView);
@@ -160,6 +176,10 @@ const server = createServer(async (req, res) => {
         }
         if (job) job.envelope = agents.signJob(agent.id, job);
         return json(res, 200, { job });
+      }
+      if(path==='/agent/progress'&&typeof input.progress==='string'){
+        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND operation='deploy'").run(input.progress.slice(-12000),input.jobId,agent.id);
+        return json(res,changed.changes?200:409,{accepted:!!changed.changes});
       }
       if (path === '/agent/finish') {
         const accepted = agents.finish(agent, input.jobId, input.success, input.result);
@@ -276,6 +296,52 @@ const server = createServer(async (req, res) => {
       try { return json(res, agents.revoke(workspace.workspaceId, agentMatch[1]) ? 200 : 404, { revoked: true }); }
       catch (error) { return json(res, 409, { error: error.message }); }
     }
+    const releases=path.match(/^\/api\/plans\/([a-f0-9-]{36})\/releases$/);
+    if(releases&&req.method==='POST'){
+      if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});
+      const wid=workspace.workspaceId,row=getPlan(wid,releases[1]);
+      if(!row)return json(res,404,{error:'Unknown project.'});
+      try{
+        const {environment,action,pr,version}=await readBody(req);
+        const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===environment);
+        if(!target||row.version!==version)throw new Error('Refresh your project and try again.');
+        if(action==='inspect'){
+          const {files,pkg,sha}=await github.source(wid,plan.repository,target.branch,true);
+          return json(res,200,{...buildProfile(files,pkg),sha});
+        }
+        if(action==='preview'){
+          if(!workspace.platformOwner||plan.vps!=='187.7.23.201'||!Number.isSafeInteger(pr)||pr<1||pr>99999999)
+            throw new Error('PR previews require a valid pull request on the shared Dimarak server.');
+          const ref='refs/pull/'+pr+'/head';
+          const {repo,sha}=await github.source(wid,plan.repository,ref);
+          const app=plan.app.slice(0,20)+'-pr'+pr+'-'+randomBytes(4).toString('hex');
+          const domain=app+'.deploy.dimarak.com';
+          const all=listPlans(wid);
+          const used=new Set(all.flatMap(p=>p.plan.environments.map(e=>e.hostPort)));
+          let hostPort=20000;
+          while(used.has(hostPort))hostPort++;
+          const preview=normalizeWebPlan({...plan,app,environments:[{name:'production',domain,hostPort,branch:sha,homepageCheck:true}]});
+          const id=randomUUID(),date=timestamp();
+          await verifyTarget({id},preview,preview.environments[0]);
+          validateRoutes(preview,id,workspace);
+          if(listPlans(wid).some(p=>p.plan.environments.some(e=>e.hostPort===hostPort)))throw new Error('Port was just reserved. Retry.');
+          db.exec('BEGIN IMMEDIATE');
+          try{
+            db.prepare('INSERT INTO plans(id,workspace_id,config,created_at,updated_at) VALUES(?,?,?,?,?)').run(id,wid,JSON.stringify(preview),date,date);
+            agents.queue(wid,id,preview,'deploy','production','',{},{
+              installationId:repo.installationId,repositoryId:repo.id,sha,trigger:'PR #'+pr});
+            db.exec('COMMIT');
+          }catch(e){db.exec('ROLLBACK');throw e;}
+          return json(res,202,{id});
+        }
+        if(action==='enable'){
+          validateDomains(plan,workspace.platformOwner===true,[]);
+          await watches.enable(row,target);
+        }else if(action==='disable')watches.disable(row.id,environment);
+        else if(action!=='status')throw new Error('Unknown release action.');
+        return json(res,200,{watch:watches.get(row.id,environment)||null});
+      }catch(e){return json(res,400,{error:e.message});}
+    }
     const domainMatch = path.match(/^\/api\/plans\/([a-f0-9-]{36})\/domains$/);
     if (domainMatch && req.method==='POST') {
       if (workspace.role!=='owner') return json(res,403,{error:'Workspace owner required.'});
@@ -333,7 +399,12 @@ const server = createServer(async (req, res) => {
           const repository = (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
           githubSource = { installationId: repository.installationId, repositoryId: repository.id };
+          if(input.rollback){
+            githubSource.sha=rollbackCommit(agents.jobs(workspace.workspaceId,row.id),input.rollback,plan,input.environment);
+            githubSource.trigger='Rollback';
+          }
         }
+        if(input.rollback&&!githubSource)throw new Error('Connect GitHub before restoring a release.');
         if(pendingRoute(row.id)||getPlan(workspace.workspaceId,row.id)?.version!==row.version)throw new Error('Refresh after routing changes finish.');
         const id = agents.queue(workspace.workspaceId, row.id, plan, input.operation, input.environment, input.email, input, githubSource);
         return json(res, 202, { id });
@@ -412,6 +483,7 @@ const server = createServer(async (req, res) => {
       if (!getPlan(workspace.workspaceId, match[1])) return json(res, 404, { error: 'Project plan not found.' });
       const changed = db.prepare('UPDATE plans SET config=?,updated_at=?,version=version+1 WHERE workspace_id=? AND id=? AND version=?').run(JSON.stringify(plan), timestamp(), workspace.workspaceId, match[1], Number(input.version));
       if (!changed.changes) return json(res, 409, { error: 'This plan changed. Refresh and try again.' });
+      db.prepare('DELETE FROM watches WHERE plan=?').run(match[1]);
       return json(res, 200, rowView(getPlan(workspace.workspaceId, match[1])));
     }
     return json(res, 404, { error: 'Not found.' });
@@ -422,6 +494,6 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(port, host, () => console.log(`VPS Launchpad at http://${host}:${server.address().port}`));
-function stop() { server.close(() => { db.close(); process.exit(0); }); }
+function stop() { clearInterval(watchTimer); server.close(() => { db.close(); process.exit(0); }); }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
