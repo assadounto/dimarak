@@ -1,3 +1,4 @@
+import { isHostname } from '../cli/dns.mjs';
 import { createHmac } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { isIP } from 'node:net';
@@ -10,17 +11,44 @@ const managed = name => name.endsWith(suffix);
 const reserved = name => name === 'dimarak.com' || name.endsWith('.dimarak.com');
 
 export function validateDomains(plan, platformOwner, others) {
-  for (const {domain} of plan.environments) {
+  const seen=new Set();
+  for (const env of plan.environments) for(const domain of [env.domain,...(env.aliases||[])]) {
+    if(!isHostname(domain)||domain.endsWith('.')||domain===plan.vps||seen.has(domain))
+      throw new Error('Use distinct, valid domain names.');
+    seen.add(domain);
+    if(others.some(p=>p.environments.some(e=>[e.domain,...(e.aliases||[])].includes(domain))) && !internal(domain))
+      throw new Error('That domain is already assigned to another project.');
     if (internal(domain)) continue;
     if (reserved(domain)) {
       if (!managed(domain) || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain.slice(0,-suffix.length)))
         throw new Error('Use one project name under deploy.dimarak.com. Other Dimarak names are reserved.');
       if (!platformOwner || plan.vps !== sharedAddress)
         throw new Error('Dimarak subdomains require the platform owner and the shared Dimarak VPS. Use a custom domain on other servers.');
-      if (others.some(p=>p.environments.some(e=>e.domain===domain)))
-        throw new Error('That Dimarak name is already assigned. Choose a different name.');
+
     }
   }
+}
+
+export function routeChange(plan, environment, action, domain) {
+  const next=structuredClone(plan);
+  const env=next.environments.find(e=>e.name===environment);
+  if (!env || typeof domain!=='string'||internal(domain)) throw new Error('Choose a public hostname.');
+  const aliases=env.aliases||[];
+  if(action==='add'||action==='preview'){
+    if(internal(env.domain)) env.domain=domain;
+    else {
+      if(aliases.length>=19) throw new Error('Each environment supports up to 20 domains.');
+      env.aliases=[...aliases,domain];
+    }
+  } else {
+    if(!aliases.includes(domain)) throw new Error('Select a secondary domain.');
+    env.aliases=aliases.filter(name=>name!==domain);
+    if(action==='primary'){
+      env.aliases.unshift(env.domain);
+      env.domain=domain;
+    } else if(action!=='remove') throw new Error('Invalid domain action.');
+  }
+  return next;
 }
 
 export function domainInfo(secret,id,env,vps) {

@@ -39,10 +39,17 @@ export function agentControl(db, serviceSecret) {
   function stackState(workspace, agentId) {
     const history = db.prepare("SELECT operation,status,created_at,result FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' ORDER BY created_at DESC,rowid DESC LIMIT 8").all(workspace,agentId);
     const last = db.prepare("SELECT result,finished_at FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1").get(workspace,agentId);
-    let stacks = [];
+    let stacks = [], services, truncated=false;
     if (last) {
       try {
-        const data = JSON.parse(last.result);
+        const report=JSON.parse(last.result);
+        const data=report.stacks??report;
+        truncated=report.truncated===true;
+        if(Array.isArray(report.services)&&!report.unavailable)
+          services=report.services.filter(s=>s&&['System','Docker'].includes(s.kind)&&typeof s.name==='string'&&typeof s.state==='string')
+            .map(({kind,name,state,id,group,detail,ports,managed})=>({
+              kind,name,state,id,group,detail,ports,managed:kind==='Docker'&&managed===true&&/^[a-f0-9]{64}$/.test(id)
+            }));
         if (Array.isArray(data)) stacks = data.filter(s=>s && /^[a-z][a-z0-9-]{0,40}$/.test(s.name)
           && /^release\.[a-zA-Z0-9_-]+$/.test(s.release) && Array.isArray(s.services))
           .map(s=>({name:String(s.name),release:String(s.release),services:s.services.slice(0,80)
@@ -50,20 +57,24 @@ export function agentControl(db, serviceSecret) {
             .map(({name,state,health})=>({name,state,health}))}));
       } catch { /* No usable snapshot. */ }
     }
-    return {stacks, checked:last?.finished_at, history:history.map(({result,...job})=>({
+    return {stacks, services, truncated, checked:last?.finished_at, history:history.map(({result,...job})=>({
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
-  function stackJob(workspace,agentId,{operation,name,release}) {
+  function stackJob(workspace,agentId,{operation,name,release,container}) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['stack-status','stack-redeploy'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['stack-status','stack-redeploy','service-start','service-stop','service-restart'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
     if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
       throw new Error('Refresh the server before selecting a release.');
-    const id=randomUUID(), payload=operation==='stack-status'?{}:{name,release};
+    const service=operation.startsWith('service-');
+    if(service&&!state.services?.some(s=>s.managed&&s.id===container&&
+        (operation==='service-start'?['exited','created'].includes(s.state):s.state==='running')))
+      throw new Error('Refresh the inventory and select a managed app container.');
+    const id=randomUUID(), payload=service?{container}:operation==='stack-status'?{}:{name,release};
     db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,'stacks',?,?,'queued',?)")
       .run(id,workspace,agentId,operation,JSON.stringify(payload),now());
     return id;
@@ -114,17 +125,35 @@ export function agentControl(db, serviceSecret) {
     if (payload.sealedValue) { payload.value = unseal(payload.sealedValue); delete payload.sealedValue; }
     return { id: job.id, operation: job.operation, payload };
   }
-  function finish(agent, id, success, result) {
-    const row = db.prepare("SELECT payload,operation FROM agent_jobs WHERE id=? AND agent_id=? AND status='running'").get(id, agent.id);
+  function finish(agent,id,success,result){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const accepted=complete(agent,id,success,result);
+      db.exec('COMMIT');
+      return accepted;
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  function complete(agent, id, success, result) {
+    const row = db.prepare("SELECT payload,operation,plan_id,workspace_id FROM agent_jobs WHERE id=? AND agent_id=? AND status='running'").get(id, agent.id);
     if (!row) return false;
     const payload = JSON.parse(row.payload);
     delete payload.sealedValue;
     const output = row.operation === 'env-set' ? (success === true ? 'Variable saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    if(row.operation==='routes' && success===true){
+      const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
+      if(!plan) throw new Error('Project changed during routing.');
+      const config=JSON.parse(plan.config);
+      const env=config.environments.find(e=>e.name===payload.environment.name);
+      env.domain=payload.environment.domain;
+      env.aliases=payload.environment.aliases||[];
+      env.routed=true;
+      db.prepare('UPDATE plans SET config=?,version=version+1,updated_at=? WHERE id=?').run(JSON.stringify(config),now(),row.plan_id);
+    }
     return Boolean(db.prepare("UPDATE agent_jobs SET status=?,finished_at=?,result=?,payload=? WHERE id=? AND agent_id=? AND status='running'")
       .run(success === true ? 'succeeded' : 'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -139,6 +168,7 @@ export function agentControl(db, serviceSecret) {
     if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
       payload.environment = {...env, internal: true, domain: ''};
     }
+    if(operation==='routes')payload.version=options.version;
     if (githubSource) payload.github = githubSource;
     if (operation === 'scale') {
       if (!Number.isInteger(options.count) || options.count < 1 || options.count > 8) throw new Error('Choose 1–8 replicas.');

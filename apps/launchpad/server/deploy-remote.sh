@@ -27,7 +27,7 @@ if [[ ! $app =~ ^[a-z0-9][a-z0-9-]{0,39}$ ||
       ! $host_port =~ ^[0-9]{1,5}$ || ! $app_port =~ ^[0-9]{1,5}$ ||
       ! $repository =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ||
       ! $commit =~ ^[0-9a-f]{40}$ ||
-      ! $postgres =~ ^[01]$ || ! $redis =~ ^[01]$ || ! $prisma =~ ^[01]$ || ! $operation =~ ^(deploy|scale|restore)$ || ! $requested =~ ^[1-8]$ ]]; then
+      ! $postgres =~ ^[01]$ || ! $redis =~ ^[01]$ || ! $prisma =~ ^[01]$ || ! $operation =~ ^(deploy|scale|restore|routes)$ || ! $requested =~ ^[1-8]$ ]]; then
   echo "Invalid deployment settings." >&2
   exit 1
 fi
@@ -157,7 +157,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "Checking VPS software and HTTPS routing."
-if [[ $operation == scale ]]; then
+if [[ $operation == scale || $operation == routes ]]; then
   proxy_existing_only=1
   [[ -f $active && ! -L $active && -f $directory/.launchpad-owner ]] ||
     { echo "Deploy this environment once before scaling." >&2; exit 1; }
@@ -179,6 +179,43 @@ if [[ $domain == "$project.internal.invalid" ]]; then
   health_path=/
 else
   prepare_proxy
+  if [[ ${LAUNCHPAD_WEB_ROUTES:-} == 1 ]]; then
+    www_alias=''
+    [[ -z ${LAUNCHPAD_ALIASES:-} || $proxy_kind == caddy ]] || exit 1
+  fi
+fi
+
+# Only re-render the existing app's proxy fragment. Never run compose up here.
+if [[ $operation == routes ]]; then
+  owner="$directory/.launchpad-owner"
+  [[ $proxy_kind == caddy && ! -L $directory && -f $owner && ! -L $owner &&
+     ! -e $pending && ! -L $site && $(head -n 1 "$owner") == "$repository" &&
+     $(sed -n '3p' "$owner") == "$host_port" && ${LAUNCHPAD_WEB_ROUTES:-} == 1 ]] || exit 1
+  read_replica_ports "$active"
+  [[ ${replica_ports[0]} == "$host_port" ]] || exit 1
+  grep -Fq "\"127.0.0.1:$host_port:$app_port\"" "$active" || exit 1
+  old_domain=$(sed -n '2p' "$owner")
+  if [[ $old_domain == "$project.internal.invalid" ]]; then
+    [[ ! -e $site ]] || exit 1
+  else
+    [[ -f $site && $(head -c "${#old_domain}" "$site") == "$old_domain" ]] || exit 1
+    cp -p "$site" "$work/original"
+  fi
+  install -d -m 0755 -- "$site_dir"
+  connected=''
+  if [[ -n $proxy_network && $old_domain == "$project.internal.invalid" ]]; then
+    connected=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=app)
+    [[ $connected =~ ^[0-9a-f]{12}$ ]] || exit 1
+    docker network connect --alias "$project" "$proxy_network" "$connected"
+  fi
+  printf '%s\n' "$repository" "$domain" "$host_port" > "$work/owner"
+  if route_replicas && install -m 0644 "$work/owner" "$directory/.owner.next" && mv -fT "$directory/.owner.next" "$owner"; then
+    exit 0
+  fi
+  if [[ -e $work/original ]]; then cp -p "$work/original" "$site"; else rm -f -- "$site"; fi
+  write_proxy_config || true
+  if [[ -n $connected ]]; then docker network disconnect "$proxy_network" "$connected" || true; fi
+  exit 1
 fi
 if [[ $operation == restore ]]; then
   phase='restore preflight'

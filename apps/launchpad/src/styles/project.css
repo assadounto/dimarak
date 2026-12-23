@@ -103,3 +103,14 @@
   .project-page .px-identity a {font-size:12px}
   .project-page .px-mark {width:44px;height:44px}
 }
+
+.vps-card .inventory-tools,.vps-card .inventory-item {display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.vps-card .inventory-tools input {flex:1 1 210px;min-width:0}
+.vps-card .inventory-tools select {width:auto}
+.vps-card .inventory-list {max-height:520px;overflow:auto;padding-right:6px}
+.vps-card .inventory-item {border-top:1px solid #e8e8f0;padding:14px 2px;font-size:14px}
+.vps-card .inventory-item>div:first-child {flex:1 1 210px;min-width:0;overflow-wrap:anywhere}
+.vps-card .inventory-item small {display:block;color:#69677c;line-height:1.6;margin-top:4px}
+.vps-card .inventory-item .button {font-size:12px;padding:7px 12px}
+.project-page .px-host {max-width:100%;overflow-wrap:anywhere}
+.project-page .px-host>div {min-width:0}

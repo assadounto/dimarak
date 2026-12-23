@@ -32,7 +32,12 @@ route_replicas() {
     write_nginx_site https || return 1
   else
     {
-      printf '%s {\n  reverse_proxy %s' "$domain" "${route_upstreams[*]}"
+      local hosts="$domain" extra
+      for extra in ${LAUNCHPAD_ALIASES:-}; do
+        [[ $extra =~ ^[a-z0-9][a-z0-9.-]+$ ]] || return 1
+        hosts+=", $extra"
+      done
+      printf '%s {\n  reverse_proxy %s' "$hosts" "${route_upstreams[*]}"
       if (( ${#route_upstreams[@]} > 1 )); then
         printf ' {\n    lb_policy round_robin\n    health_uri %s\n  }' "$health_path"
       fi

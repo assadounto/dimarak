@@ -292,9 +292,50 @@ def stack_report(name):
     return {"name": name, "release": dest.name, "services": sorted(services, key=lambda s: s["name"])}
 
 
+def service_inventory():
+    # Select specific fields only. Docker inspect, arguments and environment can contain secrets.
+    fmt = '{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Ports}}'
+    containers = subprocess.check_output(["docker", "ps", "-a", "--no-trunc", "--format", fmt], text=True, timeout=20)
+    projects = {p["app"] + "-" + e["name"] for p in discover_projects() for e in p["environments"]}
+    items = []
+    for line in containers.splitlines():
+        fields = line.split("|")
+        if len(fields) != 7:
+            continue
+        cid, name, state, status, project, service, ports = fields
+        if not re.fullmatch("[0-9a-f]{64}", cid):
+            continue
+        allowed = project in projects and bool(re.fullmatch(r"app(_[2-8])?", service))
+        items.append(dict(kind="Docker", id=cid, name=name[:128], state=state, group=project[:80],
+                          detail=status[:80], ports=ports[:160], managed=allowed))
+    units = subprocess.check_output(["systemctl", "list-units", "--type=service", "--state=running,failed",
+                                     "--plain", "--no-legend", "--no-pager", "--full"], timeout=20, text=True)
+    for line in units.splitlines():
+        fields = line.split(None, 4)
+        if len(fields) >= 4 and fields[0].endswith(".service"):
+            items.append(dict(kind="System", name=fields[0][:128], state=fields[3], managed=False))
+    return items
+
+
+def service_action(job):
+    cid = job["payload"].get("container")
+    action = job["operation"].split("-")[1]
+    if action not in ("start", "stop", "restart") or not isinstance(cid, str) or not re.fullmatch("[0-9a-f]{64}", cid):
+        raise ValueError("Invalid service action.")
+    with open("/run/lock/vps-launchpad.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        item = next((s for s in service_inventory() if s.get("id") == cid and s["managed"]), None)
+        if not item or item["state"] not in (("exited", "created") if action == "start" else ("running",)):
+            return False
+        subprocess.run(["docker", action, cid], check=True, timeout=90, capture_output=True)
+    return True
+
+
 def stack_operation(job, config):
     approved = config.get("stacks", [])
     try:
+        if job["operation"].startswith("service-") and not service_action(job):
+            return False, "Service changed or is protected. Refresh the inventory."
         if job["operation"] == "stack-redeploy":
             name = job["payload"].get("name")
             if name not in approved:
@@ -316,14 +357,26 @@ def stack_operation(job, config):
                                         (["up","-d","--no-build","--wait","--wait-timeout","300"],400)]:
                         subprocess.run(dc + args, cwd=dest, check=True, timeout=limit, stdin=subprocess.DEVNULL,
                                        stdout=log, stderr=subprocess.STDOUT)
-        return True, json.dumps([stack_report(name) for name in approved], separators=(",",":"))
+        snapshot = {"stacks": [stack_report(name) for name in approved], "services": []}
+        try:
+            items = service_inventory()
+            budget = 54000 - len(json.dumps(snapshot))
+            for item in items:
+                budget -= len(json.dumps(item)) + 2
+                if budget < 0:
+                    snapshot["truncated"] = True
+                    break
+                snapshot["services"].append(item)
+        except (OSError, subprocess.SubprocessError):
+            snapshot["unavailable"] = True
+        return True, json.dumps(snapshot, separators=(",",":"))
     except (OSError, ValueError, subprocess.SubprocessError):
         return False, "Stack operation failed. Check the active release and local agent logs."
 
 
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
-    if operation in ("stack-status", "stack-redeploy"):
+    if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart"):
         return stack_operation(job, config)
     if operation == "discover":
         return True, json.dumps(discover_projects())
@@ -331,6 +384,12 @@ def execute(job, config):
     runtime = dict(os.environ)
     if env.get("homepageCheck") is True or env.get("internal") is True:
         runtime["LAUNCHPAD_HEALTH_PATH"] = "/"
+    aliases = env.get("aliases", [])
+    if not isinstance(aliases, list) or len(aliases) > 19 or any(
+            not isinstance(host, str) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", host)
+            for host in aliases):
+        raise ValueError("Invalid aliases.")
+    runtime.update(LAUNCHPAD_WEB_ROUTES="1", LAUNCHPAD_ALIASES=" ".join(aliases))
     common = [app, env["name"], env["domain"], str(env["hostPort"]), str(payload["appPort"]), repo]
     with tempfile.TemporaryDirectory(prefix="dimarak-job-") as directory:
         directory = Path(directory)
@@ -366,6 +425,13 @@ def execute(job, config):
                 "memoryTotalMiB": round(memory.get("MemTotal", 0) / 2**20),
                 "memoryAvailableMiB": round(memory.get("MemAvailable", 0) / 2**20)
             }, indent=2)
+        if operation == "routes":
+            result = subprocess.run(["bash", str(ROOT / "deploy.sh"), *common, "0" * 40, "", "0", "0", "0", "routes"],
+                                    env=runtime, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=180)
+            if result.returncode:
+                return False, "Routing failed. Check Caddy, the deployed project and port, then retry."
+            return True, "Updated the live Caddy routes without rebuilding the application."
         if operation == "deploy":
             archive = directory / "source.tar.gz"
             scoped_token = payload.get("githubToken")
@@ -389,7 +455,7 @@ def execute(job, config):
             previous = len(re.findall(r"^  app(?:_[1-9][0-9]*)?:$", text, re.MULTILINE))
             if not 1 <= previous <= 8:
                 raise ValueError("Could not determine the current replica count.")
-            runtime = dict(os.environ, LAUNCHPAD_PREVIOUS_REPLICAS=str(previous), LAUNCHPAD_DEPLOY_SUMMARY="1")
+            runtime = dict(runtime, LAUNCHPAD_PREVIOUS_REPLICAS=str(previous), LAUNCHPAD_DEPLOY_SUMMARY="1")
             result = subprocess.run(["bash", str(ROOT / "deploy.sh"), *common, "0" * 40, "", "0", "0", "0",
                                      "scale", str(count)], env=runtime, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
@@ -459,7 +525,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("stack-status", "stack-redeploy", "discover", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "discover", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

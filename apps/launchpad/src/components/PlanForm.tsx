@@ -12,6 +12,8 @@ type Environment = {
   hostPort: number;
   homepageCheck?: boolean;
   domain: string;
+  aliases?:string[];
+  routed?:boolean;
   branch: string;
 } & Record<keyof typeof services, boolean>;
 export type Plan = {

@@ -142,7 +142,7 @@ export function ProjectPage({
   const current=jobs?.filter(j=>j.environment===target.name);
   const releases=current?.filter(j=>j.operation==="deploy");
   const last=releases?.[0],live=releases?.find(j=>j.status==="succeeded");
-  const active=!!live && live.domain===(internal?"":target.domain) && live.app===plan.app &&
+  const active=!!live && (target.routed||live.domain===(internal?"":target.domain)) && live.app===plan.app &&
     live.repository===plan.repository && live.branch===target.branch && live.hostPort===target.hostPort && live.appPort===plan.appPort;
   const hash=commit(live);
   const state=last?.status==="succeeded"?(active?"Ready":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
@@ -194,7 +194,7 @@ export function ProjectPage({
                 </div>
               </form>
   );
-  const open=live?.domain&&live.domain===target.domain && (!owner||host.data?.expires);
+  const open=!internal&&(target.routed||live?.domain===target.domain) && (!owner||host.data?.expires);
   const deployButton=owner && (server==="Not connected"||server==="Enrollment expired"?
       <button className="button primary" onClick={connect}>Connect VPS</button>:
       <button className="button primary" disabled={busy||server!=="Online"||deploying||!jobs}
@@ -256,7 +256,7 @@ export function ProjectPage({
         </aside>
       </div>
     </div>}
-    {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} check={host} liveDomain={live?.domain} deployHref={path("deployments")}/>}
+    {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} check={host} liveDomain={target.routed?target.domain:live?.domain} job={current?.find(j=>j.operation==="routes")} deployHref={path("deployments")}/>}
     {section==="deployments"&&<div className="px-grid"><section className="px-card">
       <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
       {activity(releases)}

@@ -121,7 +121,17 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal(check.operation,'stack-status');
   const stack = {name:'demo',release:'release.valid',services:[{name:'api',state:'running',health:'healthy',private:'omit-me'}]};
   const complete = j => agentCall('/agent/finish',{id:enrolled.id,jobId:j.id,success:true,result:JSON.stringify([stack])},enrolled.credential);
-  await complete(check);
+  const container='a'.repeat(64);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:check.id,success:true,result:JSON.stringify({stacks:[stack],
+    services:[{kind:'Docker',id:container,managed:true,name:'shop',state:'running',secret:'omit-me'}]})},enrolled.credential);
+  const action={operation:'service-restart',container};
+  assert.equal((await call(stackPath,member,'POST',action)).status,403);
+  assert.equal((await call(stackPath,a,'POST',{...action,container:'b'.repeat(64)})).status,400);
+  assert.equal((await call(stackPath,a,'POST',action)).status,202);
+  const restart=await polling();
+  assert.deepEqual(restart.payload,{container});
+  await complete(restart);
+  assert.equal((await call('/api/plans/'+project.id+'/jobs',a,'POST',{operation:'routes',environment:'production'})).status,400);
   const visible = await (await call('/api/plans',a)).json();
   assert.equal(visible.agents[0].stacks[0].services[0].health,'healthy');
   assert.ok(!JSON.stringify(visible).includes('omit-me'));

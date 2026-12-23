@@ -1,4 +1,4 @@
-import { validateDomains, domainInfo, checkDomain } from './domains.mjs';
+import { routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -95,6 +95,13 @@ async function readBody(req) {
     if (Buffer.byteLength(input) > 64000) throw new Error('Request is too large.');
   }
   return JSON.parse(input);
+}
+const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation='routes' AND status IN ('queued','running')").get(id);
+function validateRoutes(plan,id,workspace){
+  const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(id).map(row=>JSON.parse(row.config));
+  const pending=db.prepare("SELECT payload FROM agent_jobs WHERE operation='routes' AND status IN ('queued','running') AND plan_id<>?").all(id);
+  for(const row of pending)others.push({environments:[JSON.parse(row.payload).environment]});
+  validateDomains(plan,workspace.platformOwner===true,others);
 }
 const rowView = row => ({ id: row.id, plan: JSON.parse(row.config), createdAt: row.created_at, updatedAt: row.updated_at, version: row.version });
 const getPlan = (workspaceId, id) => db.prepare('SELECT * FROM plans WHERE workspace_id=? AND id=?').get(workspaceId, id);
@@ -275,11 +282,28 @@ const server = createServer(async (req, res) => {
       const row=getPlan(workspace.workspaceId,domainMatch[1]);
       if (!row) return json(res,404,{error:'Project not found.'});
       try {
-        const {environment}=await readBody(req);
+        const {environment,domain,action,version}=await readBody(req);
         const plan=JSON.parse(row.config), env=plan.environments.find(e=>e.name===environment);
         if(!env) return json(res,400,{error:'Environment not found.'});
-        return json(res,200,await checkDomain(domainInfo(secret,row.id,env,plan.vps),plan.vps,true));
-      } catch {return json(res,400,{error:'DNS lookup failed. Check your records and retry.'});}
+        if(!action) {
+          const name=domain??env.domain;
+          if(![env.domain,...(env.aliases||[])].includes(name)) throw new Error('Unknown hostname.');
+          return json(res,200,await checkDomain(domainInfo(secret,row.id,{...env,domain:name},plan.vps),plan.vps,true));
+        }
+        if(version!==row.version) throw new Error('Refresh the project before editing domains.');
+        const next=routeChange(plan,environment,action,domain);
+        validateRoutes(next,row.id,workspace);
+        if(action!=='remove'){
+          const status=await checkDomain(domainInfo(secret,row.id,{...env,domain},plan.vps),plan.vps);
+          if(action==='preview')return json(res,200,status);
+          if(!status.ready)throw new Error('Verify DNS and ownership first.');
+        }
+        if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','routes') AND status IN ('queued','running')").get(row.id))
+          throw new Error('Wait for pending changes and refresh the project.');
+        validateRoutes(next,row.id,workspace);
+        const id=agents.queue(workspace.workspaceId,row.id,next,'routes',environment,'',{version});
+        return json(res,202,{id});
+      } catch(error){return json(res,400,{error:error.code?'DNS lookup failed. Check your records and retry.':error.message});}
     }
     const jobMatch = path.match(/^\/api\/plans\/([a-f0-9-]{36})\/jobs$/);
     if (jobMatch && ['GET', 'POST'].includes(req.method)) {
@@ -295,12 +319,14 @@ const server = createServer(async (req, res) => {
       try {
         const input = await readBody(req);
         const plan = JSON.parse(row.config);
+        if(input.operation==='routes')throw new Error('Use domain controls.');
         let githubSource;
         if (input.operation === 'deploy' || input.operation === 'scale') {
           const target=plan.environments.find(e=>e.name===input.environment);
           if (!target) throw new Error('Environment not found.');
           validateDomains(plan,workspace.platformOwner===true,[]);
-          const status=await checkDomain(domainInfo(secret,row.id,target,plan.vps),plan.vps);
+          const status={ready:(await Promise.all([target.domain,...(target.aliases||[])].map(domain=>
+            checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps)))).every(s=>s.ready)};
           if (!status.ready) throw new Error('Verify ownership and routing in Domains before deploying.');
         }
         if (input.operation === 'deploy' && github.status(workspace.workspaceId).configured) {
@@ -308,6 +334,7 @@ const server = createServer(async (req, res) => {
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
           githubSource = { installationId: repository.installationId, repositoryId: repository.id };
         }
+        if(pendingRoute(row.id)||getPlan(workspace.workspaceId,row.id)?.version!==row.version)throw new Error('Refresh after routing changes finish.');
         const id = agents.queue(workspace.workspaceId, row.id, plan, input.operation, input.environment, input.email, input, githubSource);
         return json(res, 202, { id });
       } catch (error) { return json(res, 400, { error: error.message }); }
@@ -335,6 +362,7 @@ const server = createServer(async (req, res) => {
       if (!getPlan(workspace.workspaceId, match[1])) return json(res, 404, { error: 'Project plan not found.' });
       let input;
       try { input = await readBody(req); } catch (error) { return json(res, 400, { error: error.message }); }
+      if(pendingRoute(match[1]))return json(res,409,{error:'Wait for routing to finish.'});
       const changed = db.prepare('DELETE FROM plans WHERE workspace_id=? AND id=? AND version=?').run(workspace.workspaceId, match[1], Number(input.version));
       if (!changed.changes) return json(res, 409, { error: 'This plan changed. Refresh and try again.' });
       return json(res, 200, { deleted: true });
@@ -345,8 +373,24 @@ const server = createServer(async (req, res) => {
       try {
         input = await readBody(req);
         plan = normalizeWebPlan(input.plan);
-        const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(match?.[1] || '').map(row=>JSON.parse(row.config));
-        validateDomains(plan,workspace.platformOwner===true,others);
+        if(match){
+          if(pendingRoute(match[1]))throw new Error('Wait for routing to finish.');
+          const old=getPlan(workspace.workspaceId,match[1]);
+          if(old){
+            const saved=JSON.parse(old.config);
+            for(const prev of saved.environments){
+              if(!prev.routed&&!prev.aliases?.length)continue;
+              const env=plan.environments.find(e=>e.name===prev.name);
+              if(!env||env.domain!==prev.domain||plan.app!==saved.app||plan.vps!==saved.vps||plan.repository!==saved.repository)
+                throw new Error('Manage live hostnames in Domains. Keep the same VPS, repository and project name.');
+              env.aliases=prev.aliases;
+              env.routed=true;
+            }
+          }
+        }
+        if(req.method==='POST'&&input.discoveryId&&listPlans(workspace.workspaceId).some(p=>p.plan.app===plan.app&&p.plan.vps===plan.vps))
+          return json(res,409,{error:'This project is already in the workspace.'});
+        validateRoutes(plan,match?.[1]||'',workspace);
       }
       catch (error) { return json(res, 400, { error: error.message }); }
       if (req.method === 'POST') {
