@@ -109,7 +109,7 @@ export async function checkDomain(info,vps,checkTLS=false,resolver=new Resolver(
   const ready=pointsHere && verified;
   const ip=actual.find(publicAddress);
   const expires=checkTLS && ready && ip ? await certificate(info.domain,ip) : null;
-  return {...info,pointsHere,verified,ready,expires};
+  return {...info,pointsHere,verified,ready,expires,addresses:actual.slice(0,8),checkedAt:new Date().toISOString()};
 }
 
 export function providerFor(workspace,info,config=process.env){

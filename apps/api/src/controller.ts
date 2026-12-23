@@ -213,6 +213,11 @@ export class PlatformController {
     this.appAccess.authorize(slug, req.headers.authorization);
     return this.appAccess.checkWorkspace(slug, objectBody(body).workspaceId);
   }
+  @Post("workspaces/:id/members/:member") async changeMember(
+    @Req() req: Request, @Param("id") id: string, @Param("member") member: string, @Body() body: unknown,
+  ) {
+    return this.accounts.changeMember(await this.user(req),id,member,objectBody(body));
+  }
   @Post("workspaces/:id/invites") async invite(
     @Req() req: Request,
     @Param("id") id: string,

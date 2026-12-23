@@ -35,9 +35,29 @@ function History({rows,owner,restore}:{rows?:Job[];owner:boolean;restore?:(j:Job
 }
 import { Domains, CopyValue, useHostname } from "./Domains";
 import { serverState, type Agent } from "./Servers";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
+export function BuildMonitor({status,result}:{status:string;result?:string}){
+  const log=useRef<HTMLPreElement>(null);
+  const follow=useRef(true);
+  useEffect(()=>{
+    const el=log.current;
+    if(el&&follow.current)el.scrollTop=el.scrollHeight;
+  },[result,status]);
+  const step=status==="queued"?0:status==="running"?1:2;
+  return <div className="build-monitor">
+    <div className="px-bar"><strong>Deployment log</strong><small role="status">{status}</small></div>
+    <div className="build-track" data-state={status} aria-hidden="true">
+      {["Queued","Running","Finished"].map((label,i)=><span key={label} className={i<=step?"reached":""}>{label}</span>)}
+    </div>
+    <pre ref={log} tabIndex={0} aria-label="Latest deployment output" onScroll={e=>{
+      const el=e.currentTarget;
+      follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<24;
+    }}>{result||(step===0?"Waiting for a runner…":step===1?"Waiting for output…":"No output recorded.")}</pre>
+  </div>
+}
+
 type Job = {
   id: string;
   cancelling?:boolean;operation: string;trigger?:string;
@@ -313,11 +333,14 @@ export function ProjectPage({
     {section==="deployments"&&<div className="px-grid"><div className="px-stack"><section className="px-card">
       <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
       {!!releases?.length&&<p>{releases.filter(j=>j.status==="succeeded").length} successful · {releases.filter(j=>j.status==="failed").length} failed · {releases.length} recent deployments</p>}
-      {owner&&last&&["running","queued"].includes(last.status)&&<div className="px-row">
+      {last&&<BuildMonitor key={last.id} status={last.status} result={last.result}/>}
+      {owner&&last&&<div className="build-actions">
+      {["running","queued"].includes(last.status)&&<div className="px-row">
         <button className="button secondary" disabled={busy||last.cancelling} onClick={()=>cancel(last)}><Square size={14}/>{last.cancelling?"Cancellation requested":"Cancel deployment"}</button>
         <small>Stops before activation if the build is still in progress.</small></div>}
       {owner&&last&&["failed","cancelled"].includes(last.status)&&<button className="button secondary" disabled={busy||deploying||server!=="Online"} onClick={()=>queue("deploy")}><RotateCw size={15}/>Retry latest on {target.branch}</button>}
-      {last?.status==="running"&&<pre role="status" style={{whiteSpace:"pre-wrap"}}>{last.result||"Fetching source…"}</pre>}
+      {last.status==="succeeded"&&<small>Deployment complete. See release history below.</small>}
+      </div>}
       <History rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
     </section>
     {owner&&<Releases latest={current?.find(j=>j.operation==="build-check")} refresh={()=>refresh(n=>n+1)} key={target.name+project.version} project={project} target={target} shared={platformOwner&&plan.vps==="187.7.23.201"}/>}

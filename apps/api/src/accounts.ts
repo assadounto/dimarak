@@ -334,14 +334,14 @@ export class Accounts {
     const invites =
       workspace.role === "owner"
         ? await this.db.query(
-            "SELECT digest AS id,email,created_at,expires_at,accepted_at FROM invitations WHERE workspace_id=$1 AND accepted_at IS NULL AND expires_at>now() ORDER BY created_at DESC",
+            "SELECT digest AS id,email,role,created_at,expires_at,accepted_at FROM invitations WHERE workspace_id=$1 AND accepted_at IS NULL AND expires_at>now() ORDER BY created_at DESC",
             [workspace.id],
           )
         : [];
     const daily = await this.db.query(
       `SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
         count(*) FILTER (WHERE label LIKE '% preview enabled')::int AS apps,
-        count(*) FILTER (WHERE label LIKE 'Invitation created for %' OR label LIKE '% joined the workspace')::int AS team,
+        count(*) FILTER (WHERE label LIKE 'Team access %' OR label LIKE 'Invitation created for %' OR label LIKE '% joined the workspace')::int AS team,
         count(*)::int AS total
        FROM activity WHERE workspace_id=$1
          AND created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') - interval '29 days') AT TIME ZONE 'UTC'
@@ -401,24 +401,52 @@ export class Accounts {
     });
     return { enabled: true };
   }
-  async invite(account: Account, id: string, input: Record<string, unknown>) {
-    await this.membership(account, id, true);
-    const email = emailAddress(input.email);
-    const existing = await this.db.query(
-      "SELECT 1 FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND lower(a.email)=$2",
-      [id, email],
-    );
-    if (existing.length)
-      throw new ConflictException("This person is already a member.");
-    const token = randomBytes(32).toString("base64url");
-    await this.db.transaction(async (tx) => {
-      await tx.query(
-        "INSERT INTO invitations(digest,workspace_id,email,created_by,expires_at) VALUES($1,$2,$3,$4,now()+interval '7 days')",
-        [digest(token), id, email, account.id],
-      );
-      await activity(tx, id, `Invitation created for ${email}`);
+  private async lockTeam(tx: Queryable, id: string, actor: string) {
+    await tx.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [id]);
+    const [owner] = await tx.query("SELECT 1 FROM memberships WHERE workspace_id=$1 AND account_id=$2 AND role='owner'", [id,actor]);
+    if (!owner) throw new ForbiddenException("Workspace owner access is required.");
+  }
+
+  async changeMember(account: Account, id: string, member: string, input: Record<string, unknown>) {
+    const role=input.role;
+    if (role!=="member" && role!=="owner" && role!=="remove")
+      throw new BadRequestException("Choose a valid workspace role.");
+    return this.db.transaction(async tx=>{
+      await this.lockTeam(tx,id,account.id);
+      if(member===account.id) throw new ConflictException("Another owner must change your access.");
+      const [target]=await tx.query<{role:string;email:string}>(
+        "SELECT m.role,a.email FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND m.account_id=$2",[id,member]);
+      if(!target) throw new NotFoundException("Workspace member not found.");
+      if(input.previous!==target.role) throw new ConflictException("Access changed. Refresh the team first.");
+      if(role==="remove" && target.role==="owner")throw new ConflictException("Change this owner to Member before removing them.");
+      if(role===target.role)return {role};
+      if(role==="remove"){
+        await tx.query("DELETE FROM memberships WHERE workspace_id=$1 AND account_id=$2",[id,member]);
+        for(const table of ["app_grants","app_launches"])
+          await tx.query("DELETE FROM "+table+" WHERE workspace_id=$1 AND session_digest IN (SELECT digest FROM sessions WHERE account_id=$2)",[id,member]);
+      }else{
+        await tx.query("UPDATE memberships SET role=$3 WHERE workspace_id=$1 AND account_id=$2",[id,member,role]);
+      }
+      if(target.role==="owner")await tx.query("DELETE FROM invitations WHERE workspace_id=$1 AND created_by=$2 AND accepted_at IS NULL",[id,member]);
+      await activity(tx,id,"Team access · "+account.email+" changed "+target.email+" from "+target.role+" to "+(role==="remove"?"removed":role));
+      return {role};
     });
-    return { token, email };
+  }
+
+  async invite(account: Account, id: string, input: Record<string, unknown>) {
+    const role=input.role===undefined?"member":input.role;
+    if(role!=="member" && role!=="owner")throw new BadRequestException("Choose Member or Owner.");
+    const email=emailAddress(input.email);
+    const token=randomBytes(32).toString("base64url");
+    await this.db.transaction(async tx=>{
+      await this.lockTeam(tx,id,account.id);
+      const existing=await tx.query("SELECT 1 FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=$1 AND lower(a.email)=$2",[id,email]);
+      if(existing.length)throw new ConflictException("This person is already a member.");
+      await tx.query("DELETE FROM invitations WHERE workspace_id=$1 AND lower(email)=$2 AND accepted_at IS NULL",[id,email]);
+      await tx.query("INSERT INTO invitations(digest,workspace_id,email,created_by,expires_at,role) VALUES($1,$2,$3,$4,now()+interval '7 days',$5)",[digest(token),id,email,account.id,role]);
+      await activity(tx,id,"Invitation created for "+email+" · "+role+" by "+account.email);
+    });
+    return {token,email,role};
   }
   async revokeInvite(account: Account, id: string, inviteId: string) {
     await this.membership(account, id, true);
@@ -432,8 +460,12 @@ export class Accounts {
     if (typeof token !== "string" || token.length > 100)
       throw new BadRequestException("Invalid invitation.");
     return this.db.transaction(async (tx) => {
-      const [invite] = await tx.query<{ workspace_id: string; email: string }>(
-        "UPDATE invitations SET accepted_at=now() WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() RETURNING workspace_id,email",
+      const [source]=await tx.query<{workspace_id:string;created_by:string}>(
+        "SELECT workspace_id,created_by FROM invitations WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now()",[digest(token),account.email.toLowerCase()]);
+      if(!source)throw new BadRequestException("Invalid or expired invitation.");
+      await this.lockTeam(tx,source.workspace_id,source.created_by);
+      const [invite] = await tx.query<{ workspace_id: string; email: string; role:string }>(
+        "UPDATE invitations SET accepted_at=now() WHERE digest=$1 AND email=$2 AND accepted_at IS NULL AND expires_at>now() RETURNING workspace_id,email,role",
         [digest(token), account.email.toLowerCase()],
       );
       if (!invite)
@@ -442,7 +474,7 @@ export class Accounts {
         );
       await tx.query(
         "INSERT INTO memberships(workspace_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-        [invite.workspace_id, account.id, "member"],
+        [invite.workspace_id, account.id, invite.role],
       );
       await activity(
         tx,

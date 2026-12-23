@@ -20,24 +20,35 @@ export function Team({
   mutate,
   flash,
 }: Props) {
+  function change(member:ConsoleProps["data"]["members"][number],role:string){
+    if(role===member.role)return;
+    const warning=role==="owner"?"Owners can manage people, applications, deployments and credentials.":
+      role==="remove"?"They will lose access to this workspace and its applications.":"They will lose owner permissions and their pending invitations will be revoked.";
+    if(!confirm((role==="remove"?"Remove "+member.email+" from "+workspace.name:"Change "+member.email+" to "+role+" in "+workspace.name)+"? "+warning))return;
+    void mutate(async()=>{
+      await request("/workspaces/"+workspace.id+"/members/"+member.id,"POST",{role,previous:member.role});
+      await load(workspace.id);
+      flash(role==="remove"?"Workspace access removed.":"Workspace role updated.");
+    });
+  }
   return (
     <>
       <Heading
         title="Team & access"
-        description={`Manage people and invitations in ${workspace.name}.`}
+        description={`Manage people and invitations in ${workspace.name}. Owners can manage apps, credentials and team access. Members can use enabled apps.`}
       >
         {owner && (
           <button className="button primary" onClick={() => openDialog({ type: "invite" })}>
-            <Plus size={17} /> Invite member
+            <Plus size={17} /> Invite teammate
           </button>
         )}
       </Heading>
       <Panel
         title="Members"
         className="table-panel"
-        meta={<span className="small-note">{data.members.length} total</span>}
+        meta={<span className="small-note">{data.members.length} total · {data.members.filter(m=>m.role==='owner').length} owners</span>}
       >
-        <DataTable columns={["Name", "Email address", "Role", "Joined"]}>
+        <DataTable columns={["Name", "Email address", "Role", "Joined",...(owner?["Access"]:[])]}>
           {data.members.map((member) => (
             <tr key={member.id}>
               <td>
@@ -51,9 +62,13 @@ export function Team({
               </td>
               <td>{member.email}</td>
               <td>
-                <span className="role-badge">{member.role}</span>
+                {owner&&member.id!==account.id?<select aria-label={"Role for "+member.email} value={member.role} disabled={busy}
+                  onChange={e=>change(member,e.target.value)} style={{minWidth:130,padding:"7px 10px",borderRadius:8,border:"1px solid var(--line)",background:"transparent",color:"inherit"}}>
+                  <option value="member">Member</option><option value="owner">Owner</option>
+                </select>:<span className="role-badge">{member.role}</span>}
               </td>
               <td>{date(member.created_at)}</td>
+              {owner&&<td>{member.id!==account.id&&member.role==="member"&&<button className="button compact secondary" disabled={busy} onClick={()=>change(member,"remove")}>Remove</button>}</td>}
             </tr>
           ))}
         </DataTable>
@@ -65,10 +80,10 @@ export function Team({
           meta={<span className="small-note">{data.invites.length} pending</span>}
         >
           {data.invites.length ? (
-            <DataTable columns={["Email address", "Expires", "Status", ""]}>
+            <DataTable columns={["Email address", "Role", "Expires", "Status", ""]}>
               {data.invites.map((invite) => (
                 <tr key={invite.id}>
-                  <td>{invite.email}</td>
+                  <td>{invite.email}</td><td><span className="role-badge">{invite.role||'member'}</span></td>
                   <td>{date(invite.expires_at)}</td>
                   <td>
                     <Status tone="amber">Pending</Status>

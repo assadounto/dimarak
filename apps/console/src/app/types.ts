@@ -32,7 +32,7 @@ export type Member = {
   role: string;
   created_at: string;
 };
-export type Invitation = { id: string; email: string; expires_at: string };
+export type Invitation = { role: Workspace['role']; id: string; email: string; expires_at: string };
 export type Activity = { id: string; label: string; created_at: string };
 export type DailyActivity = { day: string; total: number; apps: number; team: number };
 export type Dashboard = {

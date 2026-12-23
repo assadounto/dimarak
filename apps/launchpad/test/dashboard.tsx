@@ -4,7 +4,11 @@ import {renderToStaticMarkup as render} from "react-dom/server";
 import assert from "node:assert/strict";
 import {Marketplace} from "../src/components/Marketplace";
 import {Servers} from "../src/components/Servers";
-import {ProjectPage} from "../src/components/Operations";
+import {ProjectPage,BuildMonitor} from "../src/components/Operations";
+for(const status of ["queued","running","succeeded","failed","cancelled"]){
+  const html=render(<BuildMonitor status={status} result={"<long>"+ "x".repeat(5000)}/>);
+  assert.ok(html.includes("build-monitor")&&html.includes("&lt;long&gt;")&&html.includes(">"+status+"<"));
+}
 const now=new Date().toISOString();
 const agent={id:"local",address:"187.7.23.201",pending:false,lastSeen:now,checked:now,services:[],samples:[{
   cpu:8,memory:50,memoryGiB:4,disk:25,diskGiB:80,uptime:600,rx:112,tx:200,tick:Date.now()

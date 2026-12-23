@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS invitations (
   email text NOT NULL, created_by text NOT NULL REFERENCES accounts(id),
   expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), accepted_at timestamptz
 );
+ALTER TABLE invitations ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'member' CHECK (role IN ('member','owner'));
 CREATE TABLE IF NOT EXISTS activity (
   id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id),
   label text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()

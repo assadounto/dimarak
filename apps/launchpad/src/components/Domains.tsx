@@ -1,10 +1,10 @@
 import {useEffect,useState, type FormEvent} from "react";
-import {Check,Copy,Globe2,LockKeyhole,RefreshCw,ShieldCheck,ArrowUpRight,Plus,Network,ChevronRight} from "lucide-react";
+import {Check,Clock3,CircleCheck,CircleAlert,Copy,Globe2,LockKeyhole,RefreshCw,ShieldCheck,ArrowUpRight,Plus,Network,ChevronRight} from "lucide-react";
 import {request} from "../../../../packages/ui/Dashboard";
 import {type Project,type Plan} from "./PlanForm";
 
 type Env=Plan["environments"][number];
-type Result={provider?:boolean;domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
+type Result={addresses?:string[];checkedAt?:string;provider?:boolean;domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
   records:{type:string;name:string;value:string}[]};
 const suffix=".deploy.dimarak.com";
 
@@ -18,26 +18,52 @@ export function CopyValue({value,label}:{value:string;label:string}){
 }
 
 export function useHostname(project:Project,target:Env,enabled:boolean,release?:string){
-  const [entry,set]=useState<{key:string;data?:Result;error?:string}>();
+  const [entry,set]=useState<{key:string;identity:string;data?:Result;error?:string}>();
   const [tick,bump]=useState(0);
-  const key=[project.id,project.version,target.name,target.domain,tick,release].join("/");
+  const identity=[project.id,project.version,target.name,target.domain,project.plan.vps].join("/");
+  const key=[identity,tick,release].join("/");
   useEffect(()=>{
     if(!enabled)return;
     let alive=true;
     request<Result>("/api/plans/"+project.id+"/domains",{environment:target.name,domain:target.domain})
-      .then(data=>{if(alive&&data.domain===target.domain)set({key,data});})
-      .catch(err=>{if(alive)set({key,error:err.message});});
+      .then(data=>{if(alive&&data.domain===target.domain)set({key,identity,data});})
+      .catch(err=>{if(alive)set(old=>({key,identity,data:old?.identity===identity?old.data:undefined,error:err.message}));});
     return ()=>{alive=false;};
   },[enabled,key,project.id,target.domain,target.name]);
   const current=entry?.key===key?entry:undefined;
-  return {data:current?.data,error:current?.error,checking:enabled&&!current,recheck:()=>bump(n=>n+1)};
+  return {data:enabled&&entry?.identity===identity?entry.data:undefined,error:current?.error,checking:enabled&&!current,recheck:()=>bump(n=>n+1)};
 }
 
 function Records({data}:{data?:Result}){
   if(!data?.records.length)return null;
-  return <div className="px-stack"><p>Add both records at your DNS provider. Keep the TXT record for future verification.</p>
-    {data.records.map(r=><div className="px-record" key={r.type}><b>{r.type}</b>
-      {[r.name,r.value].map((v,i)=><div key={i}><small>{i?"Value":"Name"}</small><div className="px-row"><code>{v}</code><CopyValue value={v} label={r.type+(i?" value":" name")}/></div></div>)}</div>)}
+  return <div className="dns-records">
+    <p>Use the records below at your DNS provider. Keep the TXT record after verification.</p>
+    {data.records.map(r=>{
+      const ok=r.type==="TXT"?data.verified:data.pointsHere;
+      return <div className="dns-record" key={r.type}>
+        <div className="px-bar"><strong>{r.type} record</strong><small>{ok?"Verified":"Check this record"}</small></div>
+        {[r.name,r.value].map((v,i)=><div className="dns-field" key={i}><small>{i?"Value":"Name"}</small>
+          <code>{v}</code><CopyValue value={v} label={r.type+(i?" value":" name")}/></div>)}
+      </div>
+    })}
+  </div>
+}
+
+function StatusRows({data,name,vps,checking,error,preview=false}:{data?:Result;name:string;vps:string;checking:boolean;error?:string;preview?:boolean}){
+  const managed=name.endsWith(suffix);
+  const rows:[string,boolean|undefined,string][]=[
+    ["DNS routing",data?.pointsHere,data?.pointsHere?"Points to "+vps:data?.addresses?.length?"Found "+data.addresses.join(", ")+" · Expected "+vps:"Waiting for "+vps],
+    ...(!managed?[["Ownership",data?.verified,data?.verified?"TXT verified":"Add the TXT record"] as [string,boolean|undefined,string]]:[]),
+    ...(!preview?[["HTTPS",!!data?.expires,data?.expires?"Valid until "+new Date(data.expires).toLocaleDateString():"Certificate pending"] as [string,boolean,string]]:[])
+  ];
+  return <div className="dns-report" aria-busy={checking}>
+    {rows.map(([title,ok,text])=>{
+      const Icon=title==="HTTPS"?ShieldCheck:title==="Ownership"?LockKeyhole:Network;
+      const State=ok?CircleCheck:!data||title==="HTTPS"?Clock3:CircleAlert;
+      return <div className="dns-step" key={title}><strong><Icon size={16}/>{title}</strong>
+        <span className={ok?"confirmed":""}><State size={15}/><span title={text}>{data?text:checking?"Checking…":"Unavailable"}</span></span></div>
+    })}
+    <small role="status">{checking?data?"Refreshing · Previous results shown":"Checking DNS…":error?"Check failed · Retry to update":data?.checkedAt?"Last checked "+new Date(data.checkedAt).toLocaleTimeString():""}</small>
   </div>
 }
 
@@ -56,26 +82,21 @@ function Host({project,target,owner,check,liveDomain,name,busy,apply}:Props&{
       <div className="px-host"><span className="px-icon"><Globe2/></span><div><strong>{name}</strong>
         <p>{name.endsWith(suffix)?"Dimarak subdomain":"Custom domain"} · {primary?"Primary":target.redirect?"Redirect to primary":"Alias"}</p></div>
         <CopyValue value={"https://"+name} label="URL"/></div>
-      {owner&&<span className={"px-tag "+(active&&data?.expires?"positive":"")}>
+      {owner&&<span className={"px-tag dns-badge "+(active&&data?.expires?"positive":"")}>
         {checking?"Checking…":error?"Unavailable":!data?.ready?"Check DNS":!active?"Awaiting deployment":data.expires?"HTTPS active":"Awaiting HTTPS"}</span>}
     </div>
     {owner&&data?.expires&&Date.parse(data.expires)-Date.now()<14*86400000&&<p role="alert">Certificate expires within 14 days. Check DNS and Caddy renewal.</p>}
     {owner&&details&&<>
-      <div className="px-checks">{[
-        ["DNS routing",data?.pointsHere,"Points to "+project.plan.vps,"Waiting for "+project.plan.vps],
-        ...(!name.endsWith(suffix)?[["Ownership",data?.verified,"TXT verified","Add the TXT record"]]:[]),
-        ["HTTPS",!!data?.expires,"Valid until "+(data?.expires?new Date(data.expires).toLocaleDateString():""),"Awaiting certificate"]
-      ].map(([title,ok,yes,no])=><div key={String(title)}><span className="px-row">{title==="HTTPS"?<ShieldCheck size={17}/>:<Network size={17}/>}{title}</span>
-        <span className={"px-tag "+(ok?"positive":"")}>{checking?"Checking…":error?"Unavailable":ok?yes:no}</span></div>)}</div>
-      <Records data={data}/>
+      <StatusRows {...{data,name,checking,error}} vps={project.plan.vps}/>
+      {!name.endsWith(suffix)&&<details className="dns-sheet"><summary>DNS records and setup</summary><Records data={data}/></details>}
       {error&&<p role="alert">{error}</p>}
     </>}
     {owner&&<div className="px-row">
       <button className="button secondary" onClick={()=>show(!details)}>{details?"Hide details":"DNS details"}</button>
-      <button className="button secondary" disabled={checking} onClick={recheck}><RefreshCw size={15}/>Recheck</button>
+      <button className="button secondary dns-recheck" disabled={checking} onClick={recheck}><RefreshCw className={checking?"dns-spin":""} size={15}/>{checking?"Checking…":"Recheck DNS"}</button>
       {active&&data?.expires&&<a className="button secondary" href={"https://"+name} target="_blank" rel="noreferrer">Visit <ArrowUpRight size={15}/></a>}
       {!primary&&<>
-        <button className="button secondary" disabled={busy||!data?.ready} onClick={()=>apply("primary",name)}>Make primary</button>
+        <button className="button secondary" disabled={busy||checking||!!error||!data?.ready} onClick={()=>apply("primary",name)}>Make primary</button>
         <button className="button danger" disabled={busy} onClick={()=>{if(confirm("Remove "+name+" from this project? It will stop serving the app."))apply("remove",name)}}>Remove</button>
       </>}
     </div>}
@@ -96,6 +117,7 @@ export function Domains(props:Props){
   const [custom,setCustom]=useState("");
   const [problem,fail]=useState("");
   const [saving,wait]=useState(false);
+  const [actionName,actionSet]=useState("");
   const [preview,setPreview]=useState<Result>();
   const [queued,setQueued]=useState("");
   const next=mode==="managed"?label.trim()+suffix:custom.trim().toLowerCase().replace(/\.$/,"");
@@ -104,12 +126,12 @@ export function Domains(props:Props){
   const ready=preview?.domain===next&&preview.ready;
   useEffect(()=>{if(queued===job?.id&&job.status==="succeeded")void refreshProject()},[queued,job?.id,job?.status]);
   async function apply(action:string,domain:string){
-    fail("");wait(true);
+    fail("");wait(true);actionSet(action);
     try{
       const result=await request<Result&{id:string}>("/api/plans/"+id+"/domains",{environment:target.name,domain,action,version,redirect,rules});
       if(action==="preview"||action==="dns")setPreview(result);
       else {setQueued(result.id);edit(false);}
-    }catch(e){fail((e as Error).message);}
+    }catch(e){fail((e as Error).message);if(action==="add")setPreview(undefined);}
     finally{wait(false);}
   }
   function submit(event:FormEvent<HTMLFormElement>){
@@ -125,13 +147,21 @@ export function Domains(props:Props){
       </div>
       {owner&&!editing&&!internal&&!target.domain.endsWith(suffix)&&!target.aliases?.includes(pair)&&
         <button disabled={busy} className="button secondary" onClick={()=>{choose("custom");setCustom(pair);edit(true);void apply("preview",pair)}}>Configure {pair}</button>}
-      {editing&&<form className="px-stack" onSubmit={submit}>
+      {editing&&<form className="px-stack dns-editor" onSubmit={submit}>
         <div className="px-row">{canManage&&<button type="button" className="px-choice" aria-pressed={mode==="managed"} onClick={()=>choose("managed")}>Dimarak subdomain</button>}
           <button type="button" className="px-choice" aria-pressed={mode==="custom"} onClick={()=>choose("custom")}>Custom domain</button></div>
         {mode==="managed"?<label>Project name<div className="px-suffix"><input required maxLength={63} value={label} onChange={e=>setLabel(e.target.value.toLowerCase())}/><span>{suffix}</span></div></label>:
           <label>Hostname<input placeholder="shop.example.com" required maxLength={253} value={custom} onChange={e=>setCustom(e.target.value)}/></label>}
-        {preview?.domain===next&&<><p>{ready?"DNS verified. Connect to the running application.":"DNS verification pending. Check the records and try again."}</p><Records data={preview}/>{!ready&&preview.provider&&<button className="button secondary" disabled={busy} type="button" onClick={()=>{if(confirm("Create the missing records shown above in Cloudflare for "+next+"?"))void apply("dns",next)}}>Create missing records in Cloudflare</button>}</>}
-        <div className="px-row"><button className="button primary" disabled={busy}>{saving?"Checking…":ready?"Connect domain":"Verify DNS"}</button>
+        <div className="dns-preview" tabIndex={0} aria-label="DNS verification results">
+          {preview?.domain===next?<><StatusRows name={next} vps={plan.vps} data={preview} preview checking={saving&&actionName==="preview"} error={problem}/>
+            <p>{ready?"Ready to connect. HTTPS will be requested automatically.":"DNS changes can take time. Check the records below and verify again."}</p>
+            {!ready&&preview.provider&&<button className="button secondary" disabled={busy} type="button" onClick={()=>{if(confirm("Create the missing records shown below in Cloudflare for "+next+"?"))void apply("dns",next)}}>Create missing records in Cloudflare</button>}
+            <Records data={preview}/></>:<div className="dns-placeholder">
+            {saving?<RefreshCw className="dns-spin" size={22}/>:<Globe2 size={22}/>}
+            <strong>{saving?"Checking DNS…":"Verify your hostname"}</strong>
+            <p>{saving?"Looking up routing and ownership.":mode==="managed"?"Check that your subdomain points to this VPS.":"Verify DNS to see the routing and ownership records you need."}</p></div>}
+        </div>
+        <div className="px-row"><button className="button primary dns-submit" disabled={busy}>{saving?(actionName==="add"?"Connecting…":actionName==="dns"?"Creating…":"Checking…"):ready?"Connect domain":preview?.domain===next?"Recheck DNS":"Verify DNS"}</button>
           <button type="button" className="button secondary" disabled={saving} onClick={()=>{edit(false);fail("");setPreview(undefined)}}>Cancel</button></div>
       </form>}
       {problem&&<p className="form-error" role="alert">{problem}</p>}

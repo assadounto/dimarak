@@ -83,7 +83,7 @@ function RevisionPicker({project,target,latest,refresh,automatic}:{
         <button className="button primary" disabled={pending||automatic||!sha} onClick={()=>run("deploy")}>Deploy {sha.slice(0,8)}</button></div>
       {automatic&&<small>Disable auto-deploy to deploy a selected commit manually.</small>}
     </>}
-    {latest&&<p style={{overflowWrap:"anywhere"}}>Last test · {latest.status} {latest.result}</p>}
+    {latest&&<div className="build-monitor"><strong>Last test · {latest.status}</strong><pre tabIndex={0}>{latest.result||"No output yet."}</pre></div>}
     {message&&<p role="status">{message}</p>}
   </section>
 }

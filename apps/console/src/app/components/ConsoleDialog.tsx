@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowRight, ExternalLink, LockKeyhole, Search, ShieldCheck, Users } from "lucide-react";
 import type { ConsoleProps, Dialog } from "../types";
 import { request } from "../request";
@@ -47,13 +48,14 @@ export function ConsoleDialog({
   setSearch,
   setCreatedLink,
 }: Props) {
+  const [inviteRole,setInviteRole]=useState("member");
   return (
     <Modal
       title={
         dialog.type === "workspace"
           ? "Create workspace"
           : dialog.type === "invite"
-            ? "Invite a member"
+            ? "Invite a teammate"
             : dialog.type === "search"
               ? "Search Dimarak"
               : dialog.product?.name || "Application"
@@ -122,6 +124,7 @@ export function ConsoleDialog({
             onSubmit={(event) => {
               event.preventDefault();
               const body = Object.fromEntries(new FormData(event.currentTarget));
+              if(body.role==="owner"&&!confirm("Give "+body.email+" full owner access to "+workspace.name+"? They can manage people, deployments and credentials."))return;
               void mutate(async () => {
                 const result = await request<{ token: string }>(
                   `/workspaces/${workspace.id}/invites`,
@@ -133,13 +136,18 @@ export function ConsoleDialog({
               });
             }}
           >
-            <p>Create a secure invitation link for a teammate.</p>
+            <p>Links expire after seven days. A new link replaces any pending invitation for this email.</p>
             <label>
               Email address
               <input type="email" name="email" placeholder="team@example.com" autoFocus required />
             </label>
+            <label>Workspace role
+              <select name="role" value={inviteRole} onChange={e=>setInviteRole(e.target.value)}>
+                <option value="member">Member</option><option value="owner">Owner</option>
+              </select>
+            </label>
             <div className="role-info">
-              <Users size={18} /> Member · Can access enabled workspace applications.
+              <Users size={18} /> {inviteRole==="owner"?"Full workspace access, including people, apps, deployments and credentials.":"Can use enabled apps without managing workspace access."}
             </div>
             {error && <p className="form-error">{error}</p>}
             <div className="dialog-actions">

@@ -203,6 +203,34 @@ test(
     const switchedGrant = await internal('redeem', { code: switchedCode }, true, 'vpspad');
     assert.equal(switchedGrant.body.workspaceId, id);
     assert.equal(switchedGrant.body.role, 'member');
+    const change=(who,role,previous,cookie=a.cookie)=>call("/workspaces/"+id+"/members/"+who,"POST",{role,previous},cookie);
+    const bob=joined.body.account.id;
+    const alice=joined.body.members.find(m=>m.role==="owner").id;
+    assert.equal((await change(alice,"member","owner")).status,409);
+    assert.equal((await change(bob,"owner","member",b.cookie)).status,403);
+    assert.equal((await change(bob,"admin","member")).status,400);
+    assert.equal((await change(bob,"owner","member")).status,201);
+    assert.equal((await internal("access",{grant:switchedGrant.body.grant},true,"vpspad")).body.role,"owner");
+    const inviteUser=(role,cookie=b.cookie)=>call("/workspaces/"+id+"/invites","POST",{email:"carol@example.test",role},cookie);
+    assert.equal((await inviteUser("admin")).status,400);
+    const revoked=await inviteUser("owner");
+    assert.equal(revoked.status,201);
+    assert.equal((await change(bob,"member","owner")).status,201);
+    assert.equal((await internal("access",{grant:switchedGrant.body.grant},true,"vpspad")).body.role,"member");
+    const c=await call("/auth/register","POST",{name:"Carol Owner",email:"carol@example.test",password:"example-passphrase-3"});
+    const accept=token=>call("/invites/accept","POST",{token},c.cookie);
+    assert.equal((await accept(revoked.body.token)).status,400);
+    const older=await inviteUser("member",a.cookie);
+    const newer=await inviteUser("owner",a.cookie);
+    assert.equal((await accept(older.body.token)).status,400);
+    assert.equal((await accept(newer.body.token)).status,201);
+    const team=(await call("/dashboard?workspace="+id,"GET",undefined,c.cookie)).body;
+    assert.equal(team.workspace.role,"owner");
+    assert.equal((await call("/admin","GET",undefined,c.cookie)).status,403);
+    assert.equal((await change(team.account.id,"remove","owner")).status,409);
+    assert.equal((await change(team.account.id,"member","owner")).status,201);
+    assert.equal((await change(team.account.id,"remove","member")).status,201);
+    assert.equal((await call("/dashboard?workspace="+id,"GET",undefined,c.cookie)).status,404);
     assert.equal((await internal('redeem', { code: switchedCode }, true, 'vpspad')).status, 401);
     assert.equal(
       (await call("/auth/logout", "POST", {}, b.cookie)).status,

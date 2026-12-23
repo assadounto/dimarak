@@ -202,3 +202,40 @@
 @media(max-width:600px){#top .checks {grid-template-columns:1fr}}
 
 .project-page .pad-console {display:block;box-sizing:border-box;width:100%;max-height:480px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#101729;color:#e6ecff;padding:16px;font:14px/1.6 Consolas,monospace;border:1px solid #303b56;border-radius:12px;resize:vertical}
+
+.project-page :is(.dns-editor,.dns-preview,.dns-report,.dns-records,.dns-record,.build-monitor,.build-monitor pre) {
+  width:100%;min-width:0;max-width:100%;box-sizing:border-box;
+}
+.project-page .dns-preview {
+  height:clamp(250px,34vh,355px);overflow:auto;scrollbar-gutter:stable;
+  padding:14px;border:var(--px-line);border-radius:12px;background:var(--soft);
+}
+.dns-placeholder {display:grid;justify-items:center;align-content:center;height:100%;text-align:center;gap:10px;color:var(--muted)}
+.dns-report,.dns-records,.dns-record,.build-monitor {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.dns-step {display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,2fr);gap:8px;align-items:center;font-size:13px}
+.dns-step>strong,.dns-step>span {display:flex;gap:6px;align-items:center;min-width:0}
+.dns-step>span {justify-content:flex-end;color:var(--muted)}
+.dns-step svg {flex:none}
+.dns-step span span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.dns-step .confirmed {color:var(--good)}
+.dns-report small {min-height:20px}
+.dns-records {margin-top:12px}
+.dns-record {padding:12px;background:var(--surface);border:var(--px-line);border-radius:10px}
+.dns-field {display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:8px}
+.dns-field code {white-space:normal;overflow-wrap:anywhere;font-size:13px}
+.dns-sheet summary {cursor:pointer;color:var(--blue);font-size:14px}
+.project-page .px-tag.dns-badge {width:158px;justify-content:center}
+.project-page .dns-recheck {width:145px}
+.project-page .dns-submit {width:160px}
+@keyframes dns-turn {to {transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){.dns-spin {animation:dns-turn 1s linear infinite}}
+.build-track {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;color:var(--muted);font-size:12px}
+.build-track span {border-top:4px solid var(--line);padding-top:6px}
+.build-track .reached {border-color:var(--blue)}
+.build-track[data-state=succeeded] .reached {border-color:var(--good)}
+.build-track:is([data-state=failed],[data-state=cancelled]) span:last-child {border-color:#cf4660}
+.project-page .build-monitor pre {
+  height:clamp(150px,24vh,300px);margin:0;overflow:auto;scrollbar-gutter:stable;white-space:pre-wrap;
+  overflow-wrap:anywhere;padding:16px;font:13px/1.65 monospace;background:#101928;color:#e2ecff;border-radius:10px;
+}
+.build-actions {height:86px;overflow:auto;display:grid;align-items:center;justify-items:start}
