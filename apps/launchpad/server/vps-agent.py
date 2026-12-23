@@ -74,6 +74,9 @@ def install(args):
     if ROOT.exists() or UNIT.exists():
         raise ValueError("An agent installation already exists. Inspect it before reinstalling.")
     url = safe_url(args.url)
+    stacks = args.stack
+    for name in stacks:
+        current_release(name)
     enrollment = getpass.getpass("One-time enrollment token: ")
     for tool in ("sudo", "visudo", "openssl", "useradd", "systemctl"):
         if not shutil.which(tool):
@@ -103,7 +106,8 @@ def install(args):
     os.chown(STATE, account.pw_uid, account.pw_gid)
     github = getpass.getpass("GitHub token for private repositories (leave empty for public repos): ")
     write_private(ROOT / "helper-config.json", json.dumps({
-        "id": registration["id"], "signingPublicKey": registration["signingPublicKey"], "github": github
+        "id": registration["id"], "signingPublicKey": registration["signingPublicKey"], "github": github,
+        "stacks": stacks
     }))
     write_private(STATE / "config.json", json.dumps({
         "url": url, "id": registration["id"], "credential": registration["credential"]
@@ -251,8 +255,74 @@ def discover_projects(root=Path("/opt/apps")):
     return projects
 
 
+STACK_ROOT = Path("/root/.vps-launchpad/stacks")
+
+
+def current_release(name):
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name):
+        raise ValueError("Invalid stack name.")
+    base = STACK_ROOT / name
+    dest = (base / "current").resolve(strict=True)
+    if dest.parent != base or not re.fullmatch(r"release\.[a-zA-Z0-9_-]+", dest.name):
+        raise ValueError("Invalid stack release.")
+    paths = [base, dest, base / ".env", dest / "compose.yaml"]
+    if (dest / "stack-override.json").exists():
+        paths.append(dest / "stack-override.json")
+    for path in paths:
+        if path.is_symlink() or path.stat().st_uid != 0 or path.stat().st_mode & 0o022:
+            raise ValueError("Expected private root-owned stack files.")
+    return base, dest
+
+
+def stack_report(name):
+    _, dest = current_release(name)
+    result = subprocess.run(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project=" + name,
+        "--format", '{{.Label "com.docker.compose.service"}}\t{{.State}}\t{{.Status}}'],
+        capture_output=True, text=True, check=True, timeout=20)
+    services = []
+    for line in result.stdout.splitlines()[:80]:
+        fields = line.split("\t")
+        if len(fields) != 3 or not re.fullmatch(r"[\w.-]{1,100}", fields[0]):
+            continue
+        service, state, status = fields
+        health = next((v for v in ("healthy", "unhealthy", "health: starting") if "(" + v + ")" in status), "")
+        services.append({"name": service, "state": state, "health": health})
+    return {"name": name, "release": dest.name, "services": sorted(services, key=lambda s: s["name"])}
+
+
+def stack_operation(job, config):
+    approved = config.get("stacks", [])
+    try:
+        if job["operation"] == "stack-redeploy":
+            name = job["payload"].get("name")
+            if name not in approved:
+                return False, "Stack not approved on this server."
+            base, _ = current_release(name)
+            with (base / "deploy.lock").open("a") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return False, "Another deployment is running. Refresh after it finishes."
+                _, dest = current_release(name)
+                if dest.name != job["payload"].get("release"):
+                    return False, "The active release changed. Refresh before redeploying."
+                dc = ["docker", "compose", "--env-file", str(base / ".env"), "-p", name, "-f", "compose.yaml"]
+                if (dest / "stack-override.json").exists():
+                    dc.extend(["-f", "stack-override.json"])
+                with (ROOT / ("job-" + job["id"] + ".log")).open("xb") as log:
+                    for args, limit in [(["config","-q"],60), (["build"],3000),
+                                        (["up","-d","--no-build","--wait","--wait-timeout","300"],400)]:
+                        subprocess.run(dc + args, cwd=dest, check=True, timeout=limit, stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=subprocess.STDOUT)
+        return True, json.dumps([stack_report(name) for name in approved], separators=(",",":"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False, "Stack operation failed. Check the active release and local agent logs."
+
+
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
+    if operation in ("stack-status", "stack-redeploy"):
+        return stack_operation(job, config)
     if operation == "discover":
         return True, json.dumps(discover_projects())
     app, repo, env, email = checked_payload(payload)
@@ -357,6 +427,7 @@ def execute(job, config):
 def privileged_helper():
     if os.geteuid() != 0:
         raise ValueError("The helper requires root.")
+    os.umask(0o077)
     os.environ.clear()
     os.environ.update({"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
                        "LANG": "C.UTF-8", "LAUNCHPAD_BUILD_USER": BUILD_USER})
@@ -383,7 +454,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("discover", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("stack-status", "stack-redeploy", "discover", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)
@@ -428,6 +499,7 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     installer = commands.add_parser("install")
     installer.add_argument("--url", required=True)
+    installer.add_argument("--stack", action="append", default=[], help="Allow management of this existing owner stack")
     commands.add_parser("run")
     commands.add_parser("helper")
     args = parser.parse_args()

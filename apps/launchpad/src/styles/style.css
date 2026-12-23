@@ -722,3 +722,16 @@ select {
     border-top-color: #0969da;
   }
 }
+
+.vps-card .vps-line,.vps-name,.vps-controls,.vps-services>div {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.vps-card .vps-line {justify-content:space-between;padding:10px 0}
+.vps-card .vps-name :is(h2,h3) {font-size:17px;margin:0}
+.vps-card small,.vps-note {font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.vps-card .vps-note {margin:10px 0}
+.vps-stack,.vps-card details {padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}
+.vps-card summary {cursor:pointer;color:var(--blue);font-weight:550}
+.vps-services {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:10px;margin:12px 0}
+.vps-services>div {padding:12px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.vps-services>div>span {margin-left:auto}
+.vps-services svg {color:var(--blue)}
+.vps-card button:disabled {opacity:.55;cursor:default}

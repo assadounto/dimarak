@@ -24,7 +24,8 @@ const items = {
   guide: "Setup guide",
 };
 
-type Data = { workspace: Workspace; plans: Plan[] };
+import { Servers, type Agent } from "./Servers";
+type Data = { workspace: Workspace; plans: Plan[]; agents: Agent[] };
 
 function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
   if (!plans.length)
@@ -76,13 +77,15 @@ function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
 function Projects({
   plans,
   owner,
+  agents,
   overview,
 }: {
   plans: Plan[];
   owner: boolean;
+  agents: Agent[];
   overview: boolean;
 }) {
-  if (overview) return <DeploymentOverview plans={plans} owner={owner} />;
+  if (overview) return <DeploymentOverview plans={plans} owner={owner} agents={agents} />;
   return (
     <>
       <Heading title="Projects" description="Manage your workspace deployment plans.">
@@ -108,21 +111,14 @@ function Projects({
     </>
   );
 }
-type Agent = { id: string; address: string; lastSeen: string; pending: boolean };
 type Github = { configured: boolean; connected: boolean; login: string; installUrl: string };
-function Integration({ agents, owner }: { agents: boolean; owner: boolean }) {
-  const [servers, setServers] = useState<Agent[]>(),
-    [github, setGithub] = useState<Github>(),
+function Integration({ owner }: { owner: boolean }) {
+  const [github, setGithub] = useState<Github>(),
     [repos, setRepos] = useState<{ fullName: string; private: boolean }[]>(),
     [error, fail] = useState("");
   useEffect(() => {
     let alive = true;
     async function load() {
-      if (agents) {
-        const result = await request<{ agents: Agent[] }>("/api/agents");
-        if (alive) setServers(result.agents);
-        return;
-      }
       const status = await request<Github>("/api/github");
       if (!alive) return;
       setGithub(status);
@@ -137,53 +133,7 @@ function Integration({ agents, owner }: { agents: boolean; owner: boolean }) {
     return () => {
       alive = false;
     };
-  }, [agents]);
-  if (servers)
-    return (
-      <>
-        <Heading
-          title="VPS servers"
-          description="Connect your own VPS to run deployments from the console."
-        >
-          {owner && (
-            <button className="button primary" data-action="add-server">
-              ＋ Add VPS
-            </button>
-          )}
-        </Heading>
-        <section className="panel">
-          <div className="panel-heading">
-            <h2>Registered servers</h2>
-          </div>
-          {servers.length ? (
-            servers.map((agent) => (
-              <div className="server-row" key={agent.id}>
-                <div>
-                  <strong>{agent.address}</strong>
-                  <p>
-                    {agent.pending
-                      ? "Waiting for enrollment"
-                      : agent.lastSeen && Date.now() - Date.parse(agent.lastSeen) < 120000
-                        ? "Online"
-                        : "Offline"}
-                  </p>
-                </div>
-                {owner && (
-                  <button className="button danger" data-action="revoke" data-id={agent.id}>
-                    Revoke
-                  </button>
-                )}
-              </div>
-            ))
-          ) : (
-            <div className="empty">
-              <h3>No connected servers</h3>
-              <p>Add a VPS and install the Launchpad agent to connect it.</p>
-            </div>
-          )}
-        </section>
-      </>
-    );
+  }, []);
   if (!github) return <p role="status">{error || "Loading…"}</p>;
   return (
     <>
@@ -293,10 +243,12 @@ export default function Launchpad() {
                     />
                     <Guide />
                   </>
-                ) : page === "github" || page === "agents" ? (
-                  <Integration key={page + revision} agents={page === "agents"} owner={owner} />
+                ) : page === "agents" ? (
+                  <Servers agents={data.agents} owner={owner} refresh={refresh} />
+                ) : page === "github" ? (
+                  <Integration key={page + revision} owner={owner} />
                 ) : (
-                  <Projects plans={data.plans} owner={owner} overview={page === "overview"} />
+                  <Projects agents={data.agents} plans={data.plans} owner={owner} overview={page === "overview"} />
                 )}
               </section>
             </div>

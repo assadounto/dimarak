@@ -1,6 +1,6 @@
 import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -32,7 +32,36 @@ db.exec(`CREATE TABLE IF NOT EXISTS plans (
 
 const agents = agentControl(db, secret);
 const github = githubApp(db, secret, origin);
-const sessions = new Map();
+// A redeploy of the console itself must not discard a valid central session.
+// Store only a hash of the random cookie and an encrypted grant on the data volume.
+db.exec('CREATE TABLE IF NOT EXISTS web_sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, data BLOB NOT NULL)');
+const sessionId = key => createHash('sha256').update(key).digest('hex');
+const sessionSecret = createHash('sha256').update('launchpad-session-v1:' + secret).digest();
+const sessions = {
+  set(key, session) {
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm',sessionSecret,nonce);
+    cipher.setAAD(Buffer.from(key));
+    const encrypted = Buffer.concat([cipher.update(JSON.stringify(session)),cipher.final()]);
+    db.prepare('DELETE FROM web_sessions WHERE expires<=?').run(Date.now());
+    db.prepare('INSERT INTO web_sessions(id,expires,data) VALUES(?,?,?)')
+      .run(sessionId(key),session.expires,Buffer.concat([nonce,cipher.getAuthTag(),encrypted]));
+  },
+  get(key) {
+    if (!key) return null;
+    const row = db.prepare('SELECT data FROM web_sessions WHERE id=? AND expires>?').get(sessionId(key),Date.now());
+    if (!row) return null;
+    try {
+      const decipher = createDecipheriv('aes-256-gcm',sessionSecret,row.data.subarray(0,12));
+      decipher.setAAD(Buffer.from(key));
+      decipher.setAuthTag(row.data.subarray(12,28));
+      return JSON.parse(Buffer.concat([decipher.update(row.data.subarray(28)),decipher.final()]).toString());
+    } catch { return null; }
+  },
+  delete(key) {
+    if (key) db.prepare('DELETE FROM web_sessions WHERE id=?').run(sessionId(key));
+  }
+};
 const timestamp = () => new Date().toISOString();
 const cookieName = 'vps_launchpad_session';
 const sessionKey = req => (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1);
@@ -129,7 +158,6 @@ const server = createServer(async (req, res) => {
       if (grant) {
         const key = randomBytes(32).toString('base64url');
         sessions.set(key, { grant: grant.grant, expires: Date.parse(grant.expiresAt) });
-        for (const [id, session] of sessions) if (session.expires <= Date.now()) sessions.delete(id);
         res.setHeader('Set-Cookie', `${cookieName}=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200${env.COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
       }
       res.writeHead(303, { Location: grant ? '/' : portal, 'Cache-Control': 'no-store' });
@@ -179,7 +207,16 @@ const server = createServer(async (req, res) => {
         return json(res, 200, { branches: await github.branches(workspace.workspaceId, repository) });
       } catch (error) { return json(res, 400, { error: error.message }); }
     }
-    if (req.method === 'GET' && path === '/api/plans') return json(res, 200, { plans: listPlans(workspace.workspaceId), workspace, portal });
+    if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
+      plans: listPlans(workspace.workspaceId), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
+    const stackJob = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/stacks$/);
+    if (stackJob && req.method === 'POST') {
+      if (workspace.role !== 'owner') return json(res,403,{error:'Only workspace owners may manage stacks.'});
+      try {
+        const input = await readBody(req);
+        return json(res,202,{id:agents.stackJob(workspace.workspaceId,stackJob[1],input)});
+      } catch (error) { return json(res,400,{error:error.message}); }
+    }
     if (req.method === 'GET' && path === '/api/agents') return json(res, 200, { agents: agents.list(workspace.workspaceId) });
     const discoverStart = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/discover$/);
     const discoverRead = path.match(/^\/api\/discoveries\/([a-f0-9-]{36})$/);

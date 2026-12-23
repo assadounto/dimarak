@@ -66,3 +66,16 @@ and review any existing CLI account before changing the installation.
 
 The helper still performs privileged Docker and host operations. The design
 requires a security review and Linux integration testing before public use.
+
+
+## Existing multi-service CLI stacks
+
+For an existing root-owned CLI stack, append `--stack NAME` to the agent
+installation command. This is a separate, explicit grant for that stack.
+In **VPS servers**, select **Check stacks** to refresh the active release and
+container status. A server with no approved stacks can still manage single-app
+plans. **Redeploy current release** rebuilds only the approved release already
+on disk using the existing server settings. It can restart services. The helper
+checks the release identifier and acquires the same lock as the CLI. Use the CLI
+to deploy new source revisions or change proxy routes. A self-hosted console
+may briefly disconnect when its own container is replaced.

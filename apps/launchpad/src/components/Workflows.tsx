@@ -69,6 +69,7 @@ export function useWorkflows(
       project ? { planId: project.id } : { address },
     );
     show({ screen: "agent", project, origin, enrollment });
+    await refresh();
     reload();
   }
   function onClick(event: MouseEvent) {
@@ -107,6 +108,7 @@ export function useWorkflows(
         case "revoke":
           if (id && confirm("Revoke this VPS agent? It will lose access to the console.")) {
             await change("/api/agents/" + id, "DELETE");
+              await refresh();
             reload();
             notify("VPS agent revoked.");
           }

@@ -50,6 +50,7 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   }
   assert.equal((await call('/api/plans')).status, 401);
   const a = await login('a'), b = await login('b'), member = await login('member');
+  assert.equal((await call('/api/plans', a+'invalid')).status,401);
   assert.equal((await call('/api/agents', member, 'POST', { address: '203.0.113.20' })).status, 403);
   assert.equal((await call('/api/agents', a, 'POST', { address: 'invalid address' })).status, 400);
   const standalone = await (await call('/api/agents', a, 'POST', { address: '203.0.113.20' })).json();
@@ -88,6 +89,28 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call('/api/plans', a, 'POST', { plan, discoveryId: discovery.id })).status, 409);
   assert.equal((await agentCall('/agent/enroll', { token: registration.enrollment })).status, 401);
   assert.equal((await agentCall('/agent/poll', { id: enrolled.id }, 'wrong')).status, 401);
+  const stackPath = '/api/agents/' + enrolled.id + '/stacks';
+  const statusJob = {operation:'stack-status'};
+  assert.equal((await call(stackPath,member,'POST',statusJob)).status,403);
+  assert.equal((await call(stackPath,b,'POST',statusJob)).status,400);
+  assert.equal((await call(stackPath,a,'POST',statusJob)).status,202);
+  assert.equal((await call(stackPath,a,'POST',statusJob)).status,400);
+  const polling = async () => (await (await agentCall('/agent/poll',{id:enrolled.id},enrolled.credential)).json()).job;
+  const check = await polling();
+  assert.equal(check.operation,'stack-status');
+  const stack = {name:'demo',release:'release.valid',services:[{name:'api',state:'running',health:'healthy',private:'omit-me'}]};
+  const complete = j => agentCall('/agent/finish',{id:enrolled.id,jobId:j.id,success:true,result:JSON.stringify([stack])},enrolled.credential);
+  await complete(check);
+  const visible = await (await call('/api/plans',a)).json();
+  assert.equal(visible.agents[0].stacks[0].services[0].health,'healthy');
+  assert.ok(!JSON.stringify(visible).includes('omit-me'));
+  assert.equal((await (await call('/api/plans',member)).json()).agents[0].stacks,undefined);
+  const rebuild = {operation:'stack-redeploy', name:'demo',release:'release.valid'};
+  assert.equal((await call(stackPath,a,'POST',{...rebuild,release:'release.stale'})).status,400);
+  assert.equal((await call(stackPath,a,'POST',rebuild)).status,202);
+  const rebuildJob=await polling();
+  assert.deepEqual(rebuildJob.payload,{name:'demo',release:'release.valid'});
+  await complete(rebuildJob);
   assert.equal((await call(`/api/plans/${project.id}/jobs`, member, 'POST', { operation: 'deploy', environment: 'production' })).status, 403);
   const queued = await call(`/api/plans/${project.id}/jobs`, a, 'POST', {
     operation: 'env-set', environment: 'production', name: 'DATABASE_URL', value: 'private-test-value'

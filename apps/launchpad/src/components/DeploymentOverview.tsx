@@ -1,3 +1,4 @@
+import {serverState,type Agent} from "./Servers";
 import {
   FolderGit2,
   Server,
@@ -28,7 +29,7 @@ function target(project: Project) {
   return names.size > 1 ? "both" : names.has("production") ? "production" : "development";
 }
 
-export function DeploymentOverview({ plans, owner }: { plans: Project[]; owner: boolean }) {
+export function DeploymentOverview({ plans, owner, agents }: { plans: Project[]; owner: boolean; agents: Agent[] }) {
   const servers = new Map<string, number>();
   const days = new Map<
     string,
@@ -65,11 +66,11 @@ export function DeploymentOverview({ plans, owner }: { plans: Project[]; owner: 
           />
           <Metric
             icon={Server}
-            label="VPS targets"
-            count={servers.size}
+            label="Registered servers"
+            count={agents.length}
             tone="purple"
-            action="View projects"
-            onClick={projects}
+            action="Manage servers"
+            onClick={()=>{location.hash="agents";}}
           />
           <Metric
             icon={Layers3}
@@ -137,8 +138,8 @@ export function DeploymentOverview({ plans, owner }: { plans: Project[]; owner: 
           }
         />
         <ProductTools
-          title="VPS targets"
-          link="#projects"
+          title="VPS servers"
+          link="#agents"
           guide="#guide"
           actions={
             owner
@@ -159,7 +160,8 @@ export function DeploymentOverview({ plans, owner }: { plans: Project[]; owner: 
             { label: "Servers", icon: Server, href: "#agents" },
           ]}
         >
-          {[...servers].slice(0, 4).map(([host, n]) => (
+          {agents.slice(0,4).map(a=><a key={a.id} href="#agents" className="feed-row"><span className="activity-dot"><Server size={17}/></span><span><strong>{a.address}</strong><small>{serverState(a)} · {a.stacks?.length||0} approved stacks</small></span><ChevronRight size={16}/></a>)}
+          {!agents.length && [...servers].slice(0, 4).map(([host, n]) => (
             <a className="feed-row" key={host} href="#projects">
               <span className="activity-dot">
                 <Server size={17} />
@@ -173,7 +175,7 @@ export function DeploymentOverview({ plans, owner }: { plans: Project[]; owner: 
               <ChevronRight size={15} />
             </a>
           ))}
-          {!servers.size && (
+          {!agents.length && !servers.size && (
             <p className="muted">Saved plans will show their server addresses here.</p>
           )}
           <a className="resource" href="#agents">

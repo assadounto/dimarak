@@ -36,9 +36,42 @@ export function agentControl(db, serviceSecret) {
     );
     CREATE INDEX IF NOT EXISTS agent_jobs_queue ON agent_jobs(agent_id,status,created_at);
   `);
-  function list(workspace) {
+  function stackState(workspace, agentId) {
+    const history = db.prepare("SELECT operation,status,created_at,result FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' ORDER BY created_at DESC,rowid DESC LIMIT 8").all(workspace,agentId);
+    const last = db.prepare("SELECT result,finished_at FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1").get(workspace,agentId);
+    let stacks = [];
+    if (last) {
+      try {
+        const data = JSON.parse(last.result);
+        if (Array.isArray(data)) stacks = data.filter(s=>s && /^[a-z][a-z0-9-]{0,40}$/.test(s.name)
+          && /^release\.[a-zA-Z0-9_-]+$/.test(s.release) && Array.isArray(s.services))
+          .map(s=>({name:String(s.name),release:String(s.release),services:s.services.slice(0,80)
+            .filter(v=>v && typeof v.name==='string' && typeof v.state==='string' && typeof v.health==='string')
+            .map(({name,state,health})=>({name,state,health}))}));
+      } catch { /* No usable snapshot. */ }
+    }
+    return {stacks, checked:last?.finished_at, history:history.map(({result,...job})=>({
+      ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
+    }))};
+  }
+  function stackJob(workspace,agentId,{operation,name,release}) {
+    const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
+    if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
+      throw new Error('Connect the VPS and wait for it to come online.');
+    if (!['stack-status','stack-redeploy'].includes(operation)) throw new Error('Unsupported operation.');
+    const state = stackState(workspace,agentId);
+    if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
+    if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
+      throw new Error('Refresh the server before selecting a release.');
+    const id=randomUUID(), payload=operation==='stack-status'?{}:{name,release};
+    db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,'stacks',?,?,'queued',?)")
+      .run(id,workspace,agentId,operation,JSON.stringify(payload),now());
+    return id;
+  }
+  function list(workspace, details=false) {
     return db.prepare('SELECT id,address,last_seen,enroll_expires FROM agents WHERE workspace_id=? ORDER BY address').all(workspace)
-      .map(a => ({ id: a.id, address: a.address, lastSeen: a.last_seen, pending: !a.last_seen && a.enroll_expires > Date.now() }));
+      .map(a => ({ id: a.id, address: a.address, lastSeen: a.last_seen, pending: !a.last_seen && a.enroll_expires > Date.now(),
+        ...(details ? stackState(workspace,a.id) : {}) }));
   }
   function enroll(workspace, address) {
     const existing = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND address=?').get(workspace, address);
@@ -146,5 +179,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { list, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }
