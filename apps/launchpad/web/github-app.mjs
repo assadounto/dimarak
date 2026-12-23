@@ -1,4 +1,4 @@
-import { createHash, createCipheriv, createDecipheriv, createSign, randomBytes } from 'node:crypto';
+import { createHash, createCipheriv, createDecipheriv, createSign, createPrivateKey, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export function githubApp(db, secret, origin, { configuration, fetcher = fetch } = {}) {
@@ -7,7 +7,7 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     try { config = JSON.parse(readFileSync(new URL('../data/github-app.local.json', import.meta.url), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  const enabled = Boolean(config?.appId && config?.clientId && config?.clientSecret && config?.privateKey && config?.slug);
+  const shared = config?.appId && config?.clientId && config?.clientSecret && config?.privateKey && config?.slug ? config : null;
   const key = createHash('sha256').update('dimarak-github-v1:' + secret).digest();
   const digest = value => createHash('sha256').update(value).digest('hex');
   function seal(value) {
@@ -21,8 +21,58 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString());
   }
   db.exec(`CREATE TABLE IF NOT EXISTS github_connections(workspace_id TEXT PRIMARY KEY, token TEXT NOT NULL, login TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS github_states(hash TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, expires INTEGER NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS github_states(hash TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS github_apps(workspace_id TEXT PRIMARY KEY, credentials TEXT NOT NULL);`);
   const callback = origin + '/github/callback';
+  function credentials(workspace) {
+    const row = db.prepare('SELECT credentials FROM github_apps WHERE workspace_id=?').get(workspace);
+    return row ? open(row.credentials) : shared;
+  }
+  function issue(workspace, session, purpose) {
+    const state = randomBytes(32).toString('base64url');
+    db.prepare('DELETE FROM github_states WHERE expires<?').run(Date.now());
+    db.prepare('INSERT INTO github_states VALUES(?,?,?)').run(
+      digest(JSON.stringify([purpose,session,state])), workspace, Date.now() + 15 * 60000);
+    return state;
+  }
+  function consume(workspace, session, purpose, state, code) {
+    if (!state || state.length > 100 || !code || code.length > 256) throw new Error('Invalid GitHub callback.');
+    const row = db.prepare('DELETE FROM github_states WHERE hash=? AND workspace_id=? AND expires>?')
+      .run(digest(JSON.stringify([purpose,session,state])),workspace,Date.now());
+    if (!row.changes) throw new Error('GitHub connection expired. Try again.');
+  }
+  function register(workspace, session) {
+    if (credentials(workspace)) throw new Error('A GitHub App is already configured.');
+    const state = issue(workspace,session,'register');
+    return {
+      state,
+      manifest: {
+        name: 'VPS Pad ' + randomBytes(5).toString('hex'),
+        description: 'Allow VPS Pad to read selected repositories and deploy them to your connected server.',
+        url: origin + '/', public: false, hook_attributes: { active: false },
+        redirect_url: origin + '/github/registered', callback_urls: [callback],
+        setup_url: origin + '/github/installed', setup_on_update: true,
+        default_permissions: { contents: 'read', metadata: 'read' }, default_events: []
+      }
+    };
+  }
+  async function registered(workspace, session, state, code) {
+    consume(workspace,session,'register',state,code);
+    if (credentials(workspace)) throw new Error('A GitHub App is already configured.');
+    const response = await fetcher('https://api.github.com/app-manifests/' + encodeURIComponent(code) + '/conversions', {
+      method:'POST', headers:{Accept:'application/vnd.github+json','User-Agent':'Dimarak-VPS-Launchpad'},
+      redirect:'error',signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('GitHub could not finish registration.');
+    const app = await response.json();
+    if (!Number.isSafeInteger(app.id) || !app.client_id || !app.client_secret || !app.pem ||
+        !/^[a-z0-9-]+$/i.test(app.slug || '') || app.permissions?.contents !== 'read' ||
+        Object.values(app.permissions).some(level=>level !== 'read') ||
+        createPrivateKey(app.pem).asymmetricKeyType !== 'rsa') throw new Error('Unexpected GitHub App settings.');
+    const value = {appId:app.id,clientId:app.client_id,clientSecret:app.client_secret,slug:app.slug,privateKey:app.pem};
+    db.prepare('INSERT INTO github_apps(workspace_id,credentials) VALUES(?,?)').run(workspace,seal(value));
+    return start(workspace,session);
+  }
   const headers = token => ({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token,
     'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Dimarak-VPS-Launchpad' });
   async function api(path, token, body) {
@@ -32,7 +82,8 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if (!res.ok) throw new Error('GitHub API request failed (' + res.status + '). Reconnect GitHub if needed.');
     return res.json();
   }
-  async function exchange(fields) {
+  async function exchange(workspace,fields) {
+    const config = credentials(workspace);
     const res = await fetcher('https://github.com/login/oauth/access_token', { method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ client_id: config.clientId, client_secret: config.clientSecret, ...fields }),
@@ -43,27 +94,25 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
       expires: data.expires_in ? Date.now() + data.expires_in * 1000 : null };
   }
   function status(workspace) {
+    const config = credentials(workspace);
+    const enabled = Boolean(config);
     const row = db.prepare('SELECT login FROM github_connections WHERE workspace_id=?').get(workspace);
     return { configured: enabled, connected: Boolean(row), login: row?.login,
       installUrl: enabled ? 'https://github.com/apps/' + encodeURIComponent(config.slug) + '/installations/new' : null };
   }
-  function start(workspace) {
-    if (!enabled) throw new Error('GitHub App is not configured on the server.');
-    const state = randomBytes(32).toString('base64url');
-    db.prepare('DELETE FROM github_states WHERE expires<?').run(Date.now());
-    db.prepare('INSERT INTO github_states VALUES(?,?,?)').run(digest(state), workspace, Date.now() + 600000);
+  function start(workspace,session) {
+    const config = credentials(workspace);
+    if (!config) throw new Error('Set up the GitHub App first.');
+    const state = issue(workspace,session,'connect');
     const url = new URL('https://github.com/login/oauth/authorize');
     url.searchParams.set('client_id', config.clientId);
     url.searchParams.set('redirect_uri', callback);
     url.searchParams.set('state', state);
     return url.href;
   }
-  async function complete(workspace, state, code) {
-    if (!enabled || !state || !code || state.length > 100) throw new Error('Invalid GitHub callback.');
-    const consumed = db.prepare('DELETE FROM github_states WHERE hash=? AND workspace_id=? AND expires>?')
-      .run(digest(state), workspace, Date.now());
-    if (!consumed.changes) throw new Error('GitHub connection expired. Try again.');
-    const token = await exchange({ code, redirect_uri: callback });
+  async function complete(workspace, state, code,session) {
+    consume(workspace,session,'connect',state,code);
+    const token = await exchange(workspace,{ code, redirect_uri: callback });
     const user = await api('/user', token.access);
     db.prepare('INSERT OR REPLACE INTO github_connections VALUES(?,?,?)').run(workspace, seal(token), user.login);
   }
@@ -76,8 +125,9 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
       let token = open(row.token);
       if (token.expires && token.expires < Date.now() + 60000) {
         if (!token.refresh) throw new Error('Reconnect GitHub to refresh access.');
-        token = await exchange({ grant_type: 'refresh_token', refresh_token: token.refresh });
-        db.prepare('UPDATE github_connections SET token=? WHERE workspace_id=?').run(seal(token), workspace);
+        token = await exchange(workspace,{ grant_type: 'refresh_token', refresh_token: token.refresh });
+        const changed = db.prepare('UPDATE github_connections SET token=? WHERE workspace_id=? AND token=?').run(seal(token), workspace,row.token);
+        if (!changed.changes) throw new Error('GitHub connection changed. Refresh and try again.');
       }
       return token.access;
     })();
@@ -125,19 +175,23 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if (!repo) throw new Error('Repository is not accessible through the connected GitHub App.');
     return (await pages('/repos/' + repo.fullName + '/branches', await userToken(workspace))).map(b => b.name);
   }
-  function appJwt() {
+  function appJwt(config) {
     const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
     const time = Math.floor(Date.now() / 1000);
     const content = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({ iat: time - 60, exp: time + 540, iss: String(config.appId) });
     const signature = createSign('RSA-SHA256').update(content).sign(config.privateKey, 'base64url');
     return content + '.' + signature;
   }
-  async function deploymentToken(installationId, repositoryId) {
-    if (!enabled || !Number.isSafeInteger(installationId) || !Number.isSafeInteger(repositoryId)) throw new Error('Invalid GitHub installation.');
-    const result = await api('/app/installations/' + installationId + '/access_tokens', appJwt(),
+  async function deploymentToken(installationId, repositoryId, workspace) {
+    const config = workspace ? credentials(workspace) : shared;
+    if (!config || !Number.isSafeInteger(installationId) || !Number.isSafeInteger(repositoryId)) throw new Error('Invalid GitHub installation.');
+    const result = await api('/app/installations/' + installationId + '/access_tokens', appJwt(config),
       { repository_ids: [repositoryId], permissions: { contents: 'read' } });
     return result.token;
   }
-  function disconnect(workspace) { db.prepare('DELETE FROM github_connections WHERE workspace_id=?').run(workspace); }
-  return { status, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
+  function disconnect(workspace) {
+    db.prepare('DELETE FROM github_states WHERE workspace_id=?').run(workspace);
+    db.prepare('DELETE FROM github_connections WHERE workspace_id=?').run(workspace);
+  }
+  return { status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
 }

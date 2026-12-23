@@ -4,7 +4,7 @@ import { PlanForm, change, type Draft, type Project } from "./PlanForm";
 import { Operations } from "./Operations";
 import { ImportPlan } from "./ImportPlan";
 type Panel =
-  | { screen: "create"; project?: Project; draft?: Draft }
+  | { screen: "create"; repository?: string; project?: Project; draft?: Draft }
   | { screen: "details"; project: Project }
   | { screen: "import" | "server" }
   | { screen: "agent"; project?: Project; origin: string; enrollment: string };
@@ -27,6 +27,7 @@ export function useWorkflows(
   owner: boolean,
   refresh: () => Promise<void>,
   reload: () => void,
+  servers: string[],
 ) {
   const [panel, show] = useState<Panel>(),
     [notice, notify] = useState(""),
@@ -85,7 +86,7 @@ export function useWorkflows(
     void run(async () => {
       switch (action) {
         case "create":
-          show({ screen: "create" });
+          show({ screen: "create", repository:button.dataset.repository });
           break;
         case "import":
           show({ screen: "import" });
@@ -131,6 +132,8 @@ export function useWorkflows(
         )}
         {panel.screen === "create" && owner && (
           <PlanForm
+            repository={panel.repository}
+            servers={servers}
             project={panel.project}
             draft={panel.draft}
             close={close}

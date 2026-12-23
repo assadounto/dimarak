@@ -102,7 +102,7 @@ const listPlans = workspaceId => db.prepare('SELECT * FROM plans WHERE workspace
 const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com");
   const path = new URL(req.url, origin).pathname;
   try {
     if (req.method === 'GET' && path === '/health') return json(res, 200, { status: 'ok', service: 'vps-launchpad' });
@@ -110,13 +110,23 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/x-python; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(readFileSync(new URL('../server/vps-agent.py', import.meta.url)));
     }
-    if (req.method === 'GET' && path === '/github/callback') {
+    if (req.method === 'GET' && path === '/github/installed') {
+      res.writeHead(303,{Location:'/#github','Cache-Control':'no-store'}); return res.end();
+    }
+    if (req.method === 'GET' && ['/github/callback','/github/registered'].includes(path)) {
       const workspace = await access(req), query = new URL(req.url, origin).searchParams;
-      if (!workspace || workspace.role !== 'owner') return json(res, 403, { error: 'Sign in as a workspace owner first.' });
+      let location = '/#github';
       try {
-        await github.complete(workspace.workspaceId, query.get('state'), query.get('code'));
-        res.writeHead(303, { Location: '/#github', 'Cache-Control': 'no-store' }); return res.end();
-      } catch (error) { return json(res, 400, { error: error.message }); }
+        if (workspace?.role !== 'owner') throw new Error('Owner access required.');
+        if (path === '/github/registered') {
+          location = await github.registered(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'));
+        } else {
+          await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
+        }
+      } catch {
+        location = '/?github=' + (path === '/github/registered' ? 'registration' : 'authorization') + '#github';
+      }
+      res.writeHead(303,{Location:location,'Cache-Control':'no-store'});return res.end();
     }
     if (req.method === 'POST' && path.startsWith('/agent/')) {
       let input;
@@ -136,7 +146,7 @@ const server = createServer(async (req, res) => {
               repo.id === repositoryId && repo.installationId === installationId &&
               repo.fullName.toLowerCase() === job.payload.repository.toLowerCase());
             if (!permitted) throw new Error('Repository access was removed.');
-            job.payload.githubToken = await github.deploymentToken(installationId, repositoryId);
+            job.payload.githubToken = await github.deploymentToken(installationId, repositoryId, agent.workspace_id);
             delete job.payload.github;
           } catch {
             agents.finish(agent, job.id, false, 'GitHub access failed. Check the app installation and retry.');
@@ -183,9 +193,16 @@ const server = createServer(async (req, res) => {
       } catch { return json(res, 400, { error: 'Unable to switch applications.' }); }
     }
     if (path === '/api/github' && req.method === 'GET') return json(res, 200, github.status(workspace.workspaceId));
+    if (path === '/api/github/register' && req.method === 'POST') {
+      if (workspace.role !== 'owner') return json(res,403,{error:'Only owners may register a GitHub App.'});
+      try {
+        await readBody(req);
+        return json(res,200,github.register(workspace.workspaceId,sessionKey(req)));
+      } catch (error) {return json(res,400,{error:error.message});}
+    }
     if (path === '/api/github/connect' && req.method === 'POST') {
       if (workspace.role !== 'owner') return json(res, 403, { error: 'Only owners may connect GitHub.' });
-      try { return json(res, 200, { url: github.start(workspace.workspaceId) }); }
+      try { return json(res, 200, { url: github.start(workspace.workspaceId,sessionKey(req)) }); }
       catch (error) { return json(res, 400, { error: error.message }); }
     }
     if (path === '/api/github' && req.method === 'DELETE') {
@@ -267,7 +284,7 @@ const server = createServer(async (req, res) => {
         const input = await readBody(req);
         const plan = JSON.parse(row.config);
         let githubSource;
-        if (input.operation === 'deploy' && github.status(workspace.workspaceId).configured) {
+          if (input.operation === 'deploy' && github.status(workspace.workspaceId).configured) {
           const repository = (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
           githubSource = { installationId: repository.installationId, repositoryId: repository.id };

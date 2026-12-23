@@ -735,3 +735,11 @@ select {
 .vps-services>div>span {margin-left:auto}
 .vps-services svg {color:var(--blue)}
 .vps-card button:disabled {opacity:.55;cursor:default}
+
+.github-settings { display:grid; gap:16px; overflow-wrap:anywhere }
+.github-settings p { color:var(--muted); max-width:75ch }
+.github-settings > button { justify-self:start }
+.github-actions,.github-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+.github-row { justify-content:space-between }
+.github-row input { padding:9px 14px; max-width:100%; border-radius:10px; background:var(--surface); color:var(--ink); border:1px solid var(--line) }
+.github-repo { border-top:1px solid var(--line); padding-top:14px }

@@ -51,6 +51,12 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call('/api/plans')).status, 401);
   const a = await login('a'), b = await login('b'), member = await login('member');
   assert.equal((await call('/api/plans', a+'invalid')).status,401);
+  assert.equal((await call('/api/github/register',member,'POST',{})).status,403);
+  assert.equal((await call('/api/github/register',undefined,'POST',{})).status,401);
+  const setup=await call('/api/github/register',a,'POST',{});
+  assert.equal(setup.status,200);
+  assert.equal((await setup.json()).manifest.public,false);
+  assert.match((await call('/',a)).headers.get('content-security-policy'),/form-action 'self' https:\/\/github\.com/);
   assert.equal((await call('/api/agents', member, 'POST', { address: '203.0.113.20' })).status, 403);
   assert.equal((await call('/api/agents', a, 'POST', { address: 'invalid address' })).status, 400);
   const standalone = await (await call('/api/agents', a, 'POST', { address: '203.0.113.20' })).json();

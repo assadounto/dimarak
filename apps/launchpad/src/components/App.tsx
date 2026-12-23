@@ -112,97 +112,90 @@ function Projects({
   );
 }
 type Github = { configured: boolean; connected: boolean; login: string; installUrl: string };
+type Installation = { id:number; login:string; url:string };
 function Integration({ owner }: { owner: boolean }) {
-  const [github, setGithub] = useState<Github>(),
-    [repos, setRepos] = useState<{ fullName: string; private: boolean }[]>(),
-    [error, fail] = useState("");
-  useEffect(() => {
-    let alive = true;
-    async function load() {
-      const status = await request<Github>("/api/github");
-      if (!alive) return;
-      setGithub(status);
-      if (status.connected) {
-        const result = await request<{ repositories: NonNullable<typeof repos> }>(
-          "/api/github/repositories",
-        );
-        if (alive) setRepos(result.repositories);
-      }
+  const [github,setGithub] = useState<Github>();
+  const [repos,setRepos] = useState<{fullName:string;private:boolean;defaultBranch:string}[]>();
+  const [installs,setInstalls] = useState<Installation[]>([]);
+  const [error,fail] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [revision,reload] = useReducer(n=>n+1,0);
+  const [query,setQuery] = useState("");
+  useEffect(()=>{
+    let alive=true;
+    const reason = new URLSearchParams(location.search).get("github");
+    if(reason) history.replaceState(null,"",location.pathname+"#github");
+    fail(reason ? "GitHub "+reason+" did not finish. Try again in this browser as the workspace owner." : "");
+    setRepos(undefined);
+    async function load(){
+      const result=await request<Github>("/api/github");
+      if(!alive)return;
+      setGithub(result);
+      if(!result.connected)return;
+      const [projects,accounts] = await Promise.all([
+        request<{repositories:NonNullable<typeof repos>}>("/api/github/repositories"),
+        owner ? request<{installations:Installation[]}>("/api/github/installations") : Promise.resolve({installations:[]}),
+      ]);
+      if(alive){setRepos(projects.repositories); setInstalls(accounts.installations);}
     }
-    load().catch((e) => alive && fail(e.message));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (!github) return <p role="status">{error || "Loading…"}</p>;
-  return (
-    <>
-      <Heading
-        title="GitHub integration"
-        description="Connect repositories to your workspace for deployment."
-      />
-      <section className="panel guide">
-        <h2>GitHub App</h2>
-        <p>
-          {!github.configured
-            ? "The Dimarak GitHub App needs to be configured by the platform administrator."
-            : github.connected
-              ? "Connected as " + github.login + "."
-              : "Connect a GitHub account to select repositories."}
-        </p>
-        {owner &&
-          github.configured &&
-          (github.connected ? (
-            <>
-              <button className="button secondary" data-action="github-disconnect">
-                Disconnect
-              </button>{" "}
-              <a
-                className="button primary"
-                href={github.installUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Install or manage app ↗
-              </a>
-            </>
-          ) : (
-            <button className="button primary" data-action="github-connect">
-              Connect GitHub
-            </button>
-          ))}
-        {!github.configured && (
-          <>
-            <h2>Administrator setup</h2>
-            <p>
-              Create a GitHub App with read-only Contents and Metadata permissions. Set the callback
-              URL to <code>{location.origin}/github/callback</code>. Follow WEB-DEPLOYMENT.md to add
-              credentials.
-            </p>
-          </>
-        )}
-        {github.connected && (
-          <>
-            <h2>Repositories</h2>
-            {error ||
-              (!repos
-                ? "Loading repositories…"
-                : repos.length
-                  ? repos.map((repo) => (
-                      <div className="server-row" key={repo.fullName}>
-                        <strong>{repo.fullName}</strong>
-                        <span className="chip">{repo.private ? "Private" : "Public"}</span>
-                      </div>
-                    ))
-                  : "No repositories available yet.")}
-            <p>
-              Install the app on your account and grant access to repositories you want to deploy.
-            </p>
-          </>
-        )}
-      </section>
-    </>
-  );
+    void load().catch(e=>alive&&fail(e.message));
+    return ()=>{alive=false;};
+  },[revision,owner]);
+  async function register(){
+    setBusy(true);fail("");
+    try {
+      const result=await request<{state:string;manifest:object}>("/api/github/register",{});
+      const form=document.createElement("form");
+      form.method="POST";
+      form.action="https://github.com/settings/apps/new?state="+encodeURIComponent(result.state);
+      const input=document.createElement("input");
+      input.type="hidden"; input.name="manifest"; input.value=JSON.stringify(result.manifest);
+      form.append(input); document.body.append(form); form.submit(); form.remove();
+    } catch(e){ fail((e as Error).message); }
+    finally {setBusy(false);}
+  }
+  const filtered=repos?.filter(repo=>repo.fullName.toLowerCase().includes(query.trim().toLowerCase()));
+  return <>
+    <Heading title="GitHub" description="Choose which repositories VPS Pad can read for this workspace."/>
+    {error&&<p role="alert" className="form-error">{error} <button className="button secondary" onClick={reload}>Retry</button></p>}
+    {!github ? (!error&&<p role="status">Checking GitHub…</p>) :
+      <section className="panel github-settings">
+        <div className="github-row">
+          <h2>{github.connected?"Connected as "+github.login:"Connect GitHub"}</h2>
+          <span className="chip">Read-only access</span>
+        </div>
+        {!owner && !github.connected && <p>Ask your workspace owner to connect GitHub.</p>}
+        {owner && !github.configured && <>
+          <p>Set up a private GitHub App for this workspace. GitHub will ask you to create the app, authorize it and choose repositories. VPS Pad stores the app credentials encrypted on the server.</p>
+          <button className="button primary" disabled={busy} onClick={register}>{busy?"Opening GitHub…":"Connect GitHub"}</button>
+        </>}
+        {owner && github.configured && !github.connected && <>
+          <p>Authorize the GitHub App, then install it on the repositories you want to deploy.</p>
+          <button className="button primary" data-action="github-connect">Connect GitHub</button>
+        </>}
+        {owner && github.connected && <>
+          <p>Choose <strong>Only select repositories</strong> on GitHub, then return here and refresh the list.</p>
+          <div className="github-actions">
+            {installs.map(item=><a key={item.id} className="button secondary" href={item.url} target="_blank" rel="noreferrer">Manage {item.login} repositories ↗</a>)}
+            <a className="button primary" href={github.installUrl} target="_blank" rel="noreferrer">Install GitHub App ↗</a>
+            <button className="button secondary" onClick={reload}>Refresh repositories</button>
+            {error&&<button className="button secondary" data-action="github-connect">Reconnect</button>}
+            <button className="button link" data-action="github-disconnect">Disconnect</button>
+          </div>
+        </>}
+      </section>}
+    {github?.connected&&<section className="panel github-settings">
+      <div className="github-row"><h2>Repositories {repos&&"("+repos.length+")"}</h2>
+        {!!repos?.length&&<input type="search" placeholder="Search repositories" aria-label="Search repositories" value={query} onChange={e=>setQuery(e.target.value)}/>}</div>
+      {!repos&&!error&&<p role="status">Loading repositories…</p>}
+      {repos?.length===0&&<p>Install the app on at least one repository, then refresh repositories.</p>}
+      {!!repos?.length&&!filtered?.length&&<p>No matching repositories.</p>}
+      {filtered?.map(repo=><div className="github-row github-repo" key={repo.fullName}>
+        <div><strong>{repo.fullName}</strong><p>{repo.private?"Private":"Public"} · {repo.defaultBranch}</p></div>
+        {owner&&<button className="button secondary" data-action="create" data-repository={repo.fullName}>Create project</button>}
+      </div>)}
+    </section>}
+  </>;
 }
 
 export default function Launchpad() {
@@ -210,7 +203,7 @@ export default function Launchpad() {
   const page = usePage(items) as keyof typeof items;
   const [revision, reload] = useReducer((n) => n + 1, 0);
   const owner = data?.workspace.role === "owner";
-  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload);
+  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents.filter(a=>a.lastSeen).map(a=>a.address) ?? []);
   return (
     <>
       {!data ? (

@@ -48,3 +48,52 @@ test('GitHub App authorization, repository access and scoped deployment token', 
   assert.equal(app.status('workspace-a').connected, false);
   db.close();
 });
+
+test('workspace GitHub App onboarding binds callbacks to the initiating owner session and keeps app credentials private',async t=>{
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs1',format:'pem'}});
+  const origin='https://vps.example.com';
+  const fetcher=async(url,options)=>{
+    const path=new URL(url).pathname;
+    if(path==='/app-manifests/registration-code/conversions'){
+      assert.equal(options.method,'POST');
+      return Response.json({id:123,slug:'vps-pad-test',client_id:'test-client',client_secret:'app-secret',
+        pem:privateKey,permissions:{contents:'read',metadata:'read'}});
+    }
+    if(path==='/login/oauth/access_token'){
+      assert.equal(JSON.parse(options.body).client_id,'test-client');
+      return Response.json({access_token:'sample-user-token'});
+    }
+    if(path==='/user')return Response.json({login:'alice'});
+    if(path==='/app/installations/12/access_tokens'){
+      assert.deepEqual(JSON.parse(options.body),{repository_ids:[9],permissions:{contents:'read'}});
+      return Response.json({token:'sample-deploy-token'});
+    }
+    throw Error('Unexpected GitHub endpoint');
+  };
+  const load=()=>githubApp(db,'test-secret',origin,{configuration:null,fetcher});
+  const app=load();
+  const {state,manifest}=app.register('A','session1');
+  assert.deepEqual(manifest.callback_urls,[origin+'/github/callback']);
+  assert.deepEqual(manifest.default_permissions,{contents:'read',metadata:'read'});
+  assert.equal(manifest.public,false);
+  await assert.rejects(app.registered('B','session1',state,'registration-code'));
+  await assert.rejects(app.registered('A','session2',state,'registration-code'));
+  await assert.rejects(app.complete('A',state,'oauth-code','session1'));
+  const url=new URL(await app.registered('A','session1',state,'registration-code'));
+  assert.equal(url.searchParams.get('client_id'),'test-client');
+  await assert.rejects(app.registered('A','session1',state,'registration-code'));
+  const saved=db.prepare('SELECT credentials FROM github_apps').get().credentials;
+  assert.doesNotMatch(saved,/PRIVATE KEY|app-secret/);
+  const restored=load();
+  assert.equal(restored.status('A').configured,true);
+  assert.equal(restored.status('B').configured,false);
+  assert.throws(()=>restored.register('A','session1'));
+  const oauthState=url.searchParams.get('state');
+  await assert.rejects(restored.complete('A',oauthState,'oauth-code','session2'));
+  await restored.complete('A',oauthState,'oauth-code','session1');
+  assert.equal(restored.status('A').login,'alice');
+  assert.equal(await restored.deploymentToken(12,9,'A'),'sample-deploy-token');
+  await assert.rejects(restored.deploymentToken(12,9,'B'));
+});

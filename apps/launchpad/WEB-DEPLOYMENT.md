@@ -2,6 +2,18 @@
 
 ## GitHub App integration
 
+For a workspace without a shared app, open **GitHub → Connect GitHub** as
+the workspace owner. Create the private app on GitHub and authorize it in
+the same browser. Select **Install GitHub App**, choose only the required
+repositories and refresh the repository list. Choose **Create project**
+beside a repository to select a branch and VPS. This workflow deploys
+single-app projects. Existing multi-service stacks use the CLI for new code.
+
+The registration flow saves encrypted app credentials in the existing
+Launchpad database. Preserve its data volume and service secret. Disconnect
+removes authorization from the workspace. Manage installation permissions
+on GitHub. The following manual configuration is optional for shared apps.
+
 Register a GitHub App owned by the Dimarak organization or account. Set its user authorization callback URL to the console origin followed by `/github/callback`. Give it repository Contents read-only and Metadata read-only permissions. Enable installation on other accounts if customers will use it. A webhook is unnecessary for this manual deployment integration.
 
 Copy `github-app.example.json` to `data/github-app.local.json` and replace the placeholders with the app ID, client ID, client secret, app slug and generated PEM private key. JSON-escape newlines in the private key. Keep this file private and restart the console. The data directory is excluded from source archives and Git.

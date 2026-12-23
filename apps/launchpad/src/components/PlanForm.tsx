@@ -43,7 +43,7 @@ export async function change<T>(url: string, method: string, body?: object): Pro
   if (!res.ok) throw Error(result.error || "Request failed.");
   return result;
 }
-type Props = { project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
+type Props = { servers:string[]; repository?:string; project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
 
 function Fields({
   name,
@@ -122,9 +122,9 @@ function Fields({
   );
 }
 
-export function PlanForm({ project, draft, close, saved }: Props) {
+export function PlanForm({ project, draft, close, saved, servers, repository }: Props) {
   const plan = project?.plan ?? draft?.plan;
-  const [repo, choose] = useState(plan?.repository || ""),
+  const [repo, choose] = useState(plan?.repository || repository || ""),
     [dev, setDev] = useState(!!plan?.environments.some((e) => e.name === "development"));
   const [github, setGithub] = useState<Github>(),
     [repos, setRepos] = useState<Repo[]>(),
@@ -167,7 +167,7 @@ export function PlanForm({ project, draft, close, saved }: Props) {
       "/api/github/branches?repository=" + encodeURIComponent(selected.fullName),
     )
       .then((r) => {
-        if (alive) setBranches(r.branches);
+        if (alive) { setBranches(r.branches); if (!r.branches.length) fail("No branches found. Push a commit to GitHub first."); }
       })
       .catch((e) => alive && fail(e.message));
     return () => {
@@ -253,7 +253,8 @@ export function PlanForm({ project, draft, close, saved }: Props) {
         </label>
         <label>
           VPS IP or hostname
-          <input name="vps" required defaultValue={plan?.vps} readOnly={!!draft} />
+          <input name="vps" required list="registered-servers" defaultValue={plan?.vps ?? (servers.length===1 ? servers[0] : "")} readOnly={!!draft} />
+          <datalist id="registered-servers">{servers.map(address=><option key={address} value={address}/>)}</datalist>
         </label>
         <label>
           SSH port
@@ -278,7 +279,7 @@ export function PlanForm({ project, draft, close, saved }: Props) {
           />
         </label>
       </div>
-      {github?.configured && !github.connected && (
+      {github && !github.connected && (
         <a href="#github" onClick={close}>
           Connect GitHub to select a repository
         </a>
