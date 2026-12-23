@@ -6,8 +6,8 @@ import { consoleUrl } from "../lib/content";
 export function Showcase() {
   return (
     <section className="wrap pair" id="products" aria-label="Explore Dimarak products">
-      <ProductDemo email><Dashboard email/></ProductDemo>
-      <ProductDemo><Dashboard/></ProductDemo>
+      <ProductDemo email><EmailPreview /></ProductDemo>
+      <ProductDemo><LaunchPreview /></ProductDemo>
     </section>
   );
 }
@@ -37,7 +37,7 @@ export function EmailProduct() {
       </div>
       <div className="stack">
         <div className="browser">
-          <EmailPreview />
+          <Dashboard email/>
         </div>
         <div className="browser">
           <img loading="lazy" src="/assets/engineering.jpg" alt="" />
@@ -80,7 +80,7 @@ export function LaunchProduct() {
         </div>
         <div className="stack">
           <div className="browser">
-            <LaunchPreview />
+            <Dashboard/>
           </div>
           <div className="browser">
             <img loading="lazy" src="/assets/studio.jpg" alt="" />

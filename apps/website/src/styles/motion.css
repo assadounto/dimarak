@@ -1,4 +1,3 @@
-.home .hero:before{mask-image:linear-gradient(black 88%,transparent 99%)}
 .jump a span svg,.foot-base svg{display:inline-block;vertical-align:middle}
 main h2,main h3{line-height:1.14}
 main p{overflow-wrap:anywhere;text-wrap:pretty}
