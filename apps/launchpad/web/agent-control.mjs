@@ -172,7 +172,7 @@ export function agentControl(db, serviceSecret) {
     return Boolean(db.prepare("UPDATE agent_jobs SET status=?,finished_at=?,result=?,payload=? WHERE id=? AND agent_id=? AND status='running'")
       .run(success === true ? 'succeeded' : 'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
   }
-  function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
+  function queue(workspace , planId, plan, operation, environment, email, options = {}, githubSource) {
     if (!['routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
@@ -187,6 +187,13 @@ export function agentControl(db, serviceSecret) {
     // Older helpers reject an empty domain before doing any work.
     if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
       payload.environment = {...env, internal: true, domain: ''};
+    }
+    if(operation==='deploy'&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
+      const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
+      if(row){
+        const {cpu,memory}=JSON.parse(row.settings);
+        payload.limits={cpu,memory};
+      }
     }
     if(operation==='routes')payload.version=options.version;
     if (githubSource) {

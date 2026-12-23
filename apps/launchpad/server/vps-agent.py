@@ -471,6 +471,11 @@ def execute(job, config):
                 return False, "Routing failed. Check Caddy, the deployed project and port, then retry."
             return True, "Updated the live Caddy routes without rebuilding the application."
         if operation == "deploy":
+            limits = payload.get("limits", {})
+            cpu, memory = limits.get("cpu", 0), limits.get("memory", 0)
+            if type(cpu) is not int or not 0 <= cpu <= 64 or type(memory) is not int or (memory and not 128 <= memory <= 65536):
+                raise ValueError("Invalid resource limits.")
+            runtime.update(LAUNCHPAD_CPU=str(cpu), LAUNCHPAD_MEMORY=str(memory))
             archive = directory / "source.tar.gz"
             scoped_token = payload.get("githubToken")
             source_config = {**config, "scopedToken": scoped_token} if scoped_token else config

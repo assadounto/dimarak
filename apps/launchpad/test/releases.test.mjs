@@ -58,3 +58,25 @@ test('host charts reject malformed samples and only expose metrics to owners',()
  assert.equal(control.list('w')[0].samples,undefined);
  assert.deepEqual(control.list('other',true),[]);db.close();
 });
+
+test('schedules enforce UTC slots, scope and per-replica resource limits',async()=>{
+ const {policies}=await import('../web/policy.mjs');
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE plans(id TEXT PRIMARY KEY, workspace_id TEXT,version INTEGER,config TEXT)");
+ db.prepare("INSERT INTO plans VALUES('x','w',1,?)").run(JSON.stringify(plan));
+ const agents=agentControl(db,'local'),policy=policies(db,agents);
+ const {id}=agents.redeem(agents.enroll('w',plan.vps).enrollment);
+ const settings={cpu:1,memory:512,hour:2,minute:10,operation:'doctor',privateProject:true};
+ for(const change of [{hour:25},{memory:-1},{cpu:77},{operation:'shell'},{operation:'backup'}])
+   assert.throws(()=>policy.save('x','production',{...settings,...change}));
+ policy.save('x','production',settings);
+ assert.ok(policy.restricted('x'));
+ const date=new Date('2026-05-02T02:10:00Z');
+ policy.tick(date);
+ const job=agents.poll({id});assert.equal(job.operation,'doctor');
+ agents.finish({id},job.id,true,'healthy');
+ policy.tick(date);assert.equal(agents.poll({id}),null);
+ agents.queue('w','x',plan,'deploy','production','');
+ assert.deepEqual(agents.poll({id}).payload.limits,{cpu:1,memory:512});
+ db.close();
+});

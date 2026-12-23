@@ -368,7 +368,7 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
           {name === "development" && (
             <label className="toggle">
               <input type="checkbox" checked={dev} onChange={(e) => setDev(e.target.checked)} /> Add a
-              separate development environment
+              separate staging / development environment
             </label>
           )}
           {(name === "production" || dev) && (

@@ -1,3 +1,4 @@
+import {policies} from './policy.mjs';
 import { automation,buildProfile,rollbackCommit } from './releases.mjs';
 import { providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serve } from '../web-dist/static.mjs';
@@ -33,6 +34,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS plans (
 ); CREATE INDEX IF NOT EXISTS plans_workspace ON plans(workspace_id, updated_at);`);
 
 const agents = agentControl(db, secret);
+const policy=policies(db,agents);
+const schedule=setInterval(()=>policy.tick(),20000);
+schedule.unref();
 const github = githubApp(db, secret, origin);
 // A redeploy of the console itself must not discard a valid central session.
 // Store only a hash of the random cookie and an encrypted grant on the data volume.
@@ -207,6 +211,19 @@ const server = createServer(async (req, res) => {
     if (!['GET', 'HEAD'].includes(req.method) && (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && req.headers.origin !== origin))) {
       return json(res, 403, { error: 'Cross-site request blocked.' });
     }
+    const scoped=path.match(/^\/api\/plans\/([a-f0-9-]{36})(?:\/|$)/);
+    if(scoped&&workspace.role!=='owner'&&policy.restricted(scoped[1]))return json(res,404,{error:'Project not found.'});
+    if(scoped&&path.endsWith('/policy')&&req.method==='POST'){
+      if(workspace.role!=='owner')return json(res,403,{error:'Owner required.'});
+      const row=getPlan(workspace.workspaceId,scoped[1]);
+      if(!row)return json(res,404,{error:'Unknown project.'});
+      try{
+        const {environment,settings,version}=await readBody(req);
+        if(row.version!==version||!JSON.parse(row.config).environments.some(e=>e.name===environment))throw new Error('Refresh the project first.');
+        if(settings)policy.save(row.id,environment,settings);
+        return json(res,200,policy.read(row.id,environment));
+      }catch(e){return json(res,400,{error:e.message});}
+    }
     if (path === '/api/navigation' && req.method === 'GET') {
       const result = await accountCall('navigation', { grant: sessions.get(sessionKey(req)).grant });
       return json(res, result ? 200 : 401, result ? { ...result, portal } : { error: 'Session expired.' });
@@ -251,7 +268,7 @@ const server = createServer(async (req, res) => {
       } catch (error) { return json(res, 400, { error: error.message }); }
     }
     if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
-      plans: listPlans(workspace.workspaceId), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
+      plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
     const stackJob = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/stacks$/);
     if (stackJob && req.method === 'POST') {
       if (workspace.role !== 'owner') return json(res,403,{error:'Only workspace owners may manage stacks.'});
@@ -487,6 +504,7 @@ const server = createServer(async (req, res) => {
       if (!getPlan(workspace.workspaceId, match[1])) return json(res, 404, { error: 'Project plan not found.' });
       const changed = db.prepare('UPDATE plans SET config=?,updated_at=?,version=version+1 WHERE workspace_id=? AND id=? AND version=?').run(JSON.stringify(plan), timestamp(), workspace.workspaceId, match[1], Number(input.version));
       if (!changed.changes) return json(res, 409, { error: 'This plan changed. Refresh and try again.' });
+      db.prepare('DELETE FROM runtime_policy WHERE plan=? AND env NOT IN (SELECT value FROM json_each(?))').run(match[1],JSON.stringify(plan.environments.map(e=>e.name)));
       db.prepare('DELETE FROM watches WHERE plan=?').run(match[1]);
       return json(res, 200, rowView(getPlan(workspace.workspaceId, match[1])));
     }
@@ -498,6 +516,6 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(port, host, () => console.log(`VPS Launchpad at http://${host}:${server.address().port}`));
-function stop() { clearInterval(watchTimer); server.close(() => { db.close(); process.exit(0); }); }
+function stop() { clearInterval(watchTimer); clearInterval(schedule); server.close(() => { db.close(); process.exit(0); }); }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

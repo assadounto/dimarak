@@ -1,3 +1,4 @@
+import {Runtime} from "./Runtime";
 import {Releases} from "./Releases";
 import {Layers3,Globe2,LayoutDashboard,Settings2,Terminal,GitBranch,GitCommitHorizontal,ArrowUpRight,ChevronRight,Box,Server,RefreshCw,ArrowUp,Clock3,Download,Activity,FolderGit2} from "lucide-react";
 
@@ -68,6 +69,7 @@ export function ProjectPage({
   edit: () => void;
   remove: () => void;
 }) {
+  const [filter,search]=useState("");
   const [status,setStatus] = useState("Checking");
   useEffect(()=>{select(undefined);notify("");},[tab]);
   const { id, plan } = project;
@@ -211,7 +213,7 @@ export function ProjectPage({
         <a href={repo} target="_blank" rel="noreferrer"><FolderGit2 size={15}/>{plan.repository}<ArrowUpRight size={13}/></a></div></div>
       <div className="px-row">
         <select aria-label="Project environment" value={target.name} disabled={busy} onChange={e=>{select(undefined);setEnvironment(e.target.value as typeof environment);}}>
-          {plan.environments.map(e=><option key={e.name} value={e.name}>{title(e.name)}</option>)}
+          {plan.environments.map(e=><option key={e.name} value={e.name}>{e.name==="development"?"Staging / development":title(e.name)}</option>)}
         </select>
         {open&&<a className="button secondary" href={"https://"+target.domain} target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16}/></a>}
         {deployButton}
@@ -261,6 +263,7 @@ export function ProjectPage({
     {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} check={host} liveDomain={target.routed?target.domain:live?.domain} job={current?.find(j=>j.operation==="routes")} deployHref={path("deployments")}/>}
     {section==="deployments"&&<div className="px-grid"><div className="px-stack"><section className="px-card">
       <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
+      {!!releases?.length&&<p>{releases.filter(j=>j.status==="succeeded").length} successful · {releases.filter(j=>j.status==="failed").length} failed · {releases.length} recent deployments</p>}
       {last?.status==="running"&&<pre role="status" style={{whiteSpace:"pre-wrap"}}>{last.result||"Fetching source…"}</pre>}
       <History rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
     </section>
@@ -274,7 +277,7 @@ export function ProjectPage({
         <button className="button secondary" onClick={()=>refresh(n=>n+1)}><RefreshCw size={14}/>Refresh</button></div>
         {owner&&<p>Request fresh logs or server checks. Open an activity row below to read the result.</p>}
         {tools(["logs","info","doctor","monitor"])}</section>
-      <section className="px-card"><h2>Activity history</h2>{activity(current)}</section>
+      <section className="px-card"><h2>Activity history</h2><input aria-label="Search logs" type="search" placeholder="Search operation, status or output" value={filter} onChange={e=>search(e.target.value)}/>{activity(current?.filter(j=>[j.operation,j.status,j.result].join(" ").toLowerCase().includes(filter.toLowerCase())))}</section>
     </div>}
     {section==="settings"&&<div className="px-grid">
       <div className="px-stack">
@@ -282,6 +285,7 @@ export function ProjectPage({
           <div className="px-checks">{[["Repository",plan.repository],["Branch",target.branch],["Hostname",destination],["Server",plan.vps],["SSH port",plan.sshPort],["Container port",plan.appPort],["VPS port",target.hostPort],["Health check",target.homepageCheck?"/":"/health"],["Services",(Object.keys(services) as (keyof typeof services)[]).filter(key=>target[key]).map(key=>services[key]).join(", ")||"None"]].map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
           <div className="px-row"><a className="button secondary" href={"/api/plans/"+id+"/export"} download={plan.app+".dimarak-vps.json"}><Download size={15}/>Export plan</a></div>
         </section>
+        {owner&&<Runtime key={target.name+project.version} project={project} environment={target.name}/>}
         {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}
       </div>
       {owner&&<aside className="px-card"><h2>Environment controls</h2><p>Changes apply to {target.name}. Check the result under Logs.</p>

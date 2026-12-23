@@ -455,6 +455,8 @@ services:
     ports:
       - "127.0.0.1:$host_port:$app_port"
 COMPOSE
+if [[ ${LAUNCHPAD_CPU:-0} =~ ^[1-9][0-9]?$ ]]; then printf '    cpus: "%s"\n' "$LAUNCHPAD_CPU" >> "$work/compose.yml"; fi
+if [[ ${LAUNCHPAD_MEMORY:-0} =~ ^[1-9][0-9]{2,4}$ ]]; then printf '    mem_limit: "%sm"\n' "$LAUNCHPAD_MEMORY" >> "$work/compose.yml"; fi
 stage_app_env
 if [[ -n $release_env ]]; then
   prepare_multiline_env "$release_env" "$work/compose.yml"
