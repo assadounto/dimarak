@@ -13,6 +13,8 @@ type Environment = {
   homepageCheck?: boolean;
   domain: string;
   aliases?:string[];
+  rules?:{from:string;to:string;kind:string}[];
+  redirect?:boolean;
   routed?:boolean;
   branch: string;
 } & Record<keyof typeof services, boolean>;

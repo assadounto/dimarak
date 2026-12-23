@@ -147,6 +147,8 @@ export function agentControl(db, serviceSecret) {
       env.domain=payload.environment.domain;
       env.aliases=payload.environment.aliases||[];
       env.routed=true;
+      env.redirect=payload.environment.redirect;
+      env.rules=payload.environment.rules;
       db.prepare('UPDATE plans SET config=?,version=version+1,updated_at=? WHERE id=?').run(JSON.stringify(config),now(),row.plan_id);
     }
     return Boolean(db.prepare("UPDATE agent_jobs SET status=?,finished_at=?,result=?,payload=? WHERE id=? AND agent_id=? AND status='running'")

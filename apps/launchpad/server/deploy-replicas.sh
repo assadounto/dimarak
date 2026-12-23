@@ -35,13 +35,20 @@ route_replicas() {
       local hosts="$domain" extra
       for extra in ${LAUNCHPAD_ALIASES:-}; do
         [[ $extra =~ ^[a-z0-9][a-z0-9.-]+$ ]] || return 1
-        hosts+=", $extra"
+        if [[ ${LAUNCHPAD_REDIRECT:-0} != 1 ]]; then hosts+=", $extra"; fi
       done
-      printf '%s {\n  reverse_proxy %s' "$hosts" "${route_upstreams[*]}"
+      printf '%s {\n' "$hosts"
+      if [[ -n ${LAUNCHPAD_RULES:-} ]]; then printf '%s\n' "$LAUNCHPAD_RULES"; fi
+      printf '  reverse_proxy %s' "${route_upstreams[*]}"
       if (( ${#route_upstreams[@]} > 1 )); then
         printf ' {\n    lb_policy round_robin\n    health_uri %s\n  }' "$health_path"
       fi
       printf '\n}\n'
+      if [[ ${LAUNCHPAD_REDIRECT:-0} == 1 ]]; then
+        for extra in ${LAUNCHPAD_ALIASES:-}; do
+          printf '\n%s {\n  redir https://%s{uri} 307\n}\n' "$extra" "$domain"
+        done
+      fi
       if [[ -n ${www_alias:-} ]]; then
         printf '\n%s {\n  redir https://%s{uri} permanent\n}\n' "$www_alias" "$domain"
       fi

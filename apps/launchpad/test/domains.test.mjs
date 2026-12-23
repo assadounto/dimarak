@@ -69,3 +69,22 @@ test('live routing commits only after a successful agent receipt and survives su
   assert.deepEqual(control.poll({id}).payload.environment.aliases,['store.example.org']);
   db.close();
 });
+
+test('routing policies allow local paths and prevent loops and external redirects',()=>{
+ const apply=rules=>routeChange(plan(host),'production','policy',host,{redirect:true,rules});
+ const first={from:'/start',to:'/home',kind:'redirect'};
+ assert.equal(apply([first]).environments[0].redirect,true);
+ for(const to of ['//example.org','/a b','/../etc','/start','/a\\n}'])assert.throws(()=>apply([{...first,to}]));
+ assert.throws(()=>apply([first,{from:'/home',to:'/start',kind:'rewrite'}]));
+});
+test('DNS provisioning is scoped to the workspace and zone and refuses overwrite',async()=>{
+ const {createRecords}=await import('../web/domains.mjs');
+ const conf={VPS_DNS_WORKSPACE:'w',VPS_DNS_ZONE:'example.org',VPS_DNS_ZONE_ID:'a'.repeat(32),VPS_DNS_TOKEN:'fake'};
+ const info=domainInfo('secret','p',plan('a.example.org').environments[0],sharedAddress);
+ let writes=0,conflict=false;
+ const send=async(url,init)=>{if(init.method==='POST')writes++;return {ok:true,json:async()=>({success:true,result:conflict?[{type:'A',content:'other'}]:[]})}};
+ await assert.rejects(createRecords('wrong',info,conf,send));
+ await assert.rejects(createRecords('w',{...info,domain:'badexample.org'},conf,send));
+ conflict=true;await assert.rejects(createRecords('w',info,conf,send));assert.equal(writes,0);
+ conflict=false;await createRecords('w',info,conf,send);assert.equal(writes,2);
+});

@@ -410,6 +410,15 @@ def execute(job, config):
             not isinstance(host, str) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", host)
             for host in aliases):
         raise ValueError("Invalid aliases.")
+    directives = []
+    for rule in env.get("rules", []):
+        paths = [rule["from"], rule["to"]]
+        if any(not re.fullmatch(r"/(?!/)[a-zA-Z0-9_./-]{0,180}", p) or ".." in p for p in paths):
+            raise ValueError("Invalid path.")
+        directive = {"redirect":"redir", "rewrite":"rewrite"}[rule["kind"]]
+        directives.append("  " + directive + " " + " ".join(paths))
+    runtime["LAUNCHPAD_RULES"] = "\n".join(directives)
+    runtime["LAUNCHPAD_REDIRECT"] = "1" if env.get("redirect") is True else "0"
     runtime.update(LAUNCHPAD_WEB_ROUTES="1", LAUNCHPAD_ALIASES=" ".join(aliases))
     common = [app, env["name"], env["domain"], str(env["hostPort"]), str(payload["appPort"]), repo]
     with tempfile.TemporaryDirectory(prefix="dimarak-job-") as directory:

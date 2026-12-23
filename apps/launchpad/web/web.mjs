@@ -1,5 +1,5 @@
 import { automation,buildProfile,rollbackCommit } from './releases.mjs';
-import { routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
+import { providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -348,7 +348,7 @@ const server = createServer(async (req, res) => {
       const row=getPlan(workspace.workspaceId,domainMatch[1]);
       if (!row) return json(res,404,{error:'Project not found.'});
       try {
-        const {environment,domain,action,version}=await readBody(req);
+        const {environment,domain,action,version,redirect,rules}=await readBody(req);
         const plan=JSON.parse(row.config), env=plan.environments.find(e=>e.name===environment);
         if(!env) return json(res,400,{error:'Environment not found.'});
         if(!action) {
@@ -357,11 +357,13 @@ const server = createServer(async (req, res) => {
           return json(res,200,await checkDomain(domainInfo(secret,row.id,{...env,domain:name},plan.vps),plan.vps,true));
         }
         if(version!==row.version) throw new Error('Refresh the project before editing domains.');
-        const next=routeChange(plan,environment,action,domain);
+        const next=routeChange(plan,environment,action==='dns'?'preview':action,domain,{redirect,rules});
         validateRoutes(next,row.id,workspace);
         if(action!=='remove'){
-          const status=await checkDomain(domainInfo(secret,row.id,{...env,domain},plan.vps),plan.vps);
-          if(action==='preview')return json(res,200,status);
+          const info=domainInfo(secret,row.id,{...env,domain},plan.vps);
+          if(action==='dns')await createRecords(workspace.workspaceId,info);
+          const status=await checkDomain(info,plan.vps);
+          if(action==='preview'||action==='dns')return json(res,200,{...status,provider:!!providerFor(workspace.workspaceId,info)});
           if(!status.ready)throw new Error('Verify DNS and ownership first.');
         }
         if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','routes') AND status IN ('queued','running')").get(row.id))
@@ -455,6 +457,7 @@ const server = createServer(async (req, res) => {
               if(!env||env.domain!==prev.domain||plan.app!==saved.app||plan.vps!==saved.vps||plan.repository!==saved.repository)
                 throw new Error('Manage live hostnames in Domains. Keep the same VPS, repository and project name.');
               env.aliases=prev.aliases;
+              env.redirect=prev.redirect;env.rules=prev.rules;
               env.routed=true;
             }
           }

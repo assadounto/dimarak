@@ -29,11 +29,25 @@ export function validateDomains(plan, platformOwner, others) {
   }
 }
 
-export function routeChange(plan, environment, action, domain) {
+export function routeChange(plan, environment, action, domain, options={}) {
   const next=structuredClone(plan);
   const env=next.environments.find(e=>e.name===environment);
   if (!env || typeof domain!=='string'||internal(domain)) throw new Error('Choose a public hostname.');
   const aliases=env.aliases||[];
+  if(action==='policy'){
+    if(domain!==env.domain||typeof options.redirect!=='boolean'||!Array.isArray(options.rules)||options.rules.length>20)
+      throw new Error('Choose at most 20 rules for the primary domain.');
+    const paths=new Set(),valid=p=>typeof p==='string'&&/^\/(?!\/)[A-Za-z0-9_./-]{0,180}$/.test(p)&&!p.includes('..');
+    env.rules=options.rules.map(({from,to,kind})=>{
+      if(!valid(from)||!valid(to)||!['redirect','rewrite'].includes(kind)||paths.has(from)||from===to)
+        throw new Error('Use unique local paths such as /shop and /store.');
+      paths.add(from);
+      return {from,to,kind};
+    });
+    if(env.rules.some(r=>paths.has(r.to)))throw new Error('Rule chains and loops are not supported.');
+    env.redirect=options.redirect;
+    return next;
+  }
   if(action==='add'||action==='preview'){
     if(internal(env.domain)) env.domain=domain;
     else {
@@ -96,4 +110,31 @@ export async function checkDomain(info,vps,checkTLS=false,resolver=new Resolver(
   const ip=actual.find(publicAddress);
   const expires=checkTLS && ready && ip ? await certificate(info.domain,ip) : null;
   return {...info,pointsHere,verified,ready,expires};
+}
+
+export function providerFor(workspace,info,config=process.env){
+  const zone=config.VPS_DNS_ZONE;
+  return info.mode==='custom'&&config.VPS_DNS_WORKSPACE===workspace&&zone&&isHostname(zone)&&
+    (info.domain===zone||info.domain.endsWith('.'+zone))&&/^[a-f0-9]{32}$/.test(config.VPS_DNS_ZONE_ID)&&
+    !!config.VPS_DNS_TOKEN;
+}
+export async function createRecords(workspace,info,config=process.env,send=fetch){
+  if(!providerFor(workspace,info,config))throw new Error('No DNS provider is configured for this workspace and zone.');
+  const base='https://api.cloudflare.com/client/v4/zones/'+config.VPS_DNS_ZONE_ID+'/dns_records';
+  async function call(path,record){
+    const res=await send(base+path,{method:record?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(10000),
+      headers:{Authorization:'Bearer '+config.VPS_DNS_TOKEN,'Content-Type':'application/json'},
+      body:record?JSON.stringify(record):undefined});
+    const data=await res.json();
+    if(!res.ok||!data.success)throw new Error('DNS provider rejected the request. Verify access and recheck records.');
+    return data.result;
+  }
+  const missing=[];
+  for(const {type,name,value} of info.records){
+    const rows=await call('?name='+encodeURIComponent(name));
+    if(rows.some(r=>r.type===type&&r.content===value&&!r.proxied))continue;
+    if(rows.some(r=>[type,'CNAME','A','AAAA'].includes(r.type)))throw new Error('Conflicting DNS record. Existing values were preserved.');
+    missing.push({type,name,content:value,ttl:1,proxied:false});
+  }
+  for(const record of missing)await call('',record);
 }

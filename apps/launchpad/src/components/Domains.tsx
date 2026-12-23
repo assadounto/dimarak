@@ -4,7 +4,7 @@ import {request} from "../../../../packages/ui/Dashboard";
 import {type Project,type Plan} from "./PlanForm";
 
 type Env=Plan["environments"][number];
-type Result={domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
+type Result={provider?:boolean;domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
   records:{type:string;name:string;value:string}[]};
 const suffix=".deploy.dimarak.com";
 
@@ -54,11 +54,12 @@ function Host({project,target,owner,check,liveDomain,name,busy,apply}:Props&{
   return <section className="px-card">
     <div className="px-bar">
       <div className="px-host"><span className="px-icon"><Globe2/></span><div><strong>{name}</strong>
-        <p>{name.endsWith(suffix)?"Dimarak subdomain":"Custom domain"} · {primary?"Primary":"Alias"}</p></div>
+        <p>{name.endsWith(suffix)?"Dimarak subdomain":"Custom domain"} · {primary?"Primary":target.redirect?"Redirect to primary":"Alias"}</p></div>
         <CopyValue value={"https://"+name} label="URL"/></div>
       {owner&&<span className={"px-tag "+(active&&data?.expires?"positive":"")}>
         {checking?"Checking…":error?"Unavailable":!data?.ready?"Check DNS":!active?"Awaiting deployment":data.expires?"HTTPS active":"Awaiting HTTPS"}</span>}
     </div>
+    {owner&&data?.expires&&Date.parse(data.expires)-Date.now()<14*86400000&&<p role="alert">Certificate expires within 14 days. Check DNS and Caddy renewal.</p>}
     {owner&&details&&<>
       <div className="px-checks">{[
         ["DNS routing",data?.pointsHere,"Points to "+project.plan.vps,"Waiting for "+project.plan.vps],
@@ -86,6 +87,9 @@ export function Domains(props:Props){
   const {plan,id,version}=project;
   const internal=target.domain.endsWith(".internal.invalid");
   const canManage=platformOwner&&plan.vps==="187.7.23.201";
+  const [redirect,toggle]=useState(!!target.redirect);
+  const [rules,update]=useState(target.rules||[]);
+  const pair=target.domain.startsWith("www.")?target.domain.slice(4):"www."+target.domain;
   const [editing,edit]=useState(false);
   const [mode,choose]=useState(canManage?"managed":"custom");
   const [label,setLabel]=useState(internal?plan.app:"");
@@ -102,8 +106,8 @@ export function Domains(props:Props){
   async function apply(action:string,domain:string){
     fail("");wait(true);
     try{
-      const result=await request<Result&{id:string}>("/api/plans/"+id+"/domains",{environment:target.name,domain,action,version});
-      if(action==="preview")setPreview(result);
+      const result=await request<Result&{id:string}>("/api/plans/"+id+"/domains",{environment:target.name,domain,action,version,redirect,rules});
+      if(action==="preview"||action==="dns")setPreview(result);
       else {setQueued(result.id);edit(false);}
     }catch(e){fail((e as Error).message);}
     finally{wait(false);}
@@ -119,12 +123,14 @@ export function Domains(props:Props){
       <div className="px-bar"><h2>Domains · {names.length}</h2>
         {owner&&!editing&&<button className="button primary" disabled={busy||names.length>=20} onClick={()=>edit(true)}><Plus size={15}/>Add domain</button>}
       </div>
+      {owner&&!editing&&!internal&&!target.domain.endsWith(suffix)&&!target.aliases?.includes(pair)&&
+        <button disabled={busy} className="button secondary" onClick={()=>{choose("custom");setCustom(pair);edit(true);void apply("preview",pair)}}>Configure {pair}</button>}
       {editing&&<form className="px-stack" onSubmit={submit}>
         <div className="px-row">{canManage&&<button type="button" className="px-choice" aria-pressed={mode==="managed"} onClick={()=>choose("managed")}>Dimarak subdomain</button>}
           <button type="button" className="px-choice" aria-pressed={mode==="custom"} onClick={()=>choose("custom")}>Custom domain</button></div>
         {mode==="managed"?<label>Project name<div className="px-suffix"><input required maxLength={63} value={label} onChange={e=>setLabel(e.target.value.toLowerCase())}/><span>{suffix}</span></div></label>:
           <label>Hostname<input placeholder="shop.example.com" required maxLength={253} value={custom} onChange={e=>setCustom(e.target.value)}/></label>}
-        {preview?.domain===next&&<><p>{ready?"DNS verified. Connect to the running application.":"DNS verification pending. Check the records and try again."}</p><Records data={preview}/></>}
+        {preview?.domain===next&&<><p>{ready?"DNS verified. Connect to the running application.":"DNS verification pending. Check the records and try again."}</p><Records data={preview}/>{!ready&&preview.provider&&<button className="button secondary" disabled={busy} type="button" onClick={()=>{if(confirm("Create the missing records shown above in Cloudflare for "+next+"?"))void apply("dns",next)}}>Create missing records in Cloudflare</button>}</>}
         <div className="px-row"><button className="button primary" disabled={busy}>{saving?"Checking…":ready?"Connect domain":"Verify DNS"}</button>
           <button type="button" className="button secondary" disabled={saving} onClick={()=>{edit(false);fail("");setPreview(undefined)}}>Cancel</button></div>
       </form>}
@@ -133,12 +139,24 @@ export function Domains(props:Props){
       {internal&&<div className="px-host"><LockKeyhole/>Internal only · 127.0.0.1:{target.hostPort}</div>}
     </section>
     {names.map(name=><Host key={name} {...props} name={name} busy={busy} apply={apply}/>)}
+    {owner&&!internal&&<section className="px-card">
+      <h2>Redirects and rewrites</h2>
+      <label className="px-row"><input type="checkbox" checked={redirect} onChange={e=>toggle(e.target.checked)}/>Redirect aliases to the primary domain (307)</label>
+      <p>Match an exact path. A redirect changes the browser address. A rewrite serves another path internally.</p>
+      {rules.map((rule,i)=><div className="px-row" key={i}>
+        <select aria-label="Rule type" value={rule.kind} onChange={e=>update(rules.map((r,n)=>n===i?{...r,kind:e.target.value}:r))}><option value="redirect">Redirect</option><option value="rewrite">Rewrite</option></select>
+        {(["from","to"] as const).map(k=><input style={{flex:"1 1 100px"}} key={k} aria-label={k} placeholder={k==="from"?"/old":"/new"} value={rule[k]} onChange={e=>update(rules.map((r,n)=>n===i?{...r,[k]:e.target.value}:r))}/>)}
+        <button className="button secondary" onClick={()=>update(rules.filter((_,n)=>i!==n))}>Delete rule</button>
+      </div>)}
+      <div className="px-row"><button className="button secondary" disabled={rules.length>=20} onClick={()=>update([...rules,{kind:"redirect",from:"",to:""}])}>Add rule</button>
+      <button className="button primary" disabled={busy} onClick={()=>apply("policy",target.domain)}>Apply routing</button></div>
+    </section>}
     </div>
     <aside className="px-card"><h2>Routing</h2>
       <div className="px-path"><Globe2 size={19}/><div><small>Primary domain</small>{internal?"Internal only":target.domain}</div></div>
       <div className="px-path"><Network size={19}/><div><small>VPS address</small>{plan.vps}</div></div>
       <div className="px-path"><ArrowUpRight size={19}/><div><small>Application</small>{plan.app} · port {plan.appPort}</div></div>
-      <p>After the first deployment, connect up to 20 names without rebuilding. Each serves the same app. The primary is the default link in VPS Pad.</p>
+      <p>After the first deployment, connect up to 20 names without rebuilding. {target.redirect?"Aliases redirect to the primary.":"Each serves the same app."} The primary is the default link in VPS Pad.</p>
       <p>Caddy requests and renews HTTPS certificates automatically.</p>
       <a className="px-link" href={deployHref}>View deployments <ChevronRight size={15}/></a>
     </aside>
