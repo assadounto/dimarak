@@ -137,6 +137,12 @@ services:
       PUBLIC_ORIGIN: https://vps.dimarak.com
       PORT: "3044"
       DIMARAK_SERVICE_SECRET: ${VPSPAD_SECRET:?required}
+      VPS_DNS_WORKSPACE: ${VPS_DNS_WORKSPACE:-}
+      VPS_DNS_ZONE: ${VPS_DNS_ZONE:-}
+      VPS_DNS_ZONE_ID: ${VPS_DNS_ZONE_ID:-}
+      VPS_DNS_TOKEN: ${VPS_DNS_TOKEN:-}
+      VPS_ALERT_FROM: ${VPS_ALERT_FROM:-}
+      VPS_RESEND_KEY: ${VPS_RESEND_KEY:-}
       CLI_PACKAGE_PATH: /app/vps-launchpad-0.21.0.tgz
 volumes:
   platform-db:

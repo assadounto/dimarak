@@ -18,7 +18,8 @@ with tempfile.TemporaryDirectory() as tmp:
     (dest / "compose.yaml").touch()
     config = {"stacks":["demo"]}
     job = {"id":"sample","operation":"stack-redeploy","payload":{"name":"demo","release":"release.valid"}}
-    with patch.object(agent.subprocess,"run") as run, patch.object(agent,"service_inventory",return_value=[]):
+    with patch.object(agent.subprocess,"run") as run, patch.object(agent,"service_inventory",return_value=[]), \
+            patch.object(agent.subprocess,"check_output",return_value=""), patch.object(agent.shutil,"which",return_value=None):
         run.return_value.stdout = "api\trunning\tUp 2 hours (healthy)\ndb\trunning\tUp 1 hour (unhealthy)\n"
         assert not agent.execute(job, {})[0]
         assert not agent.execute(dict(job,payload={"name":"demo","release":"release.old"}),config)[0]

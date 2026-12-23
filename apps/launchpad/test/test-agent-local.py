@@ -28,6 +28,10 @@ for key,port in (("shell",1024),("postgres",80),("redis",True)):
         pass
 with tempfile.TemporaryDirectory() as folder:
     root=Path(folder)
+    (root/"shop-production").mkdir()
+    (root/"shop-production"/"daily.tar.gz.age").touch()
+    (root/"shop-production"/"plain.tar.gz").touch()
+    assert [Path(p).as_posix() for p in agent.backup_names(root)] == ["shop-production/daily.tar.gz.age"]
     (root/"net").mkdir()
     (root/"uptime").write_text("900.4 150.3")
     (root/"meminfo").write_text("MemTotal: 100000 kB\nMemAvailable: 25000 kB")

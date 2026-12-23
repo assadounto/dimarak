@@ -1,0 +1,30 @@
+import React from "react";
+Object.assign(globalThis,{React});
+import {renderToStaticMarkup as render} from "react-dom/server";
+import assert from "node:assert/strict";
+import {Marketplace} from "../src/components/Marketplace";
+import {Servers} from "../src/components/Servers";
+import {ProjectPage} from "../src/components/Operations";
+const now=new Date().toISOString();
+const agent={id:"local",address:"187.7.23.201",pending:false,lastSeen:now,checked:now,services:[],samples:[{
+  cpu:8,memory:50,memoryGiB:4,disk:25,diskGiB:80,uptime:600,rx:112,tx:200,tick:Date.now()
+}]};
+const project={id:"local",version:1,updatedAt:now,dns:[],plan:{app:"xonbay-web",repository:"Dimarak-Limited-HQ/xonbay-web",
+  vps:agent.address,appPort:3000,sshPort:22,environments:[{name:"production" as const,domain:"xonbay-web.deploy.dimarak.com",
+  aliases:["shop.example.org"],hostPort:13000,branch:"vps-preview",postgres:false,redis:false,actions:false,prisma:false}]}};
+const options={owner:true,agents:[agent],refresh:async()=>{},plans:[project]};
+for(const tab of ["overview","services","projects","databases","storage","backups","logs","security","settings"]){
+ const view=render(<Servers {...options} id="local" tab={tab}/>);
+ assert.ok(view.includes('aria-current="page"'));
+ assert.ok(view.includes(agent.address));
+ if(tab==="overview")assert.ok(view.includes("8%"));
+}
+for(const tab of ["overview","deployments","domains","logs","settings"]){
+ const view=render(<ProjectPage project={project} owner platformOwner tab={tab} connect={()=>{}} edit={()=>{}} remove={()=>{}} refreshProject={options.refresh}/>);
+ assert.ok(view.includes(project.plan.app));
+ if(tab==="domains")assert.ok(view.includes('Redirect aliases')&&view.includes('shop.example.org'));
+ if(tab==="deployments")assert.ok(view.includes('Enable auto-deploy')&&view.includes('Create preview'));
+}
+assert.ok(render(<Marketplace {...options}/>).includes("PostgreSQL"));
+assert.ok(!render(<Marketplace {...options} owner={false}/>).includes("Configure"));
+console.log("9 server sections, 5 project tabs and owner/member marketplace views rendered.");

@@ -91,3 +91,35 @@ on disk using the existing server settings. It can restart services. The helper
 checks the release identifier and acquires the same lock as the CLI. Use the CLI
 to deploy new source revisions or change proxy routes. A self-hosted console
 may briefly disconnect when its own container is replaced.
+
+## Local VPS Pad upgrades
+
+### Releases
+
+Owners can enable branch tracking in Project → Deployments. Enabling captures the current head as a baseline. Every 90 seconds the web process checks GitHub for newer branch heads. It coalesces pushes, checks DNS and pins the queued job to that revision. It never sends a GitHub token to the browser. A failed deployment is not automatically retried. Changing a project plan turns tracking off. Re-enabling skips any pushes that happened while tracking was off.
+
+Pull request previews are manually approved public projects on the shared Dimarak VPS. Only build reviewed code. The preview gets a unique hostname, host port, project directory and commit. It does not copy production secrets. It shares the VPS and Docker daemon. Preview retirement is manual. Removing a plan alone leaves its container and routes in place.
+
+Rollback rebuilds a known successful commit with current settings. It does not restore database contents or dependencies fetched outside the repository. Take a backup before schema changes. Rolling updates require two or more healthy replicas with unchanged domain and ports. Database migrations and infrastructure changes may still interrupt service. Build feedback includes filtered BuildKit events and phases. Full build output stays in root-only job logs. The app log follower requests a snapshot every 15 seconds while visible.
+
+### Domains
+
+Alias redirection is optional and uses HTTP 307 to preserve the path and method. Custom rules accept up to 20 distinct exact local paths. No arbitrary Caddy syntax or chained redirects are accepted. Managed Dimarak hosting uses the existing wildcard record. For custom names, connecting the root or www counterpart still requires DNS verification for each hostname.
+
+Cloudflare creation is opt-in. Set VPS_DNS_WORKSPACE to the authorized workspace ID, VPS_DNS_ZONE to the exact zone, VPS_DNS_ZONE_ID to its identifier and VPS_DNS_TOKEN to a token scoped to that zone. The owner reviews records and requests creation. Existing conflicting records are left alone. Provider calls can partially succeed. Recheck before retrying. No credentials are included in this release.
+
+### Servers, project controls and monitoring
+
+Update both the Python agent and its assembled deployment script together before enabling new features. Restart the polling service only when no job is running. Existing helper installations do not acquire these capabilities solely from a dashboard update. Agent polls report bounded measurements. Charts retain up to 60 recent samples at 15-second intervals. Long jobs can leave gaps. Services, volumes, backup names, UFW status and reboot flags refresh with the service scan.
+
+The second environment remains the development slot and can be used for staging. Owners can restrict a project's visibility to owners. Resource limits apply per replica on the next deployment. Use one fixed hourly or daily UTC operation per environment. The service skips busy or offline slots without backfilling. Cleanup is daily only and only considers this project's unused generated image tags beyond the newest three. Encrypted backups use a public age recipient. Restore locally with vps-launchpad restore and the matching private identity.
+
+Monitoring checks the primary HTTPS endpoint on a verified public IPv4 VPS every five minutes. A failed DNS check, TLS problem, HTTP error, latest failed deployment, stale telemetry or resource usage at 90% or higher can raise an alert. Docker's unless-stopped policy handles exited app containers. Monitoring does not force-restart unhealthy or manually stopped services. For optional email delivery set VPS_RESEND_KEY and VPS_ALERT_FROM to a Resend credential and verified sender. Notifications go to the enabling owner's account email on status changes. Check provider readiness before enabling.
+
+### Marketplace
+
+The fixed WordPress, MySQL, PostgreSQL, Redis and n8n templates bind to loopback. Use an SSH tunnel and finish initial setup privately. Installation requires the agent, Docker Compose and free disk space. Definitions and generated credentials remain under /opt/dimarak-vps-agent/marketplace/<instance> on the VPS. Redis uses a separate redis.conf. Database containers are read-only in the dashboard. Review storage and Compose state before retrying a failed installation. Next.js opens the existing repository flow.
+
+### Local checks
+
+From apps/launchpad run node --test, node --import tsx test/dashboard.tsx and python -B test/test-agent-local.py. Run npm run build:launchpad from the repository root. The tests use simulated GitHub, Cloudflare, email and agent data. They are not live VPS integration tests.

@@ -342,7 +342,7 @@ def template_config(template, port, password):
         "wordpress": ("wordpress:6-apache", 80, "/var/www/html", {"WORDPRESS_DB_HOST":"db:3306",
                        "WORDPRESS_DB_USER":"wordpress","WORDPRESS_DB_PASSWORD":password,"WORDPRESS_DB_NAME":"wordpress"})
     }
-    if template not in images or type(port) is not int or not 1024 <= port <= 65535:
+    if not isinstance(template, str) or template not in images or type(port) is not int or not 1024 <= port <= 65535:
         raise ValueError("Invalid template or port.")
     image, target, volume, env = images[template]
     primary = {"image":image, "ports":["127.0.0.1:%d:%d"%(port,target)], "volumes":["data:"+volume],
@@ -386,6 +386,11 @@ def install_template(payload):
         return result.returncode == 0
 
 
+def backup_names(root):
+    return [str(path.relative_to(root)) for path in sorted(root.glob("*/*.tar.gz.age"),
+            key=lambda path:path.name,reverse=True)[:30] if path.is_file() and not path.is_symlink()]
+
+
 def stack_operation(job, config):
     approved = config.get("stacks", [])
     try:
@@ -419,13 +424,13 @@ def stack_operation(job, config):
             items = service_inventory()
             volumes = subprocess.check_output(["docker","volume","ls","--format","{{.Name}}"], timeout=15, text=True)
             snapshot["volumes"] = [v[:100] for v in volumes.splitlines()[:50]]
-            snapshot["backups"] = [p.name[:100] for p in sorted((ROOT/"backups").glob("*.age"), reverse=True)[:30]]
+            snapshot["backups"] = backup_names(ROOT/"backups")
             snapshot["reboot"] = Path("/var/run/reboot-required").exists()
             snapshot["firewall"] = "Unknown"
             if shutil.which("ufw"):
                 status = subprocess.run(["ufw","status"], timeout=10, capture_output=True, text=True, env=dict(os.environ,LC_ALL="C"))
                 snapshot["firewall"] = "Active" if status.stdout.startswith("Status: active") else "Inactive" if status.stdout.startswith("Status: inactive") else "Unknown"
-            budget = 50000 - len(json.dumps(snapshot))
+            budget = 48000 - len(json.dumps(snapshot))
             for item in items:
                 budget -= len(json.dumps(item)) + 2
                 if budget < 0:

@@ -69,6 +69,7 @@ export function ProjectPage({
   edit: () => void;
   remove: () => void;
 }) {
+  const [following,follow]=useState(false);
   const [filter,search]=useState("");
   const [status,setStatus] = useState("Checking");
   useEffect(()=>{select(undefined);notify("");},[tab]);
@@ -108,6 +109,21 @@ export function ProjectPage({
       clearInterval(timer);
     };
   }, [url, revision]);
+  useEffect(()=>{follow(false);search("")},[environment,tab]);
+  useEffect(()=>{
+    if(!owner||!following||tab!=="logs")return;
+    let active=true;
+    async function update(){
+      if(document.hidden)return;
+      try{
+        await request(url,{operation:"logs",environment,follow:true});
+        if(active)refresh(n=>n+1);
+      }catch(e){if(active){follow(false);notify((e as Error).message)}}
+    }
+    void update();
+    const timer=setInterval(update,15000);
+    return ()=>{active=false;clearInterval(timer)};
+  },[url,environment,following,tab,owner]);
   async function queue(operation: Operation, fields?: FormData, rollback?:Job) {
     if (
       operation === "deploy" &&
@@ -276,7 +292,9 @@ export function ProjectPage({
       <section className="px-card"><div className="px-bar"><h2><Activity size={18}/>Operations</h2>
         <button className="button secondary" onClick={()=>refresh(n=>n+1)}><RefreshCw size={14}/>Refresh</button></div>
         {owner&&<p>Request fresh logs or server checks. Open an activity row below to read the result.</p>}
-        {tools(["logs","info","doctor","monitor"])}</section>
+        {tools(["logs","info","doctor","monitor"])}
+        {owner&&<button className="button secondary" onClick={()=>follow(!following)}>{following?"Stop following":"Follow app logs · 15s"}</button>}
+        {owner&&following&&<pre style={{whiteSpace:"pre-wrap",maxHeight:420,overflow:"auto"}}>{current?.find(j=>j.operation==="logs"&&j.result)?.result||"Waiting for app logs…"}</pre>}</section>
       <section className="px-card"><h2>Activity history</h2><input aria-label="Search logs" type="search" placeholder="Search operation, status or output" value={filter} onChange={e=>search(e.target.value)}/>{activity(current?.filter(j=>[j.operation,j.status,j.result].join(" ").toLowerCase().includes(filter.toLowerCase())))}</section>
     </div>}
     {section==="settings"&&<div className="px-grid">

@@ -177,7 +177,7 @@ export function agentControl(db, serviceSecret) {
     return Boolean(db.prepare("UPDATE agent_jobs SET status=?,finished_at=?,result=?,payload=? WHERE id=? AND agent_id=? AND status='running'")
       .run(success === true ? 'succeeded' : 'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
   }
-  function queue(workspace , planId, plan, operation, environment, email, options = {}, githubSource) {
+  function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
     if (!['cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
@@ -192,6 +192,13 @@ export function agentControl(db, serviceSecret) {
     // Older helpers reject an empty domain before doing any work.
     if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
       payload.environment = {...env, internal: true, domain: ''};
+    }
+    if(operation==='logs'&&options.follow===true){
+      if(db.prepare("SELECT 1 FROM agent_jobs WHERE agent_id=? AND status IN ('queued','running')").get(agent.id))
+        throw new Error('Server busy. Try again when current jobs finish.');
+      payload.follow=true;
+      // Replace only the previous live snapshot. Keep manually requested logs.
+      db.prepare("DELETE FROM agent_jobs WHERE agent_id=? AND plan_id=? AND operation='logs' AND json_extract(payload,'$.follow')=1 AND json_extract(payload,'$.environment.name')=? AND status IN ('succeeded','failed')").run(agent.id,planId,environment);
     }
     if(operation==='deploy'&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
       const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
@@ -249,8 +256,13 @@ export function agentControl(db, serviceSecret) {
     return row || null;
   }
   function jobs(workspace, planId) {
-    return db.prepare('SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs WHERE workspace_id=? AND plan_id=? ORDER BY created_at DESC,id DESC LIMIT 50')
-      .all(workspace, planId).map(({payload,...job})=>{
+    return db.prepare(`WITH recent AS (
+        SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? ORDER BY created_at DESC,rowid DESC LIMIT 50
+      ), releases AS (
+        SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? AND operation='deploy' ORDER BY created_at DESC,rowid DESC LIMIT 25
+      ) SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs
+        WHERE id IN (SELECT id FROM recent UNION SELECT id FROM releases) ORDER BY created_at DESC,rowid DESC`)
+      .all(workspace, planId,workspace,planId).map(({payload,...job})=>{
         const {environment,repository,app,appPort,sourceBranch,trigger}=JSON.parse(payload);
         return {...job,environment:environment.name,branch:sourceBranch||environment.branch,trigger,domain:environment.domain,
           hostPort:environment.hostPort,appPort,app,repository};

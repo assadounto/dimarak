@@ -81,6 +81,14 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   const created = await call('/api/plans', a, 'POST', { plan });
   assert.equal(created.status, 201);
   const project = await created.json();
+  const policyPath='/api/plans/'+project.id+'/policy';
+  const policyInput={version:project.version,environment:'production',settings:{cpu:1,memory:512,operation:'off',hour:2,minute:0,privateProject:true}};
+  assert.equal((await call(policyPath,member,'POST',policyInput)).status,403);
+  assert.equal((await call(policyPath,a,'POST',policyInput)).status,200);
+  assert.equal((await (await call('/api/plans',member)).json()).plans.length,0);
+  for(const suffix of ['','/export','/jobs'])assert.equal((await call('/api/plans/'+project.id+suffix,member)).status,404);
+  policyInput.settings.privateProject=false;
+  assert.equal((await call(policyPath,a,'POST',policyInput)).status,200);
   assert.equal((await call('/api/agents', member, 'POST', { planId: project.id })).status, 403);
   const registration = await (await call('/api/agents', a, 'POST', { planId: project.id })).json();
   async function agentCall(path, body, credential) {
@@ -153,6 +161,10 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await deploy()).status,400);
   const {job:release} = await (await agentCall('/agent/poll',{id:enrolled.id},enrolled.credential)).json();
   assert.equal(release.operation,'deploy');
+  const event={id:enrolled.id,jobId:release.id,progress:'Building image'};
+  assert.equal((await agentCall('/agent/progress',event,'wrong')).status,401);
+  assert.equal((await agentCall('/agent/progress',event,enrolled.credential)).status,200);
+  assert.equal((await (await call('/api/plans/'+internal.id+'/jobs',a)).json()).jobs[0].result,'Building image');
   assert.equal(release.payload.repository,plan.repository);
   assert.equal(release.payload.environment.branch,'main');
   assert.equal(release.payload.environment.domain,'');

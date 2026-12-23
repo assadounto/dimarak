@@ -78,8 +78,9 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
       <div className="vps-name"><Server size={22}/><div><h2>{agent.address}</h2>
         <small>{agent.lastSeen?"Last contact "+new Date(agent.lastSeen).toLocaleString():"Awaiting agent installation"}</small></div>
         <span className={state==="Online"?"badge":"chip"}>{state}</span></div>
+      {compact&&<a className="button primary" href={"#agents/"+agent.id}>Open server →</a>}
       {owner&&<div className="vps-controls">
-        {compact?<a className="button primary" href={"#agents/"+agent.id}>Open server →</a>:agent.lastSeen&&<button className="button secondary" disabled={!enabled} onClick={()=>run()}><RefreshCw size={15}/> Refresh services</button>}
+        {compact?null:agent.lastSeen&&<button className="button secondary" disabled={!enabled} onClick={()=>run()}><RefreshCw size={15}/> Refresh services</button>}
         <button className="button danger" data-action="revoke" data-id={agent.id} disabled={pending}>Revoke</button>
       </div>}
     </div>
@@ -146,6 +147,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
             {items.map(p=><a key={p.id} href={"#projects/"+p.id+"/settings"}>{p.plan.app} settings →</a>)}</section>}
           {owner&&["Storage","Backups"].includes(page)&&<section className="px-card"><h2>{page==="Storage"?"Docker volumes":"Encrypted snapshots"}</h2>
             {(page==="Storage"?agent.host?.volumes:agent.host?.backups)?.map(name=><code key={name}>{name}</code>)}
+            {page==="Backups"&&<p>To restore, securely copy the encrypted archive from /opt/dimarak-vps-agent/backups/ to your computer. Run <code>vps-launchpad restore</code> locally with your private age identity.</p>}
             <p>Inventory as of {agent.checked?new Date(agent.checked).toLocaleString():"the next scan"}. <a href={path+"/services"}>Refresh services</a></p>
             {page==="Backups"&&items.map(p=><a key={p.id} href={"#projects/"+p.id+"/settings"}>Back up {p.plan.app} →</a>)}</section>}
           {owner&&page==="Logs"&&<section className="px-card"><h2>Server activity</h2>{agent.history?.map(j=><div key={j.created_at}>{new Date(j.created_at).toLocaleString()} · {jobLabel(j.operation)} · {j.status} {j.error}</div>)}

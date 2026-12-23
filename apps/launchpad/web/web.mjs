@@ -39,7 +39,9 @@ const policy=policies(db,agents);
 const health=monitor(db,secret);
 const healthTimer=setInterval(()=>health.tick().catch(()=>console.error('Monitor check failed')),300000);
 healthTimer.unref();
-const schedule=setInterval(()=>policy.tick(),20000);
+const schedule=setInterval(()=>{
+  try{policy.tick();}catch{console.error('Schedule check failed');}
+},20000);
 schedule.unref();
 const github = githubApp(db, secret, origin);
 // A redeploy of the console itself must not discard a valid central session.
@@ -96,12 +98,12 @@ async function access(req) {
   if (!context) sessions.delete(key);
   return context;
 }
-async function readBody(req) {
+async function readBody(req,limit=64000) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('JSON input required.');
   let input = '';
   for await (const chunk of req) {
     input += chunk;
-    if (Buffer.byteLength(input) > 64000) throw new Error('Request is too large.');
+    if (Buffer.byteLength(input) > limit) throw new Error('Request is too large.');
   }
   return JSON.parse(input);
 }
@@ -163,7 +165,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && path.startsWith('/agent/')) {
       let input;
-      try { input = await readBody(req); } catch { return json(res, 400, { error: 'Invalid request.' }); }
+      try { input = await readBody(req,path==='/agent/finish'?196608:64000); } catch { return json(res, 400, { error: 'Invalid request.' }); }
       if (path === '/agent/enroll') {
         const registration = agents.redeem(input.token);
         return registration ? json(res, 200, registration) : json(res, 401, { error: 'Invalid or expired enrollment.' });
