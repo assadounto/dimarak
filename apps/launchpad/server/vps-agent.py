@@ -650,8 +650,54 @@ def build_events(path, stop):
                     print(json.dumps({"progress": event}), flush=True)
 
 
+def console_command(payload):
+    diagnostic = payload.get("diagnostic")
+    if diagnostic:
+        return {"uptime":["uptime"],"disk":["df","-h","/"],"memory":["free","-h"],
+                "containers":["docker","stats","--no-stream","--format","{{.Name}}  {{.CPUPerc}}  {{.MemUsage}}"],
+                "failed":["systemctl","--failed","--no-pager","--no-legend"]}[diagnostic], None
+    cid, command = payload["container"], payload["value"]
+    if (not re.fullmatch("[a-f0-9]{64}",cid) or not command.strip() or len(command.encode()) > 4096
+            or "\0" in command or not any(s.get("id")==cid and s["managed"] and s["state"]=="running" for s in service_inventory())):
+        raise ValueError("Select a managed application.")
+    meta = json.loads(subprocess.check_output(["docker","inspect","--type","container",cid],timeout=10))[0]
+    host = meta["HostConfig"]
+    if (host["Privileged"] or host.get("CapAdd") or host.get("Devices") or host.get("PidMode")=="host"
+            or host.get("NetworkMode")=="host" or any(m["Type"]=="bind" for m in meta["Mounts"])):
+        raise ValueError("Container does not qualify for console access.")
+    # Input only goes to a shell inside the selected app.
+    return ["docker","exec","-i",cid,"timeout","-k","2","20","sh","-s"], command.encode()+b"\n"
+
+
+def console_run(payload):
+    import select
+    args, data = console_command(payload)
+    with subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as proc:
+        try:
+            if data:
+                proc.stdin.write(data)
+            proc.stdin.close()
+            output = bytearray()
+            deadline = time.monotonic() + 26
+            while time.monotonic() < deadline:
+                if not select.select([proc.stdout],[],[],0.5)[0]:
+                    continue
+                chunk = os.read(proc.stdout.fileno(),4096)
+                if not chunk:
+                    return proc.wait(timeout=3)==0, output.decode(errors="replace") or "(no output)"
+                output.extend(chunk)
+                if len(output)>16000:
+                    return False, output[:16000].decode(errors="replace")+"\nOutput limit reached."
+            return False, "Time limit reached."
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
+    if operation == "console-run":
+        return console_run(payload)
     if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
@@ -859,7 +905,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("console-run", "stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

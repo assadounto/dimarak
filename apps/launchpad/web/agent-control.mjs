@@ -49,6 +49,33 @@ export function agentControl(db, serviceSecret) {
     db.prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?)').run(agent.id,tick,JSON.stringify(data));
     db.prepare('DELETE FROM samples WHERE agent=? AND tick<?').run(agent.id,tick-3600000);
   }
+  function consoleJob(workspace,agentId,session,{container,command,diagnostic}){
+    const agent=db.prepare('SELECT last_seen FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NOT NULL').get(workspace,agentId);
+    if(!agent?.last_seen||Date.now()-Date.parse(agent.last_seen)>120000)throw new Error('Server is offline.');
+    if(db.prepare("SELECT 1 FROM agent_jobs WHERE agent_id=? AND status IN ('queued','running')").get(agentId))
+      throw new Error('Server busy. Retry after the current operation.');
+    const payload={session};
+    if(diagnostic){
+      if(!['uptime','disk','memory','containers','failed'].includes(diagnostic))throw new Error('Unknown diagnostic.');
+      payload.diagnostic=diagnostic;
+    }else{
+      if(typeof command!=='string'||!command.trim()||command.includes('\0')||Buffer.byteLength(command)>4096||
+        !stackState(workspace,agentId).services?.some(s=>s.id===container&&s.managed&&s.state==='running'))
+        throw new Error('Select a running managed app and enter a command under 4 KB.');
+      payload.container=container;
+      payload.sealedValue=seal(command);
+    }
+    const id=randomUUID();
+    db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,'console','console-run',?,'queued',?)")
+      .run(id,workspace,agentId,JSON.stringify(payload),now());
+    return id;
+  }
+  function consoleResult(workspace,agentId,session,id){
+    const row=db.prepare("SELECT result,status FROM agent_jobs WHERE id=? AND workspace_id=? AND agent_id=? AND operation='console-run' AND json_extract(payload,'$.session')=? AND created_at>?")
+      .get(id,workspace,agentId,session,new Date(Date.now()-120000).toISOString());
+    if(!row)throw new Error('Session expired. Check the app before rerunning commands.');
+    return {status:row.status,output:row.result?unseal(row.result):''};
+  }
   function stackState(workspace, agentId) {
     const history = db.prepare("SELECT operation,status,created_at,result FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' ORDER BY created_at DESC,rowid DESC LIMIT 8").all(workspace,agentId);
     const last = db.prepare("SELECT result,finished_at FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1").get(workspace,agentId);
@@ -152,6 +179,7 @@ export function agentControl(db, serviceSecret) {
     return a;
   }
   function poll(agent) {
+    db.prepare("DELETE FROM agent_jobs WHERE agent_id=? AND operation='console-run' AND (created_at<? OR (status='queued' AND created_at<?))").run(agent.id,new Date(Date.now()-120000).toISOString(),new Date(Date.now()-30000).toISOString());
     // An interrupted execution is never automatically retried.
     db.prepare("UPDATE agent_jobs SET status='unknown',finished_at=?,result='Agent stopped reporting during execution. Inspect the VPS before retrying.' WHERE agent_id=? AND status='running' AND started_at<?")
       .run(now(), agent.id, new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());
@@ -178,7 +206,7 @@ export function agentControl(db, serviceSecret) {
     if (!row) return false;
     const payload = JSON.parse(row.payload);
     delete payload.sealedValue;
-    const output = ['env-set','env-bulk'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    const output = row.operation==='console-run'?seal(String(result??'').slice(0,20000)):['env-set','env-bulk'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
       if(!plan) throw new Error('Project changed during routing.');
@@ -316,5 +344,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }

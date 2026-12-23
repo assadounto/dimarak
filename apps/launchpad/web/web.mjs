@@ -310,6 +310,16 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
       observations:workspace.role==='owner'?health.list(workspace.workspaceId):[],
       plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
+    const terminal=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/console$/);
+    if(terminal&&req.method==='POST'){
+      if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});
+      if(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))return json(res,403,{error:'Use the VPS Pad dashboard.'});
+      try{
+        const input=await readBody(req),key=sessionId(sessionKey(req)),wid=workspace.workspaceId;
+        if(input.id)return json(res,200,agents.consoleResult(wid,terminal[1],key,input.id));
+        return json(res,202,{id:agents.consoleJob(wid,terminal[1],key,input)});
+      }catch(error){return json(res,400,{error:error.message})}
+    }
     const stackJob = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/stacks$/);
     if (stackJob && req.method === 'POST') {
       if (workspace.role !== 'owner') return json(res,403,{error:'Only workspace owners may manage stacks.'});

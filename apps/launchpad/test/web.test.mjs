@@ -139,6 +139,18 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   const container='a'.repeat(64);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:check.id,success:true,result:JSON.stringify({stacks:[stack],
     services:[{kind:'Docker',id:container,managed:true,name:'shop',state:'running',secret:'omit-me'}]})},enrolled.credential);
+  const consolePath='/api/agents/'+enrolled.id+'/console';
+  const terminal=(cookie,data)=>fetch(base+consolePath,{method:'POST',headers:{Cookie:cookie,Origin:'https://vps.example.com','Content-Type':'application/json'},body:JSON.stringify(data)});
+  assert.equal((await terminal(member,{diagnostic:'disk'})).status,403);
+  assert.equal((await terminal(a,{diagnostic:'shell'})).status,400);
+  assert.equal((await terminal(a,{container:'b'.repeat(64),command:'pwd'})).status,400);
+  const consoleId=(await (await terminal(a,{container,command:'pwd'})).json()).id;
+  const shell=await polling();
+  assert.equal(shell.payload.value,'pwd');
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:consoleId,success:true,result:'private-output'},enrolled.credential);
+  assert.equal((await terminal(b,{id:consoleId})).status,400);
+  assert.equal((await (await terminal(a,{id:consoleId})).json()).output,'private-output');
+  assert.ok(!(await (await call('/api/plans',a)).text()).includes('private-output'));
   const action={operation:'service-restart',container};
   assert.equal((await call(stackPath,member,'POST',action)).status,403);
   assert.equal((await call(stackPath,a,'POST',{...action,container:'b'.repeat(64)})).status,400);

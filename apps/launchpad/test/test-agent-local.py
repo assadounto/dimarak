@@ -88,3 +88,14 @@ with tempfile.TemporaryDirectory() as folder, patch.object(agent,"ROOT",Path(fol
         except ValueError:
             pass
 print("Private database credentials, metadata filtering and connection files passed")
+
+assert agent.console_command(dict(diagnostic="uptime")) == (["uptime"],None)
+cid = "a"*64
+with patch.object(agent,"service_inventory",return_value=[dict(id=cid,state="running",managed=True)]), patch.object(agent.subprocess,"check_output") as inspect:
+    for privileged in (True,False):
+        inspect.return_value = json.dumps([dict(HostConfig=dict(Privileged=privileged),Mounts=[])])
+        try:
+            args,data = agent.console_command(dict(container=cid,value="pwd"))
+            assert not privileged and args[:4]==["docker","exec","-i",cid] and data==b"pwd\n"
+        except ValueError:
+            assert privileged
