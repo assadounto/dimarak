@@ -21,12 +21,14 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 export function Operations({
+  server,
   project,
   owner,
   connect,
   edit,
   remove,
 }: {
+  server: string;
   project: Project;
   owner: boolean;
   connect: () => void;
@@ -41,6 +43,8 @@ export function Operations({
     [busy, wait] = useState(false),
     [notice, notify] = useState(""),
     [revision, refresh] = useState(0);
+  const target = plan.environments.find(env => env.name===environment)!;
+  const deploying = jobs?.some(job=>job.operation==="deploy" && ["queued","running"].includes(job.status));
   const url = "/api/plans/" + id + "/jobs";
   useEffect(() => {
     let alive = true;
@@ -63,9 +67,8 @@ export function Operations({
     if (
       operation === "deploy" &&
       !confirm(
-        "Deploy " +
-          environment +
-          " to this VPS? This can change running services and install server software.",
+        "Deploy " + plan.repository + " (" + target.branch + ") to " + target.domain +
+          " on " + plan.vps + " in " + environment + "? This can change running services and install server software.",
       )
     )
       return;
@@ -116,48 +119,10 @@ export function Operations({
             ))}
         </div>
       </div>
-      <h3>Environments</h3>
-      <Table columns={["Environment", "Branch", "Hostname", "VPS port"]}>
-        {plan.environments.map((env) => (
-          <tr key={env.name}>
-            <td>{env.name}</td>
-            <td>{env.branch}</td>
-            <td>{env.domain}</td>
-            <td>{env.hostPort}</td>
-          </tr>
-        ))}
-      </Table>
-      <h3>DNS records</h3>
-      <Table columns={["Name", "Type", "Value"]}>
-        {dns.map((row, i) => (
-          <tr key={i}>
-            <td>{row.domain}</td>
-            <td>{row.type}</td>
-            <td>{row.value}</td>
-          </tr>
-        ))}
-      </Table>
-      <div className="dialog-actions">
-        {owner && (
-          <>
-            <button className="button danger" onClick={remove}>
-              Delete plan
-            </button>
-            <button className="button secondary" onClick={edit}>
-              Edit plan
-            </button>
-          </>
-        )}
-        <a
-          className="button primary"
-          href={"/api/plans/" + id + "/export"}
-          download={plan.app + ".dimarak-vps.json"}
-        >
-          ↓ Download deployment plan
-        </a>
-      </div>
       <section className="operations">
-        <h3>Web deployment</h3>
+        <h3>Deploy to VPS</h3>
+        <p>{plan.vps} · {server} · {target.branch} → {target.domain}</p>
+        <p className="vps-note">Before deploying, point {target.domain} to {plan.vps} and set any required environment variables.</p>
         {owner && (
           <>
             <div className="field-grid">
@@ -178,6 +143,13 @@ export function Operations({
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </label>
             </div>
+            {!kind && <div className="github-actions">
+              {server==="Not connected" || server==="Enrollment expired" ?
+                <button className="button primary" onClick={connect}>Connect VPS</button> :
+                <button className="button primary" disabled={busy || server!=="Online" || deploying || !jobs}
+                  onClick={()=>queue("deploy")}>{deploying ? "Deployment in progress" : "Deploy to " + environment}</button>}
+              {server==="Offline" && <span>Waiting for the VPS agent to reconnect.</span>}
+            </div>}
             {kind ? (
               <form
                 onSubmit={(e) => {
@@ -225,13 +197,10 @@ export function Operations({
               </form>
             ) : (
               <div className="dialog-actions">
-                <button className="button secondary" onClick={connect}>
-                  Connect VPS
-                </button>
-                {(Object.keys(operations) as Operation[]).map((op) => (
+                {(Object.keys(operations) as Operation[]).filter(op=>op!=="deploy").map((op) => (
                   <button
                     key={op}
-                    className={"button " + (op === "deploy" ? "primary" : "secondary")}
+                    className="button secondary"
                     disabled={busy}
                     onClick={() => queue(op)}
                   >
@@ -258,6 +227,47 @@ export function Operations({
               ))
             : "No operations yet."}
       </section>
+      <h3>Environments</h3>
+      <Table columns={["Environment", "Branch", "Hostname", "VPS port"]}>
+        {plan.environments.map((env) => (
+          <tr key={env.name}>
+            <td>{env.name}</td>
+            <td>{env.branch}</td>
+            <td>{env.domain}</td>
+            <td>{env.hostPort}</td>
+          </tr>
+        ))}
+      </Table>
+      <h3>DNS records</h3>
+      <Table columns={["Name", "Type", "Value"]}>
+        {dns.map((row, i) => (
+          <tr key={i}>
+            <td>{row.domain}</td>
+            <td>{row.type}</td>
+            <td>{row.value}</td>
+          </tr>
+        ))}
+      </Table>
+      <div className="dialog-actions">
+        {owner && (
+          <>
+            <button className="button danger" onClick={remove}>
+              Delete plan
+            </button>
+            <button className="button secondary" onClick={edit}>
+              Edit plan
+            </button>
+          </>
+        )}
+        <a
+          className="button primary"
+          href={"/api/plans/" + id + "/export"}
+          download={plan.app + ".dimarak-vps.json"}
+        >
+          ↓ Download deployment plan
+        </a>
+      </div>
+
     </>
   );
 }

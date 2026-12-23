@@ -1,3 +1,4 @@
+import { repositoryList, appName, suggestedPorts } from "./repositories";
 import { useState, useEffect, type FormEvent } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 export const services = {
@@ -43,19 +44,21 @@ export async function change<T>(url: string, method: string, body?: object): Pro
   if (!res.ok) throw Error(result.error || "Request failed.");
   return result;
 }
-type Props = { servers:string[]; repository?:string; project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
+type Props = { plans:Project[]; servers:string[]; repository?:string; project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
 
 function Fields({
   name,
   env,
   branches,
   fallback,
+  port,
   confirm,
 }: {
   name: Environment["name"];
   env?: Environment;
   branches?: string[];
   fallback?: string;
+  port?: number;
   confirm: boolean;
 }) {
   const prod = name === "production";
@@ -97,11 +100,12 @@ function Fields({
         <label>
           VPS loopback port
           <input
+            key={port}
             name={name + ".hostPort"}
             type="number"
             min={1024}
             max={65535}
-            defaultValue={env?.hostPort || (prod ? 13000 : 13001)}
+            defaultValue={env?.hostPort ?? port}
             required
           />
         </label>
@@ -122,7 +126,7 @@ function Fields({
   );
 }
 
-export function PlanForm({ project, draft, close, saved, servers, repository }: Props) {
+export function PlanForm({ plans, project, draft, close, saved, servers, repository }: Props) {
   const plan = project?.plan ?? draft?.plan;
   const [repo, choose] = useState(plan?.repository || repository || ""),
     [dev, setDev] = useState(!!plan?.environments.some((e) => e.name === "development"));
@@ -134,6 +138,18 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
   const [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [loading, progress] = useState(!draft);
+  const [account, setAccount] = useState("");
+  const { active, accounts, matches } = repositoryList(repos ?? [], account);
+  const [name, setName] = useState(plan?.app ?? appName(repo));
+  const [vps, setVps] = useState(plan?.vps ?? (servers.length === 1 ? servers[0] : ""));
+  const ports = suggestedPorts(plans.filter(p=>p.plan.vps===vps && p.id!==project?.id)
+    .flatMap(p=>p.plan.environments.map(env=>env.hostPort)));
+  function selectRepo(value:string) {
+    if (!plan && (!name || name === appName(repo))) setName(appName(value));
+    choose(value);
+    setBranches(undefined);
+    fail("");
+  }
   const selected = repos?.find((r) => r.fullName === repo);
   useEffect(() => {
     if (draft) return;
@@ -191,6 +207,13 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
         ...Object.fromEntries(Object.keys(services).map((k) => [k, data.has(name + "." + k)])),
       })),
     };
+    const conflict = plans.find(p=>p.id!==project?.id && p.plan.vps===vps.trim() &&
+      (p.plan.app===name.trim() || p.plan.environments.some(env=>input.environments.some(next=>
+        env.domain===String(next.domain).trim().toLowerCase() || env.hostPort===next.hostPort))));
+    if (conflict) {
+      fail("The app name, hostname or VPS port is already used by " + conflict.plan.app + ". Choose different settings or open that project.");
+      return;
+    }
     wait(true);
     fail("");
     try {
@@ -214,6 +237,17 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
         </p>
       )}
       <div className="field-grid">
+        {repos && <label>
+          GitHub account
+          <select value={active} onChange={e=>{
+            const value=e.target.value;
+            setAccount(value);
+            if(value && repo.split("/")[0]!==value) selectRepo("");
+          }}>
+            <option value="">All accounts ({repos.length})</option>
+            {accounts.map(([login,count])=><option key={login} value={login}>{login} ({count})</option>)}
+          </select>
+        </label>}
         <label>
           GitHub repository
           {repos ? (
@@ -221,14 +255,10 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
               required
               name="repository"
               value={selected ? repo : ""}
-              onChange={(e) => {
-                choose(e.target.value);
-                setBranches(undefined);
-                fail("");
-              }}
+              onChange={(e) => selectRepo(e.target.value)}
             >
               <option value="">Select a repository</option>
-              {repos.map((r) => (
+              {matches.map((r) => (
                 <option key={r.fullName} value={r.fullName}>
                   {r.fullName}
                   {r.private ? " · Private" : ""}
@@ -239,7 +269,7 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
             <input
               name="repository"
               value={repo}
-              onChange={(e) => choose(e.target.value)}
+              onChange={(e) => selectRepo(e.target.value)}
               readOnly={!!draft}
               placeholder="owner/repository"
               maxLength={201}
@@ -249,11 +279,11 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
         </label>
         <label>
           App name
-          <input name="app" required maxLength={40} defaultValue={plan?.app} readOnly={!!draft} />
+          <input name="app" required maxLength={40} value={name} onChange={e=>setName(e.target.value)} readOnly={!!draft} />
         </label>
         <label>
           VPS IP or hostname
-          <input name="vps" required list="registered-servers" defaultValue={plan?.vps ?? (servers.length===1 ? servers[0] : "")} readOnly={!!draft} />
+          <input name="vps" required list="registered-servers" value={vps} onChange={e=>setVps(e.target.value)} readOnly={!!draft} />
           <datalist id="registered-servers">{servers.map(address=><option key={address} value={address}/>)}</datalist>
         </label>
         <label>
@@ -279,6 +309,7 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
           />
         </label>
       </div>
+      {!draft && <p className="vps-note">{servers.includes(vps) ? "Registered VPS selected. " : "Connect the VPS agent before deployment. "}Use a root Dockerfile or a Node.js project with a root package.json. Set the container port to match your app.</p>}
       {github && !github.connected && (
         <a href="#github" onClick={close}>
           Connect GitHub to select a repository
@@ -318,6 +349,7 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
             <Fields
               name={name}
               env={plan?.environments.find((e) => e.name === name)}
+              port={ports[name==="production" ? 0 : 1]}
               confirm={!!draft}
               branches={branches}
               fallback={selected?.defaultBranch}
@@ -340,9 +372,9 @@ export function PlanForm({ project, draft, close, saved, servers, repository }: 
         <button
           type="submit"
           className="button primary"
-          disabled={busy || loading || (!!selected && !branches?.length)}
+          disabled={busy || loading || (!!github?.connected && (!selected || !branches?.length))}
         >
-          {project ? "Save changes" : draft ? "Import project" : "Create project"}
+          {project ? "Save changes" : draft ? "Import project" : "Create project & review deployment"}
         </button>
       </div>
     </form>

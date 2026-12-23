@@ -14,6 +14,7 @@ import {
 import { useWorkflows } from "./Workflows";
 import type { Project as Plan } from "./PlanForm";
 import { DeploymentOverview } from "./DeploymentOverview";
+import { repositoryList } from "./repositories";
 import { Guide } from "./Guide";
 
 const items = {
@@ -113,13 +114,14 @@ function Projects({
 }
 type Github = { canRegister: boolean; platformReady: boolean; legacy: boolean; configured: boolean; connected: boolean; login: string; installUrl: string };
 type Installation = { id:number; login:string; url:string };
-function Integration({ owner }: { owner: boolean }) {
+function Integration({ owner, plans }: { owner: boolean; plans: Plan[] }) {
   const [github,setGithub] = useState<Github>();
   const [repos,setRepos] = useState<{fullName:string;private:boolean;defaultBranch:string}[]>();
   const [installs,setInstalls] = useState<Installation[]>([]);
   const [error,fail] = useState("");
   const [busy,setBusy] = useState(false);
   const [revision,reload] = useReducer(n=>n+1,0);
+  const [account,setAccount] = useState("");
   const [query,setQuery] = useState("");
   useEffect(()=>{
     let alive=true;
@@ -154,7 +156,7 @@ function Integration({ owner }: { owner: boolean }) {
     } catch(e){ fail((e as Error).message); }
     finally {setBusy(false);}
   }
-  const filtered=repos?.filter(repo=>repo.fullName.toLowerCase().includes(query.trim().toLowerCase()));
+  const { accounts, active, matches: filtered } = repositoryList(repos ?? [], account, query);
   return <>
     <Heading title="GitHub" description="Choose which repositories VPS Pad can read for this workspace."/>
     {error&&<p role="alert" className="form-error">{error} <button className="button secondary" onClick={reload}>Retry</button></p>}
@@ -190,14 +192,27 @@ function Integration({ owner }: { owner: boolean }) {
         </>}
       </section>}
     {github?.connected&&<section className="panel github-settings">
-      <div className="github-row"><h2>Repositories {repos&&"("+repos.length+")"}</h2>
-        {!!repos?.length&&<input type="search" placeholder="Search repositories" aria-label="Search repositories" value={query} onChange={e=>setQuery(e.target.value)}/>}</div>
+      <div className="github-row">
+        <h2 aria-live="polite">Repositories {repos && "(" + filtered.length + (filtered.length !== repos.length ? " of " + repos.length : "") + ")"}</h2>
+        {!!repos?.length && <div className="github-actions repo-filters">
+          <select aria-label="Filter by GitHub account" value={active} onChange={e=>setAccount(e.target.value)}>
+            <option value="">All accounts ({repos.length})</option>
+            {accounts.map(([login,count])=><option key={login} value={login}>{login} ({count})</option>)}
+          </select>
+          <input type="search" placeholder="Search repositories" aria-label="Search repositories" value={query} onChange={e=>setQuery(e.target.value)}/>
+          {(active || query) && <button className="button link" onClick={()=>{setAccount("");setQuery("");}}>Clear filters</button>}
+        </div>}
+      </div>
       {!repos&&!error&&<p role="status">Loading repositories…</p>}
       {repos?.length===0&&<p>Install the app on at least one repository, then refresh repositories.</p>}
       {!!repos?.length&&!filtered?.length&&<p>No matching repositories.</p>}
       {filtered?.map(repo=><div className="github-row github-repo" key={repo.fullName}>
         <div><strong>{repo.fullName}</strong><p>{repo.private?"Private":"Public"} · {repo.defaultBranch}</p></div>
-        {owner&&<button className="button secondary" data-action="create" data-repository={repo.fullName}>Create project</button>}
+        {owner&&<div className="github-actions">
+          {plans.filter(p=>p.plan.repository.toLowerCase()===repo.fullName.toLowerCase()).map(p=>
+            <button key={p.id} className="button primary" data-action="details" data-id={p.id}>Manage {p.plan.app}</button>)}
+          <button className="button secondary" data-action="create" data-repository={repo.fullName}>Create project</button>
+        </div>}
       </div>)}
     </section>}
   </>;
@@ -208,7 +223,7 @@ export default function Launchpad() {
   const page = usePage(items) as keyof typeof items;
   const [revision, reload] = useReducer((n) => n + 1, 0);
   const owner = data?.workspace.role === "owner";
-  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents.filter(a=>a.lastSeen).map(a=>a.address) ?? []);
+  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? []);
   return (
     <>
       {!data ? (
@@ -244,7 +259,7 @@ export default function Launchpad() {
                 ) : page === "agents" ? (
                   <Servers agents={data.agents} owner={owner} refresh={refresh} />
                 ) : page === "github" ? (
-                  <Integration key={page + revision} owner={owner} />
+                  <Integration plans={data.plans} key={page + revision} owner={owner} />
                 ) : (
                   <Projects agents={data.agents} plans={data.plans} owner={owner} overview={page === "overview"} />
                 )}

@@ -131,6 +131,9 @@ export function agentControl(db, serviceSecret) {
     const agent = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND address=? AND auth_hash IS NOT NULL').get(workspace, plan.vps);
     if (!agent || !agent.last_seen || Date.now() - Date.parse(agent.last_seen) > 120000) throw new Error('Connect the VPS agent and wait for it to come online.');
     const id = randomUUID();
+    if (operation === 'deploy' && db.prepare("SELECT 1 FROM agent_jobs WHERE agent_id=? AND plan_id=? AND operation='deploy' AND status IN ('queued','running')").get(agent.id, planId)) {
+      throw new Error('Deployment already queued or running. Check operation history.');
+    }
     const payload = { app: plan.app, repository: plan.repository, appPort: plan.appPort, environment: env, email: email || '' };
     if (githubSource) payload.github = githubSource;
     if (operation === 'scale') {

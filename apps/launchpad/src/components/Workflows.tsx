@@ -1,3 +1,4 @@
+import { serverState, type Agent } from "./Servers";
 import { useState, useEffect, useRef, type MouseEvent } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import { PlanForm, change, type Draft, type Project } from "./PlanForm";
@@ -27,7 +28,7 @@ export function useWorkflows(
   owner: boolean,
   refresh: () => Promise<void>,
   reload: () => void,
-  servers: string[],
+  agents: Agent[],
 ) {
   const [panel, show] = useState<Panel>(),
     [notice, notify] = useState(""),
@@ -116,6 +117,7 @@ export function useWorkflows(
       }
     });
   }
+  const agent = panel?.screen === "details" ? agents.find(a=>a.address===panel.project.plan.vps) : undefined;
   const modal = panel && plans && (
     <dialog id="dialog" ref={dialog} onCancel={close} aria-labelledby="workflow-title">
       <div className="dialog-body" id="dialog-body">
@@ -133,7 +135,8 @@ export function useWorkflows(
         {panel.screen === "create" && owner && (
           <PlanForm
             repository={panel.repository}
-            servers={servers}
+            servers={agents.filter(a=>a.lastSeen).map(a=>a.address)}
+            plans={plans}
             project={panel.project}
             draft={panel.draft}
             close={close}
@@ -156,6 +159,7 @@ export function useWorkflows(
         )}
         {panel.screen === "details" && (
           <Operations
+            server={agent ? serverState(agent) : "Not connected"}
             key={panel.project.id}
             project={panel.project}
             owner={owner}
