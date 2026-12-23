@@ -1,5 +1,5 @@
 import { Site } from "../../components/Site";
-import { EmailGuide, LaunchGuide, Faq, Services } from "../../components/Sections";
+import { DeveloperPortal } from "../../components/DeveloperPortal";
 import { pages } from "../../lib/content";
 
 export const metadata = pages["/developers"];
@@ -7,10 +7,7 @@ export const metadata = pages["/developers"];
 export default function Page() {
   return (
     <Site path="/developers">
-      <EmailGuide />
-      <LaunchGuide />
-      <Faq />
-      <Services />
+      <DeveloperPortal />
     </Site>
   );
 }

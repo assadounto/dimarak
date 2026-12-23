@@ -1,0 +1,54 @@
+.dev-portal .pill,.dev-portal small:has(svg),.dev-endpoint,.dev-controls,.dev-paths,.dev-search,.dev-check [role=status]{display:flex;align-items:center;gap:.65em}
+.dev-portal .pill{background:#3347c4;width:fit-content}
+.dev-portal .pill:hover{background:#193297}
+.dev-portal small:has(svg),.dev-portal [role=status]{color:#3046bb}
+.dev-api,.dev-grid{display:grid;grid-template-columns:minmax(0, .8fr) minmax(0,1.2fr);gap:5vw;align-items:start}
+.dev-api{border-top:1px solid #dbe1ea}
+.dev-portal dl{margin-top:2em}
+.dev-portal dt{margin:1.4em 0 .4em;font-size:1.15em}
+.dev-portal dd,.dev-check label{margin:0;font:400 .96em/1.65 BodyText,sans-serif;color:#4c5a6b}
+.dev-portal dd code{font-size:.92em;color:#2a48a9;overflow-wrap:anywhere}
+.dev-console{background:#121932;color:white;border-radius:1.4em;box-shadow:0 24px 55px #11295222;overflow:hidden;font-size:clamp(14px,1vw,20px)}
+.dev-endpoint{background:linear-gradient(115deg,#263899,#136eb5);padding:1.35em 1.6em;font:600 1.05em monospace}
+.dev-endpoint b{color:#8bffdb}
+.dev-controls,.dev-paths{flex-wrap:wrap;gap:.3em}
+.dev-controls{padding:1em 1.4em}
+.dev-portal button{font:inherit;font-size:.94em;cursor:pointer;border:0;border-radius:.7em;background:transparent;color:inherit;padding:.7em .85em}
+.dev-controls button:hover{background:#303b60}
+.dev-controls button[aria-pressed=true]{background:#bde9ff;color:#16245d}
+.dev-copy{display:flex;align-items:center;gap:.4em;margin-left:auto}
+.dev-console .dev-notice{color:#8bffdb;display:block;text-align:right;padding-inline:1.6em}
+.dev-console pre{margin:0;font:400 .95em/1.65 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+.dev-console>pre{height:21em;overflow:auto;padding:1em 1.65em;color:#cff4ff;scrollbar-color:#506499 #121932}
+.dev-output{background:#202a4a;padding:1.5em}
+.dev-output .dev-controls{padding:.8em 0}
+.dev-output button{padding:.63em .75em}
+.dev-output pre{color:#92f5cd;min-height:8.4em}
+.dev-output p{color:#d9e4ff;margin:.7em 0 0}
+.dev-paths{margin-top:2em;gap:.5em}
+.dev-paths button{border:1px solid #b2c4da;background:white;color:#243668;border-radius:3em;padding:.9em 1.25em}
+.dev-paths button:hover{border-color:#3347c4}
+.dev-paths button[aria-pressed=true]{background:#172c65;color:white}
+.dev-check{background:white;border-radius:1.35em;padding:clamp(22px,3vw,70px)}
+.dev-check progress{width:100%;height:.7em;accent-color:#314aca;margin:1em 0}
+.dev-check label{display:flex;gap:1em;align-items:start;padding:1em 0;cursor:pointer}
+.dev-check label+label{border-top:1px solid #e1e6f2}
+.dev-check input{margin:.15em 0 0;width:1.4em;height:1.4em;flex:none;accent-color:#3347c4}
+.dev-check strong{display:block;color:#19283a;font:700 1.22em/1.4 Round,sans-serif;margin-bottom:.4em}
+.dev-search{margin-top:1.7em;background:white;border-radius:2em;padding:.9em 1.2em;border:1px solid #bbc9e2}
+.dev-search:focus-within{outline:2px solid #3347c4}
+.dev-search input{outline:none;border:0;background:none;font:inherit;color:inherit;min-width:0;flex:1}
+.dev-portal summary{display:flex;justify-content:space-between;gap:1em}
+.dev-portal button:focus-visible,.dev-console pre:focus-visible{outline:3px solid #edac17;outline-offset:-3px}
+@media(max-width:950px){
+ .dev-api,.dev-grid{grid-template-columns:minmax(0,1fr);gap:2.4em}
+}
+@media(max-width:550px){
+ .dev-portal .wrap{width:90%}
+ .dev-controls{padding:.9em .65em;gap:.15em}
+ .dev-controls button{padding:.75em .6em}
+ .dev-console>pre,.dev-output{padding:1.1em}
+ .dev-console pre{font-size:12.5px}
+ .dev-portal h2{font-size:clamp(31px,8vw,38px)}
+ .dev-endpoint{padding:1em}
+}

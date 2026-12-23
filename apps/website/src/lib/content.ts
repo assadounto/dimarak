@@ -16,7 +16,7 @@ export const pages = {
   },
   "/developers": {
     title: "Developers",
-    description: "Connect your domain, server and GitHub repository to Dimarak.",
+    description: "Try EmailPad API examples in cURL, Node.js and Python. Follow VPS Launchpad deployment guides and troubleshoot common errors.",
   },
   "/about": {
     title: "About",
@@ -58,6 +58,7 @@ export const intros = {
     "infrastructure",
     [
       ["Email setup", "#guide-emailpad"],
+      ["Email API", "#email-api"],
       ["VPS setup", "#guide-vpspad"],
       ["Troubleshooting", "#help"],
     ],

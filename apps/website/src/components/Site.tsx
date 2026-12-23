@@ -79,7 +79,7 @@ const groups = {
 };
 const shortcuts:Record<string,string[][]>={
   Products:groups.Products,Services:groups.Services,
-  Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
+  Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Email API reference","/developers#email-api"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
 };
 function Header({path}:{path:Path}){
   const [mobile,toggle]=useState(false),[open,expand]=useState("");
