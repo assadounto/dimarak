@@ -139,6 +139,13 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   const container='a'.repeat(64);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:check.id,success:true,result:JSON.stringify({stacks:[stack],
     services:[{kind:'Docker',id:container,managed:true,name:'shop',state:'running',secret:'omit-me'}]})},enrolled.credential);
+  const metricPath='/api/agents/'+enrolled.id+'/metrics';
+  assert.equal((await call(metricPath,member,'POST',{hours:24})).status,403);
+  assert.equal((await call(metricPath,b,'POST',{hours:24})).status,400);
+  assert.equal((await call(metricPath,a,'POST',{hours:48})).status,400);
+  await agentCall('/agent/poll',{id:enrolled.id,sample:{cpu:93,memory:21,memoryGiB:4,disk:20,diskGiB:20,uptime:30,rx:1200,tx:700}},enrolled.credential);
+  const metrics=await (await call(metricPath,a,'POST',{hours:168})).json();
+  assert.equal(metrics.samples[0].peakCpu,93);
   const consolePath='/api/agents/'+enrolled.id+'/console';
   const terminal=(cookie,data)=>fetch(base+consolePath,{method:'POST',headers:{Cookie:cookie,Origin:'https://vps.example.com','Content-Type':'application/json'},body:JSON.stringify(data)});
   assert.equal((await terminal(member,{diagnostic:'disk'})).status,403);

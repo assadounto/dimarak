@@ -117,7 +117,7 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
     </>
   </section>;
 }
-const navigation={Overview:LayoutDashboard,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
+const navigation={Overview:LayoutDashboard,Monitoring:Activity,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
 const sections=Object.keys(navigation) as (keyof typeof navigation)[];
 const metrics=[["cpu","CPU",Cpu,"#7561e4"],["memory","Memory",MemoryStick,"#2584cf"],["disk","Disk",HardDrive,"#119986"]] as const;
 const stamp=(v:string|number)=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
@@ -163,6 +163,44 @@ function Trends({samples}:{samples:Sample[]}){
    </section>
  </>
 }
+type Bucket=Sample&{n:number;peakCpu:number;peakDisk:number;peakMemory:number};
+function Monitoring({agent}:{agent:Agent}){
+ const [hours,range]=useState(1),[error,fail]=useState(""),[data,set]=useState<{samples:Bucket[];step:number}>();
+ useEffect(()=>{
+   let active=true;
+   set(undefined);fail("");
+   async function load(){
+     try{
+       const result=await request<{samples:Bucket[];step:number}>("/api/agents/"+agent.id+"/metrics",{hours});
+       if(active){set(result);fail("")}
+     }catch(e){if(active)fail((e as Error).message)}
+   }
+   void load();const timer=setInterval(load,60000);
+   return ()=>{active=false;clearInterval(timer)}
+ },[hours,agent.id]);
+ const rows=data?.samples||[];
+ const volume=(k:"rx"|"tx")=>(rows.reduce((sum,row)=>sum+row[k]*row.n*15,0)/1048576).toFixed(1);
+ const peak=(k:"peakCpu"|"peakMemory"|"peakDisk")=>Math.max(0,...rows.map(row=>row[k]));
+ const health=agent.services?.filter(s=>s.kind==="Docker"&&(s.state!=="running"||s.detail?.includes("unhealthy")))||[];
+ return <><section className="px-card">
+   <div className="px-bar"><h2><Activity size={18}/>Resource history</h2><div className="px-row">{[[1,"1 hour"],[24,"24 hours"],[168,"7 days"]].map(([num,label])=>
+     <button key={num} aria-pressed={hours===num} className={"button "+(hours===num?"primary":"secondary")} onClick={()=>range(Number(num))}>{label}</button>)}</div></div>
+   {error&&<p role="alert">{error}</p>}
+   {data&&rows.length>0?<><p>Chart values are {data.step/60000}-minute averages. Estimated traffic covers recorded samples only.</p>
+     <div className="px-checks">{[["Peak CPU",peak("peakCpu")],["Peak memory",peak("peakMemory")],["Peak disk",peak("peakDisk")]].map(([label,value])=>
+       <div key={label}><span>{label}</span><strong className={Number(value)>=90?"px-tag negative":""}>{Number(value).toFixed(1)}%</strong></div>)}
+       <div><span>Received / sent</span><strong>{volume("rx")} / {volume("tx")} MiB</strong></div>
+       <div><span>Sample coverage</span><strong>{Math.min(100,rows.reduce((n,s)=>n+s.n,0)/(hours*240)*100).toFixed(1)}%</strong></div>
+     </div>
+     {Math.max(peak("peakCpu"),peak("peakMemory"),peak("peakDisk"))>=90&&<p role="alert">Resource use crossed 90% during this period. Check container usage in Terminal.</p>}</>:!error&&<p>{data?"No samples in this period.":"Loading history…"}</p>}
+   </section>
+   {!!rows.length&&<Trends samples={rows}/>}
+   <section className="px-card"><h2>Container health</h2><a className="px-link" href={"#agents/"+agent.id+"/services"}>View service scan →</a>
+     <p>{agent.checked?"Last scan "+stamp(agent.checked):"Scan services to check container health."}</p>
+     {agent.services&&<p>{health.length} stopped or unhealthy containers in the last scan.</p>}
+     {health.map(s=><div key={s.name} className="px-bar"><strong>{s.name}</strong><small>{s.detail||s.state}</small></div>)}
+   </section></>
+}
 export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:string;plans:Project[];agents:Agent[];owner:boolean;refresh:()=>Promise<void>}){
   const agent=agents.find(a=>a.id===id);
   if(id&&!agent)return <a href="#agents">Return to VPS servers</a>;
@@ -186,6 +224,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
             {owner&&<Trends samples={agent.samples||[]}/>}
           </>}
           {page==="Services"&&owner&&<ServerCard agent={agent} owner={owner} refresh={refresh}/>}
+          {page==="Monitoring"&&owner&&<Monitoring agent={agent}/>}
           {page==="Files"&&owner&&<Files key={agent.id} agent={agent} online={serverState(agent)==="Online"}/>}
           {page==="Terminal"&&owner&&<Terminal key={agent.id} agent={agent} online={serverState(agent)==="Online"}/>}
           {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length}</h2>

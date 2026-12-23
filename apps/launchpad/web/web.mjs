@@ -310,6 +310,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
       observations:workspace.role==='owner'?health.list(workspace.workspaceId):[],
       plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
+    const telemetry=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/metrics$/);
+    if(telemetry&&req.method==='POST'){
+      if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});
+      try{return json(res,200,agents.metrics(workspace.workspaceId,telemetry[1],(await readBody(req)).hours))}
+      catch(error){return json(res,400,{error:error.message})}
+    }
     const terminal=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/console$/);
     if(terminal&&req.method==='POST'){
       if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});

@@ -47,7 +47,20 @@ export function agentControl(db, serviceSecret) {
     }
     const tick=Math.floor(Date.now()/15000)*15000;
     db.prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?)').run(agent.id,tick,JSON.stringify(data));
-    db.prepare('DELETE FROM samples WHERE agent=? AND tick<?').run(agent.id,tick-3600000);
+    db.prepare('DELETE FROM samples WHERE agent=? AND tick<?').run(agent.id,tick-7*86400000);
+  }
+  function metrics(workspace,id,hours){
+    if(![1,24,168].includes(hours)||!db.prepare("SELECT 1 FROM agents WHERE id=? AND workspace_id=?").get(id,workspace))
+      throw new Error('Unknown server or time range.');
+    const step=hours===1?60000:hours===24?600000:3600000;
+    const rows=db.prepare(`SELECT max(tick) tick,count(*) n,
+      avg(json_extract(data,'$.cpu')) cpu,avg(json_extract(data,'$.memory')) memory,avg(json_extract(data,'$.disk')) disk,
+      avg(json_extract(data,'$.rx')) rx,avg(json_extract(data,'$.tx')) tx,
+      max(json_extract(data,'$.cpu')) peakCpu,max(json_extract(data,'$.memory')) peakMemory,max(json_extract(data,'$.disk')) peakDisk,
+      max(json_extract(data,'$.memoryGiB')) memoryGiB,max(json_extract(data,'$.diskGiB')) diskGiB,
+      min(json_extract(data,'$.uptime')) uptime
+      FROM samples WHERE agent=? AND tick>=? GROUP BY CAST(tick/? AS INTEGER) ORDER BY 1`).all(id,Date.now()-hours*3600000,step);
+    return {samples:rows,step};
   }
   function consoleJob(workspace,agentId,session,{container,command,diagnostic}){
     const agent=db.prepare('SELECT last_seen FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NOT NULL').get(workspace,agentId);
@@ -344,5 +357,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { metrics,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }
