@@ -44,6 +44,8 @@ export function Operations({
     [notice, notify] = useState(""),
     [revision, refresh] = useState(0);
   const target = plan.environments.find(env => env.name===environment)!;
+  const internal = target.domain.endsWith(".internal.invalid");
+  const destination = internal ? "127.0.0.1:"+target.hostPort : target.domain;
   const deploying = jobs?.some(job=>job.operation==="deploy" && ["queued","running"].includes(job.status));
   const url = "/api/plans/" + id + "/jobs";
   useEffect(() => {
@@ -67,7 +69,7 @@ export function Operations({
     if (
       operation === "deploy" &&
       !confirm(
-        "Deploy " + plan.repository + " (" + target.branch + ") to " + target.domain +
+        "Deploy " + plan.repository + " (" + target.branch + ") to " + destination +
           " on " + plan.vps + " in " + environment + "? This can change running services and install server software.",
       )
     )
@@ -121,8 +123,8 @@ export function Operations({
       </div>
       <section className="operations">
         <h3>Deploy to VPS</h3>
-        <p>{plan.vps} · {server} · {target.branch} → {target.domain}</p>
-        <p className="vps-note">Before deploying, point {target.domain} to {plan.vps} and set any required environment variables.</p>
+        <p>{plan.vps} · {server} · {target.branch} → {destination}</p>
+        {internal ? <p className="vps-note">Internal only. To publish later, edit the plan, clear Internal only, enter a domain and redeploy.</p> : <p className="vps-note">Before deploying, point {target.domain} to {plan.vps} and set any required environment variables.</p>}
         {owner && (
           <>
             <div className="field-grid">
@@ -138,10 +140,10 @@ export function Operations({
                   ))}
                 </select>
               </label>
-              <label>
+              {!internal && <label>
                 HTTPS certificate email
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </label>
+              </label>}
             </div>
             {!kind && <div className="github-actions">
               {server==="Not connected" || server==="Enrollment expired" ?
@@ -233,12 +235,12 @@ export function Operations({
           <tr key={env.name}>
             <td>{env.name}</td>
             <td>{env.branch}</td>
-            <td>{env.domain}</td>
+            <td>{env.domain.endsWith(".internal.invalid") ? "Internal only" : env.domain}</td>
             <td>{env.hostPort}</td>
           </tr>
         ))}
       </Table>
-      <h3>DNS records</h3>
+      {dns.length>0 && <> <h3>DNS records</h3>
       <Table columns={["Name", "Type", "Value"]}>
         {dns.map((row, i) => (
           <tr key={i}>
@@ -247,7 +249,7 @@ export function Operations({
             <td>{row.value}</td>
           </tr>
         ))}
-      </Table>
+      </Table></>}
       <div className="dialog-actions">
         {owner && (
           <>

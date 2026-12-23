@@ -11,6 +11,16 @@ import { verify } from 'node:crypto';
 const plan = { repository: 'example/node-api', app: 'node-api', vps: '203.0.113.10', sshPort: 22, appPort: 3000,
   environments: [{ name: 'production', branch: 'main', domain: 'api.example.com', hostPort: 13000, postgres: true, redis: false, prisma: true, actions: false }] };
 
+test('internal deployments need no public hostname and retain homepage checks when published',()=>{
+  const input={...plan,environments:[{...plan.environments[0],internal:true,domain:null}]};
+  const internal=normalizeWebPlan(input);
+  assert.equal(internal.environments[0].domain,'node-api-production.internal.invalid');
+  assert.equal(internal.environments[0].homepageCheck,true);
+  assert.deepEqual(normalizeWebPlan(internal),internal);
+  internal.environments[0].domain='example.org';
+  assert.equal(normalizeWebPlan(internal).environments[0].homepageCheck,true);
+});
+
 test('validates a plan using the Launchpad deployment schema', () => {
   const valid = normalizeWebPlan(plan);
   assert.equal(valid.environments[0].appPort, 3000);

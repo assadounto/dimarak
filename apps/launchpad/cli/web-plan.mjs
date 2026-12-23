@@ -18,7 +18,8 @@ export function normalizeWebPlan(input) {
   if (!Array.isArray(input.environments) || !input.environments.some(env => env?.name === 'production')) throw new Error('A production environment is required.');
   const environments = input.environments.map(env => {
     if (!env || typeof env !== 'object') throw new Error('Invalid environment.');
-    const domain = normalizeHostname(String(env.domain ?? '').trim());
+    const domain = env.internal === true ? app + '-' + env.name + '.internal.invalid' : normalizeHostname(String(env.domain ?? '').trim());
+    if (domain.endsWith('.internal.invalid') && domain !== app + '-' + env.name + '.internal.invalid') throw new Error("Invalid internal address.");
     if (domain === vps) throw new Error('Use an app hostname different from the VPS address.');
     return {
       name: env.name, branch: String(env.branch ?? '').trim(), domain,
@@ -30,6 +31,9 @@ export function normalizeWebPlan(input) {
   });
   try {
     const { ssh, ...plan } = readSharedPlan(JSON.stringify({ repository, app, appPort, environments }), vps);
+    for (const env of plan.environments) {
+      if (input.environments.find(item=>item.name===env.name)?.homepageCheck === true || env.domain.endsWith('.internal.invalid')) env.homepageCheck = true;
+    }
     return { ...plan, sshPort };
   } catch {
     throw new Error('Check branch names, hostnames and ports. Each environment needs a distinct branch, domain and VPS port (1024–65535).');

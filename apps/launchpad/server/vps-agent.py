@@ -158,6 +158,8 @@ def checked_payload(payload):
         raise ValueError("Invalid repository.")
     if env["name"] not in ("production", "development"):
         raise ValueError("Invalid environment.")
+    if env.get("internal") is True and env.get("domain") == "":
+        env = {**env, "domain": app + "-" + env["name"] + ".internal.invalid"}
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", env["domain"]):
         raise ValueError("Invalid domain.")
     for port in (payload["appPort"], env["hostPort"]):
@@ -372,7 +374,10 @@ def execute(job, config):
             log = ROOT / ("job-" + job["id"] + ".log")
             with archive.open("rb") as source, log.open("wb") as output:
                 os.chmod(log, 0o600)
-                result = subprocess.run(args, stdin=source, stdout=output, stderr=subprocess.STDOUT, timeout=3600)
+                runtime = dict(os.environ)
+                if env.get("homepageCheck") is True:
+                    runtime["LAUNCHPAD_HEALTH_PATH"] = "/"
+                result = subprocess.run(args, stdin=source, stdout=output, stderr=subprocess.STDOUT, timeout=3600, env=runtime)
             return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
                                              "Deployment failed. Inspect the local agent job log on the VPS.")
         if operation == "scale":

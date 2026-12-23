@@ -306,7 +306,7 @@ const server = createServer(async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="${project.plan.app}.dimarak-vps.json"`);
         return json(res, 200, exportWebPlan(project.id, project.plan));
       }
-      return json(res, 200, { ...project, dns: dnsRecords(project.plan) });
+      return json(res, 200, { ...project, dns: dnsRecords(project.plan).filter(row=>!row.domain.endsWith('.internal.invalid')) });
     }
     if (match && !match[2] && req.method === 'DELETE') {
       if (workspace.role !== 'owner') return json(res, 403, { error: 'Only workspace owners may delete deployment plans.' });

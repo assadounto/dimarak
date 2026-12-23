@@ -165,7 +165,21 @@ if [[ $operation == scale ]]; then
 else
   prepare_docker
 fi
-prepare_proxy
+if [[ $domain == "$project.internal.invalid" ]]; then
+  [[ $operation == deploy ]] || { echo "Internal projects support single-instance deploys only."; exit 1; }
+  if [[ -f $directory/.launchpad-owner && $(sed -n '2p' "$directory/.launchpad-owner") != "$domain" ]]; then
+    echo "Remove existing public routes before converting a public deployment to internal."
+    exit 1
+  fi
+  proxy_kind=internal
+  proxy_network=''
+  config=internal
+  site_dir="$work"
+  site="$work/no-public-route"
+  health_path=/
+else
+  prepare_proxy
+fi
 if [[ $operation == restore ]]; then
   phase='restore preflight'
   restore_preflight
@@ -493,6 +507,7 @@ else
   for port in "${replica_ports[@]}"; do health_on_port "$port"; done
 fi
 
+if [[ $proxy_kind != internal ]]; then
 phase='proxy routing and TLS'
 touch "$pending/proxy-touched"
 if [[ $proxy_kind == nginx ]]; then
@@ -501,6 +516,7 @@ if [[ $proxy_kind == nginx ]]; then
   finish_nginx_site
 else
   route_replicas
+fi
 fi
 
 # The route is ready. Commit its hostname before clearing the rollback journal.
@@ -512,4 +528,8 @@ transaction=0
 for old_env in "$directory"/.app-release.*.env; do
   if [[ -f $old_env && $old_env != "$release_env" ]]; then rm -f -- "$old_env"; fi
 done
+if [[ $proxy_kind == internal ]]; then
+  printf 'Deployed %s (%s) on 127.0.0.1:%s only\n' "$project" "$commit" "$host_port"
+  exit 0
+fi
 printf 'Deployed %s (%s) at https://%s\n' "$project" "$commit" "$domain"

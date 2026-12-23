@@ -135,6 +135,10 @@ export function agentControl(db, serviceSecret) {
       throw new Error('Deployment already queued or running. Check operation history.');
     }
     const payload = { app: plan.app, repository: plan.repository, appPort: plan.appPort, environment: env, email: email || '' };
+    // Older helpers reject an empty domain before doing any work.
+    if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
+      payload.environment = {...env, internal: true, domain: ''};
+    }
     if (githubSource) payload.github = githubSource;
     if (operation === 'scale') {
       if (!Number.isInteger(options.count) || options.count < 1 || options.count > 8) throw new Error('Choose 1–8 replicas.');

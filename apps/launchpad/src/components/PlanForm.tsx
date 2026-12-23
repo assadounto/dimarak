@@ -10,6 +10,7 @@ export const services = {
 type Environment = {
   name: "production" | "development";
   hostPort: number;
+  homepageCheck?: boolean;
   domain: string;
   branch: string;
 } & Record<keyof typeof services, boolean>;
@@ -61,6 +62,7 @@ function Fields({
   port?: number;
   confirm: boolean;
 }) {
+  const [internal,setInternal] = useState(!!env?.domain.endsWith(".internal.invalid"));
   const prod = name === "production";
   const branch = confirm ? "" : env?.branch || (prod ? fallback || "main" : "dev");
   return (
@@ -89,10 +91,12 @@ function Fields({
           )}
         </label>
         <label>
-          Application hostname
+          {internal ? "Internal only" : "Application hostname"}
           <input
             name={name + ".domain"}
-            defaultValue={env?.domain}
+            key={String(internal)}
+            disabled={internal}
+            defaultValue={internal ? "VPS loopback only" : env?.domain.endsWith(".internal.invalid") ? "" : env?.domain}
             placeholder={prod ? "api.example.com" : "dev-api.example.com"}
             required
           />
@@ -111,6 +115,8 @@ function Fields({
         </label>
       </div>
       <div className="checks">
+        <label><input type="checkbox" name={name+".internal"} checked={internal} onChange={e=>setInternal(e.target.checked)}/> Internal only · no public domain</label>
+        <label><input type="checkbox" key={String(internal)} name={name+".homepageCheck"} defaultChecked={internal || env?.homepageCheck} disabled={internal}/> Check homepage instead of /health</label>
         {Object.entries(services).map(([key, label]) => (
           <label key={key}>
             <input
@@ -202,6 +208,8 @@ export function PlanForm({ plans, project, draft, close, saved, servers, reposit
       environments: (dev ? ["production", "development"] : ["production"]).map((name) => ({
         name,
         branch: data.get(name + ".branch"),
+        internal: data.has(name + ".internal"),
+        homepageCheck: data.has(name + ".homepageCheck") || data.has(name + ".internal"),
         domain: data.get(name + ".domain"),
         hostPort: Number(data.get(name + ".hostPort")),
         ...Object.fromEntries(Object.keys(services).map((k) => [k, data.has(name + "." + k)])),
