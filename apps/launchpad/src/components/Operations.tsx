@@ -1,3 +1,4 @@
+import { serverState, type Agent } from "./Servers";
 import { useState, useEffect } from "react";
 import { request, Table } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
@@ -21,7 +22,7 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 export function Operations({
-  server,
+  server: initialServer,
   project,
   owner,
   connect,
@@ -35,6 +36,7 @@ export function Operations({
   edit: () => void;
   remove: () => void;
 }) {
+  const [status,setStatus] = useState(initialServer);
   const { id, plan, dns } = project;
   const [jobs, setJobs] = useState<Job[]>(),
     [environment, setEnvironment] = useState(plan.environments[0].name),
@@ -47,13 +49,19 @@ export function Operations({
   const internal = target.domain.endsWith(".internal.invalid");
   const destination = internal ? "127.0.0.1:"+target.hostPort : target.domain;
   const deploying = jobs?.some(job=>job.operation==="deploy" && ["queued","running"].includes(job.status));
+  const server = deploying && status==="Offline" ? "Deployment in progress" : status;
   const url = "/api/plans/" + id + "/jobs";
   useEffect(() => {
     let alive = true;
     async function poll() {
       try {
-        const result = await request<{ jobs: Job[] }>(url);
-        if (alive) setJobs(result.jobs);
+        const result = await request<{ jobs: Job[]; agent: Pick<Agent,"lastSeen"|"pending"> | null }>(url);
+        if (alive) {
+          setJobs(result.jobs);
+          setStatus(result.agent ? serverState(result.agent) : "Not connected");
+          if (!result.jobs.some(job=>job.status==="running" || job.status==="queued"))
+            notify(value=>value==="Operation queued for the VPS agent." ? "" : value);
+        }
       } catch (e) {
         if (alive) notify((e as Error).message);
       }

@@ -7,7 +7,7 @@ type Job = {operation:string;status:string;created_at:string;error:string};
 export type Agent = {id:string; address:string; lastSeen:string|null; pending:boolean;
   checked?:string; stacks?:Stack[]; history?:Job[]};
 
-export function serverState(a:Agent){
+export function serverState(a:Pick<Agent,"lastSeen"|"pending"|"history">){
   if(a.history?.[0]?.status==="running")return "Busy";
   if(a.pending)return "Waiting for enrollment";
   if(!a.lastSeen)return "Enrollment expired";

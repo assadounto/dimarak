@@ -274,7 +274,9 @@ const server = createServer(async (req, res) => {
       if (!row) return json(res, 404, { error: 'Project not found.' });
       if (req.method === 'GET') {
         const jobs = agents.jobs(workspace.workspaceId, row.id);
-        return json(res, 200, { jobs: workspace.role === 'owner' ? jobs : jobs.map(job => ({ ...job, result: '' })) });
+        const address = JSON.parse(row.config).vps;
+        const agent = agents.list(workspace.workspaceId).find(item=>item.address===address);
+        return json(res, 200, { agent: agent ? {lastSeen:agent.lastSeen,pending:agent.pending} : null, jobs: workspace.role === 'owner' ? jobs : jobs.map(job => ({ ...job, result: '' })) });
       }
       if (workspace.role !== 'owner') return json(res, 403, { error: 'Only owners may run VPS operations.' });
       try {

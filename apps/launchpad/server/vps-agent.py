@@ -328,6 +328,9 @@ def execute(job, config):
     if operation == "discover":
         return True, json.dumps(discover_projects())
     app, repo, env, email = checked_payload(payload)
+    runtime = dict(os.environ)
+    if env.get("homepageCheck") is True or env.get("internal") is True:
+        runtime["LAUNCHPAD_HEALTH_PATH"] = "/"
     common = [app, env["name"], env["domain"], str(env["hostPort"]), str(payload["appPort"]), repo]
     with tempfile.TemporaryDirectory(prefix="dimarak-job-") as directory:
         directory = Path(directory)
@@ -374,9 +377,6 @@ def execute(job, config):
             log = ROOT / ("job-" + job["id"] + ".log")
             with archive.open("rb") as source, log.open("wb") as output:
                 os.chmod(log, 0o600)
-                runtime = dict(os.environ)
-                if env.get("homepageCheck") is True:
-                    runtime["LAUNCHPAD_HEALTH_PATH"] = "/"
                 result = subprocess.run(args, stdin=source, stdout=output, stderr=subprocess.STDOUT, timeout=3600, env=runtime)
             return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
                                              "Deployment failed. Inspect the local agent job log on the VPS.")
@@ -409,7 +409,7 @@ def execute(job, config):
         if operation in ("info", "doctor", "logs"):
             def manage(op, data=""):
                 return subprocess.run(["bash", str(ROOT / "manage.sh"), *common, op],
-                                      input=data, text=True, capture_output=True, timeout=90)
+                                      input=data, text=True, capture_output=True, timeout=90, env=runtime)
             if operation == "doctor":
                 result = manage("doctor", str(env["hostPort"]) + "\n")
             elif operation == "info":
