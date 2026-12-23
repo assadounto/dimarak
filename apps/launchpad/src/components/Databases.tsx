@@ -1,3 +1,4 @@
+import {DatabaseReader} from "./DatabaseReader";
 import {ProjectDatabases} from "./ProjectDatabases";
 import {useEffect,useState} from "react";
 import {Database,Plus,Copy,Archive,RefreshCw,ShieldCheck,Play,Square,RotateCw} from "lucide-react";
@@ -78,6 +79,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
       <div className="px-bar"><h2><Database size={18}/>{d.name}</h2><span className={"px-tag "+(d.state==="running"?"positive":"")}>{d.state}</span></div>
       <p>{engines[d.engine][0]} · 127.0.0.1:{d.port} · {d.engine==="redis"?"REDIS_URL":"DATABASE_URL"}</p>
       <div className="px-row">
+        {d.state==="running"&&<DatabaseReader agent={agent.id} engine={d.engine} instance={d.name} label={d.name+" · "+agent.address} disabled={disabled}/>}
         {([["start",Play],["restart",RotateCw],["stop",Square]] as const).map(([action,Icon])=>
           (action==="start"?["exited","created"].includes(d.state):d.state==="running")&&
           <button key={action} className={"button "+(action==="stop"?"danger":"secondary")} disabled={disabled} onClick={()=>run("database-"+action,{instance:d.name})}><Icon size={14}/>{action[0].toUpperCase()+action.slice(1)}</button>)}

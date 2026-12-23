@@ -77,6 +77,10 @@ const dbAgent={...agent,host:{projectDatabases:["production","development"].map(
 const dbPanel=render(<ProjectDatabases agent={dbAgent} project={project} environment="production" refresh={options.refresh}/>);
 assert.match(dbPanel,/production_redisdata/);
 assert.match(dbPanel,/2 MiB/);
+assert.match(dbPanel,/Inspect keys/);
+const pgView=render(<Servers {...options} agents={[{...agent,host:{databases:[{name:'shop-pg',engine:'postgres',port:15432,state:'running'}],volumes:[],backups:[],firewall:'Unknown'}}]} id="local" tab="databases"/>);
+assert.match(pgView,/Browse tables/);
+assert.doesNotMatch(dbView,/Browse tables|Inspect keys/);
 assert.doesNotMatch(dbPanel,/development_redisdata/);
 
 assert.deepEqual(compareKeys(["PORT","NODE_ENV","FOO","BAR"],["FOO","EXTRA"]),{missing:["BAR"],extra:["EXTRA"]});

@@ -1,3 +1,4 @@
+import {DatabaseReader} from "./DatabaseReader";
 import {useEffect,useRef,useState} from "react";
 import {Database,HardDrive,RefreshCw,Archive,RotateCw,Play,Square} from "lucide-react";
 import {request} from "../../../../packages/ui/Dashboard";
@@ -52,6 +53,7 @@ export function ProjectDatabases({agent,project,environment,refresh}:Props){
       <div className="px-row"><HardDrive size={15}/><code>{d.volume}</code><small>{d.sizeKiB===undefined?"Size unavailable":(d.sizeKiB/1024).toLocaleString(undefined,{maximumFractionDigits:1})+" MiB"}</small></div>
       <div className="px-row">
         {d.state==="running"?<>
+          <DatabaseReader key={d.id} agent={agent.id} engine={d.engine} container={d.id} label={d.app+" · "+d.environment} disabled={disabled||stale}/>
           <button disabled={disabled||stale} className="button secondary" onClick={()=>run("Restart",d)}><RotateCw size={14}/>Restart</button>
           <button disabled={disabled||stale} className="button secondary" onClick={()=>run("Stop",d)}><Square size={14}/>Stop</button>
         </>:<button disabled={disabled||stale||!["created","exited"].includes(d.state)} className="button secondary" onClick={()=>run("Start",d)}><Play size={14}/>Start</button>}

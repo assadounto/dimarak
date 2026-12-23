@@ -365,6 +365,17 @@ const server = createServer(async (req, res) => {
       try{return json(res,200,agents.metrics(workspace.workspaceId,telemetry[1],(await readBody(req)).hours))}
       catch(error){return json(res,400,{error:error.message})}
     }
+    const reader=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/database-read$/);
+    if(reader&&req.method==='POST'){
+      res.setHeader('Cache-Control','no-store');
+      if(workspace.role!=='owner'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))
+        return json(res,403,{error:'Use the owner dashboard.'});
+      try{
+        const input=await readBody(req),key=sessionId(sessionKey(req)),wid=workspace.workspaceId;
+        if(input.id)return json(res,200,agents.databaseResult(wid,reader[1],key,input.id));
+        return json(res,202,{id:agents.databaseRead(wid,reader[1],key,input)});
+      }catch(error){return json(res,400,{error:error.message})}
+    }
     const terminal=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/console$/);
     if(terminal&&req.method==='POST'){
       if(workspace.role!=='owner')return json(res,403,{error:'Owner access required.'});

@@ -540,6 +540,136 @@ def project_databases(measure=False):
     return sorted(rows.values(),key=lambda d:(d["app"],d["environment"],d["engine"]))
 
 
+def db_read_target(payload):
+    if "instance" not in payload:
+        rows = [r for r in project_databases() if r["state"]=="running" and
+                all(r[k]==payload.get(k) for k in ("app","environment","repository","volume","engine","id"))]
+        if len(rows)!=1:
+            raise ValueError("Database changed.")
+        return rows[0]["id"]
+    name = payload["instance"]
+    engine = payload["engine"]
+    if database_info(name)["engine"]!=engine:
+        raise ValueError("Database changed.")
+    row = subprocess.check_output(["docker","ps","--no-trunc","--filter",
+        "label=com.docker.compose.project=pad-market-"+name,"--filter","label=com.docker.compose.service=main",
+        "--format","{{.ID}}|{{.Image}}"],timeout=10,text=True).strip()
+    if not re.fullmatch(r"[a-f0-9]{64}\|(?:docker\.io/(?:library/)?)?"+engine+r":[\w.-]+",row):
+        raise ValueError("Invalid database container.")
+    return row.split("|")[0]
+
+
+def db_read_command(cid,args,source):
+    result = subprocess.run(["docker","exec","-i",cid,*args],input=source.encode(),stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL,check=True,timeout=12)
+    if len(result.stdout)>512000:
+        raise ValueError("Response too large.")
+    return json.loads(result.stdout)
+
+
+def pg_query(cid,sql):
+    # Never pass user SQL directly to psql. Only generated SELECTs reach this connection.
+    return db_read_command(cid,["psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","app","-d","app"],
+        "BEGIN READ ONLY; SET LOCAL search_path=pg_catalog; SET LOCAL statement_timeout='4s'; "
+        "SET LOCAL lock_timeout='1s'; SET LOCAL work_mem='2MB'; SET LOCAL row_security=off; "
+        "SET LOCAL standard_conforming_strings=on;\n"+sql+";\nROLLBACK;\n")
+
+
+DB_IDENT = r'(?:"[a-zA-Z_][a-zA-Z0-9_]{0,62}"|[a-zA-Z_][a-zA-Z0-9_]{0,62})'
+DB_SELECT = re.compile(
+    rf"SELECT\s+(\*|{DB_IDENT}(?:\s*,\s*{DB_IDENT}){{0,15}})\s+FROM\s+(?:({DB_IDENT})\.)?({DB_IDENT})"
+    rf"(?:\s+WHERE\s+({DB_IDENT})\s*=\s*('[^'\\\r\n]{{0,180}}'|-?[0-9]{{1,20}}|true|false))?"
+    rf"(?:\s+ORDER\s+BY\s+({DB_IDENT})(?:\s+(ASC|DESC))?)?"
+    r"(?:\s+LIMIT\s+([0-9]{1,2}))?(?:\s+OFFSET\s+([0-9]{1,5}))?\s*;?",re.ASCII|re.I)
+DB_TABLES = """ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind='r' AND NOT c.relrowsecurity AND n.nspname !~ '^pg_'
+    AND n.nspname <> 'information_schema' AND has_table_privilege(c.oid,'SELECT')
+    AND n.nspname ~ '^[A-Za-z_][A-Za-z0-9_]*$' AND c.relname ~ '^[A-Za-z_][A-Za-z0-9_]*$'"""
+
+
+def postgres_read(cid,req):
+    if req["action"]=="tables":
+        tables = pg_query(cid,"SELECT coalesce(json_agg(t),'[]') FROM (SELECT n.nspname AS schema,c.relname AS name,"
+            "greatest(c.reltuples::bigint,0) AS estimate"+DB_TABLES+" ORDER BY 1,2 LIMIT 101) t")
+        return dict(tables=tables[:100],more=len(tables)>100)
+    sql = req["query"].strip()
+    m = DB_SELECT.fullmatch(sql) if len(sql)<=1024 and req["action"]=="select" else None
+    if not m:
+        raise ValueError("Unsupported SELECT.")
+    fields,schema,table,match,literal,sort,direction,limit,offset = m.groups()
+    def ident(name):
+        return name[1:-1] if name.startswith('"') else name.lower()
+    schema,table = ident(schema or "public"),ident(table)
+    limit,offset = int(limit or 15),int(offset or 0)
+    if not 1<=limit<=25 or offset>10000:
+        raise ValueError("Invalid page.")
+    meta = pg_query(cid,"SELECT coalesce(json_agg(t),'[]') FROM (SELECT a.attname AS name,typ.typname AS type "
+        "FROM pg_attribute a JOIN pg_type typ ON typ.oid=a.atttypid WHERE a.attrelid IN (SELECT c.oid"+
+        DB_TABLES+f" AND n.nspname='{schema}' AND c.relname='{table}') AND a.attnum>0 AND NOT a.attisdropped "
+        "AND typ.typnamespace='pg_catalog'::regnamespace AND typ.typtype='b' AND typ.typname NOT IN ('bytea','internal') "
+        "AND a.attname ~ '^[A-Za-z_][A-Za-z0-9_]*$' ORDER BY a.attnum LIMIT 128) t")
+    allowed = {c["name"]:c["type"] for c in meta if re.fullmatch(DB_IDENT,c["name"]) and '"' not in c["name"]}
+    columns = list(allowed)[:16] if fields=="*" else [ident(s.strip()) for s in fields.split(",")]
+    def sensitive(key):
+        return re.search("password|passwd|secret|token|credential|private.?key|api.?key|session|hash|salt",key,re.I)
+    for key in columns+[ident(k) for k in (match,sort) if k]:
+        if key not in allowed:
+            raise ValueError("Unknown field.")
+    if not columns or any(sensitive(ident(k)) for k in (match,sort) if k):
+        raise ValueError("Unsupported field.")
+    cells = ["'[hidden]'::text" if sensitive(k) else f'left("{k}"::text,120)' for k in columns]
+    source = f' FROM ONLY "{schema}"."{table}"'
+    if match:
+        value = literal.strip("'").encode().hex()
+        source += f""" WHERE "{ident(match)}"::text=convert_from(decode('{value}','hex'),'UTF8')"""
+    if sort:
+        source += f' ORDER BY "{ident(sort)}" '+("DESC" if (direction or "").upper()=="DESC" else "ASC")
+    rows = pg_query(cid,"SELECT coalesce(json_agg(t.cells),'[]') FROM (SELECT json_build_array("+
+        ",".join(cells)+") AS cells"+source+f" LIMIT {limit+1} OFFSET {offset}) t")
+    return dict(columns=columns,types=[allowed[k] for k in columns],rows=rows[:limit],more=len(rows)>limit,
+                offset=offset,limit=limit,available=list(allowed))
+
+
+def redis_read(cid,req,market):
+    cursor,prefix = req.get("cursor","0"),req.get("prefix","")
+    if req["action"]!="scan" or not re.fullmatch("[0-9]{1,20}",cursor) or not re.fullmatch("[A-Za-z0-9:_.@/-]{0,100}",prefix):
+        raise ValueError("Unsupported scan.")
+    # Read-only script returns metadata only, including for binary or oversized keys.
+    script = """local r=redis.call('SCAN',ARGV[1],'MATCH',ARGV[2],'COUNT',20)
+    local rows={}
+    for _,k in ipairs(r[2]) do
+      local label=string.sub(k,1,150)
+      if string.find(label,'[^ -~]') then label='[binary key]' end
+      table.insert(rows,{label,redis.call('TYPE',k).ok,redis.call('TTL',k)})
+    end
+    return {r[1],redis.call('DBSIZE'),rows}"""
+    args=["redis-cli","--json","EVAL_RO",script,"0",cursor,prefix+"*"]
+    if market:
+        args=["sh","-ec",'''export REDISCLI_AUTH=$(awk '/^requirepass / {print $2}' /config/redis.conf); exec "$@"''',"redis",*args]
+    next_cursor,count,rows = db_read_command(cid,args,"")
+    return dict(columns=["Key","Type","TTL (seconds)"],rows=rows or [],cursor=str(next_cursor),total=count)
+
+
+def database_read(payload):
+    try:
+        req=json.loads(payload["value"])
+        if payload["engine"] not in ("postgres","redis"):
+            raise ValueError("Invalid engine.")
+        with open("/run/lock/vps-launchpad.lock","a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            cid=db_read_target(payload)
+            data=postgres_read(cid,req) if payload["engine"]=="postgres" else redis_read(cid,req,"instance" in payload)
+        while len(json.dumps(data).encode())>18000 and len(data.get("rows",[]))>1:
+            data["rows"].pop()
+            data["more"]=True
+        result=json.dumps(data)
+        if len(result)>18000:
+            raise ValueError("Result too large.")
+        return True,result
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,subprocess.SubprocessError):
+        return False,"Read failed. Refresh the inventory and check the query or database permissions."
+
+
 def project_database_action(job):
     request = job["payload"]
     action = job["operation"].removeprefix("project-db-")
@@ -1137,6 +1267,8 @@ def replica_cpu(project, count):
 
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
+    if operation == "database-read":
+        return database_read(payload)
     if operation == "console-run":
         return console_run(payload)
     if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
@@ -1394,7 +1526,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)
@@ -1496,7 +1628,14 @@ def run():
                     success, output = response["success"], response["result"]
                 except Exception:
                     success, output = False, "Agent operation failed. Inspect the VPS service journal and local deployment logs."
-                write_private(pending, json.dumps({"jobId": job["id"], "success": success, "result": output}))
+                if job["operation"]=="database-read":
+                    # Never persist database rows in the on-disk retry queue.
+                    write_private(pending,json.dumps({"jobId":job["id"],"success":False,"result":"Read interrupted."}))
+                    post(config["url"],"/agent/finish",{**identity,"jobId":job["id"],"success":success,"result":output},config["credential"])
+                    pending.unlink()
+                    output=response=None
+                else:
+                    write_private(pending, json.dumps({"jobId": job["id"], "success": success, "result": output}))
                 continue
         except (OSError, ValueError, urllib.error.URLError) as error:
             print("Agent connection error:", type(error).__name__, flush=True)

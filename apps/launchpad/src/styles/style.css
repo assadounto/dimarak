@@ -770,3 +770,14 @@ select {
 .project-db code {white-space:normal;overflow-wrap:anywhere}
 .project-db summary {cursor:pointer;font-weight:600}
 .project-db form {margin-top:12px;display:grid;gap:12px}
+
+dialog.db-reader { width:min(980px,calc(100% - 28px)); }
+.db-reader .dialog-body { min-width:0; padding:clamp(16px,3vw,30px); overflow-wrap:anywhere; }
+.db-reader .dialog-body > * { min-width:0; }
+.db-reader textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; font:14px/1.55 monospace; resize:vertical; }
+.db-results { overflow:auto; max-height:40vh; border:1px solid var(--line); border-radius:8px; }
+.db-results table { border-collapse:collapse; width:100%; text-align:left; font-size:13px; }
+.db-results :is(td,th) { padding:10px 14px; border-bottom:1px solid var(--line); max-width:350px; min-width:100px; }
+.db-results th { position:sticky; top:0; color:#233552; background:#edf3fb; }
+.db-results td { white-space:pre-wrap; font-family:monospace; }
+.db-results tbody tr:nth-child(even) { background:#7390ad0c; }

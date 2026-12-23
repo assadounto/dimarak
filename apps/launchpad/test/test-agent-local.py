@@ -272,3 +272,19 @@ with tempfile.TemporaryDirectory() as folder:
     except ValueError:
         pass
 print("Selected key transfer, revision checks and private history passed")
+
+with patch.object(agent,"db_read_command") as command:
+    for query in ["SELECT pg_sleep(10) FROM x","DELETE FROM x","SELECT * FROM x; DELETE FROM x","SELECT * FROM x FOR UPDATE","SELECT * FROM x LIMIT 26","SELECT * FROM x WHERE a='a' OR true"]:
+        try:
+            agent.postgres_read("dummy",dict(action="select",query=query))
+            raise AssertionError("Unsupported query")
+        except ValueError:
+            pass
+    for prefix in ["*","a\\b","a\nscan"]:
+        try:
+            agent.redis_read("dummy",dict(action="scan",prefix=prefix),False)
+            raise AssertionError("Invalid prefix accepted")
+        except ValueError:
+            pass
+    command.assert_not_called()
+print("Read-only database restrictions passed")

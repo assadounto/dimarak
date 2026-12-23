@@ -94,6 +94,37 @@ export function agentControl(db, serviceSecret) {
       FROM samples WHERE agent=? AND tick>=? GROUP BY CAST(tick/? AS INTEGER) ORDER BY 1`).all(id,Date.now()-hours*3600000,step);
     return {samples:rows,step};
   }
+  function databaseRead(workspace,agentId,session,input){
+    const {container,instance,action,query,prefix='',cursor='0'}=input;
+    const agent=db.prepare('SELECT last_seen FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NOT NULL').get(workspace,agentId);
+    if(!agent?.last_seen||Date.now()-Date.parse(agent.last_seen)>120000)throw Error('Server is offline.');
+    if(db.prepare("SELECT 1 FROM agent_jobs WHERE agent_id=? AND status IN ('queued','running')").get(agentId))
+      throw Error('Server busy. Wait for the current operation to finish.');
+    const state=stackState(workspace,agentId);
+    if(!state.checked||Date.now()-Date.parse(state.checked)>300000)throw Error('Scan the VPS again before browsing.');
+    const rows=container?state.host?.projectDatabases?.filter(d=>d.id===container):state.host?.databases?.filter(d=>d.name===instance);
+    if(rows?.length!==1||rows[0].state!=='running'||!!container===!!instance)throw Error('Select one verified running database.');
+    const {id,app,repository,environment,engine,volume}=rows[0];
+    let data;
+    if(engine==='postgres'&&action==='tables')data={action};
+    else if(engine==='postgres'&&action==='select'&&typeof query==='string'&&query.length<=1024&&/^\s*select\s/i.test(query)&&!/[\\\0]|;\s*\S/.test(query))data={action,query};
+    else if(engine==='redis'&&action==='scan'&&typeof prefix==='string'&&/^[A-Za-z0-9:_.@/-]{0,100}$/.test(prefix)&&typeof cursor==='string'&&/^\d{1,20}$/.test(cursor))data={action,prefix,cursor};
+    else throw Error('Choose a supported read-only query or Redis prefix.');
+    const payload={session,engine,...(container?{id,app,repository,environment,volume}:{instance}),sealedValue:seal(JSON.stringify(data))};
+    const job=randomUUID();
+    db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,'db-reader','database-read',?,'queued',?)")
+      .run(job,workspace,agentId,JSON.stringify(payload),now());
+    return job;
+  }
+  function databaseResult(workspace,agentId,session,id){
+    const row=db.prepare("SELECT result,status FROM agent_jobs WHERE id=? AND workspace_id=? AND agent_id=? AND operation='database-read' AND json_extract(payload,'$.session')=? AND created_at>?")
+      .get(id,workspace,agentId,session,new Date(Date.now()-120000).toISOString());
+    if(!row)throw Error('Read expired. Refresh and try again.');
+    if(['queued','running'].includes(row.status))return {status:row.status};
+    db.prepare("DELETE FROM agent_jobs WHERE id=? AND operation='database-read'").run(id);
+    if(row.status!=='succeeded')throw Error('Read failed. Check the database, supported syntax and scan freshness.');
+    return {status:row.status,data:JSON.parse(unseal(row.result))};
+  }
   function consoleJob(workspace,agentId,session,{container,command,diagnostic}){
     const agent=db.prepare('SELECT last_seen FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NOT NULL').get(workspace,agentId);
     if(!agent?.last_seen||Date.now()-Date.parse(agent.last_seen)>120000)throw new Error('Server is offline.');
@@ -275,7 +306,7 @@ export function agentControl(db, serviceSecret) {
     return a;
   }
   function poll(agent) {
-    db.prepare("DELETE FROM agent_jobs WHERE agent_id=? AND operation='console-run' AND (created_at<? OR (status='queued' AND created_at<?))").run(agent.id,new Date(Date.now()-120000).toISOString(),new Date(Date.now()-30000).toISOString());
+    db.prepare("DELETE FROM agent_jobs WHERE agent_id=? AND operation IN ('console-run','database-read') AND (created_at<? OR (status='queued' AND created_at<?))").run(agent.id,new Date(Date.now()-120000).toISOString(),new Date(Date.now()-30000).toISOString());
     // An interrupted execution is never automatically retried.
     db.prepare("UPDATE agent_jobs SET status='unknown',finished_at=?,result='Agent stopped reporting during execution. Inspect the VPS before retrying.' WHERE agent_id=? AND status='running' AND started_at<?")
       .run(now(), agent.id, new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString());
@@ -304,7 +335,7 @@ export function agentControl(db, serviceSecret) {
     if (!row) return false;
     const payload = JSON.parse(row.payload);
     delete payload.sealedValue;
-    const output = row.operation==='console-run'?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace','env-copy','env-restore'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    const output = ['console-run','database-read'].includes(row.operation)?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace','env-copy','env-restore'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
       if(!plan) throw new Error('Project changed during routing.');
@@ -476,5 +507,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { installation,metrics,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { installation,metrics,databaseRead,databaseResult,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }
