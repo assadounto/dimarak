@@ -19,16 +19,22 @@ function environmentSummary(success,result){
       !(data.build===null||Array.isArray(data.build)&&data.build.every(valid))||
       !(data.runtime===null||typeof data.runtime==='object'&&!Array.isArray(data.runtime)&&
         Object.entries(data.runtime).every(([k,v])=>valid(k)&&['matched','changed','offline','missing'].includes(v))))throw Error();
-    const empty={},revision={};
+    const empty={},revision={},history={};
     for(const file of ['app.env','build.env']){
       const names=new Set(file==='app.env'?Object.keys(data.runtime??{}):data.build??[]);
       const missing=data.empty[file],stamp=data.revision[file];
       if(!Array.isArray(missing)||!missing.every(k=>names.has(k))||
         typeof stamp!=='string'||!/^(absent|\d+:\d+:\d+:\d+)$/.test(stamp)) throw Error();
+      const versions=data.history?.[file]??[];
+      if(!Array.isArray(versions)||versions.length>10)throw Error();
+      history[file]=versions.map(({id,count})=>{
+        if(typeof id!=='string'||!/^\d{19}$/.test(id)||!Number.isSafeInteger(count)||count<0)throw Error();
+        return {id,count};
+      });
       empty[file]=missing;
       revision[file]=stamp;
     }
-    return JSON.stringify({replicas:data.replicas,runtime:data.runtime,build:data.build,empty,revision});
+    return JSON.stringify({replicas:data.replicas,runtime:data.runtime,build:data.build,empty,revision,history});
   }catch{return 'Invalid environment check response. Update the agent and try again.';}
 }
 export function agentControl(db, serviceSecret) {
@@ -298,7 +304,7 @@ export function agentControl(db, serviceSecret) {
     if (!row) return false;
     const payload = JSON.parse(row.payload);
     delete payload.sealedValue;
-    const output = row.operation==='console-run'?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    const output = row.operation==='console-run'?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace','env-copy','env-restore'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
       if(!plan) throw new Error('Project changed during routing.');
@@ -324,7 +330,7 @@ export function agentControl(db, serviceSecret) {
     if(!changed.changes)throw new Error('This deployment is no longer active.');
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','env-copy','env-restore','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -338,6 +344,29 @@ export function agentControl(db, serviceSecret) {
     // Older helpers reject an empty domain before doing any work.
     if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
       payload.environment = {...env, internal: true, domain: ''};
+    }
+    if(operation==='env-copy'||operation==='env-restore'){
+      const {scope,revision,snapshot,keys,sourcePlan,sourceEnvironment,sourceRevision}=options;
+      const stamp=s=>typeof s==='string'&&/^(absent|\d+:\d+:\d+:\d+)$/.test(s);
+      if(!['app.env','build.env'].includes(scope)||!stamp(revision)||options.confirm!==true)
+        throw Error('Verify the destination and confirm the change.');
+      Object.assign(payload,{scope,revision});
+      if(operation==='env-restore'){
+        if(typeof snapshot!=='string'||!/^\d{19}$/.test(snapshot))throw Error('Choose a saved version.');
+        payload.snapshot=snapshot;
+      }else{
+        if(!stamp(sourceRevision)||sourceRevision==='absent'||typeof sourcePlan!=='string'||
+          !Array.isArray(keys)||!keys.length||keys.length>100||new Set(keys).size!==keys.length||
+          !keys.every(k=>typeof k==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(k)&&!['PORT','NODE_ENV'].includes(k)))
+          throw Error('Select up to 100 keys from a verified source.');
+        const row=db.prepare('SELECT config FROM plans WHERE workspace_id=? AND id=?').get(workspace,sourcePlan);
+        const origin=row&&JSON.parse(row.config);
+        const from=origin?.environments.find(e=>e.name===sourceEnvironment);
+        if(!from||origin.vps!==plan.vps||(origin.app===plan.app&&from.name===environment))
+          throw Error('Choose a different environment on this VPS in your workspace.');
+        payload.source={app:origin.app,repository:origin.repository,appPort:origin.appPort,environment:from};
+        Object.assign(payload,{sourceRevision,keys});
+      }
     }
     if(operation==='logs'&&options.follow===true){
       if(db.prepare("SELECT 1 FROM agent_jobs WHERE agent_id=? AND status IN ('queued','running')").get(agent.id))

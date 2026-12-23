@@ -196,6 +196,16 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if(!inspect)return {repo,sha};
     const folder=base+'/contents'+(root?'/'+root:'');
     const files=(await api(folder+'?ref='+sha,token)).filter(f=>f.type==='file').map(f=>f.name);
+    if(inspect==='env-template'){
+      const template=['.env.example','.env.sample','.env.template'].find(name=>files.includes(name));
+      if(!template)throw Error('No environment template found in the project folder.');
+      const file=await api(folder+'/'+template+'?ref='+sha,token);
+      if(file.type!=='file'||file.encoding!=='base64'||file.size>262144)throw Error('Unsupported template file.');
+      const body=Buffer.from(file.content,'base64').toString('utf8');
+      const names=[...new Set([...body.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]{0,127})[ \t]*=/gm)].map(m=>m[1]))];
+      if(!names.length||names.length>1000)throw Error('Expected 1 to 1000 template keys.');
+      return {sha,template,names};
+    }
     let pkg={};
     if(files.includes('package.json')&&!files.includes('Dockerfile')){
       const file=await api(folder+'/package.json?ref='+sha,token);

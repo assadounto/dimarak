@@ -51,6 +51,8 @@ const operations = {
   "project-stop":"Pause",
   "project-restart":"Restart",
   "env-bulk":"Import app.env",
+  "env-copy":"Copy environment keys",
+  "env-restore":"Restore environment file",
   "env-check":"Verify environment",
   "env-replace":"Replace app.env",
   "build-env-replace":"Replace build.env",
@@ -68,13 +70,14 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 export function ProjectPage({
-  tab,platformOwner,refreshProject,agent,
+  tab,platformOwner,refreshProject,agent,plans,
   project,
   owner,
   connect,
   edit,
   remove,
 }: {
+  plans?:Project[];
   agent?:import("./Servers").Agent; tab?:string; platformOwner:boolean; refreshProject:()=>Promise<void>;
   project: Project;
   owner: boolean;
@@ -337,7 +340,7 @@ export function ProjectPage({
           <div className="px-checks">{[["Repository",plan.repository],["Branch",target.branch],["Hostname",destination],["Server",plan.vps],["SSH port",plan.sshPort],["Container port",plan.appPort],["VPS port",target.hostPort],["Health check",target.homepageCheck?"/":"/health"],["Services",(Object.keys(services) as (keyof typeof services)[]).filter(key=>target[key]).map(key=>services[key]).join(", ")||"None"]].map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
           <div className="px-row"><a className="button secondary" href={"/api/plans/"+id+"/export"} download={plan.app+".dimarak-vps.json"}><Download size={15}/>Export plan</a></div>
         </section>
-        {owner&&<section className="px-card"><ImportEnv jobs={current} key={id+target.name} url={url} environment={target.name} refresh={()=>refresh(n=>n+1)}/></section>}
+        {owner&&<section className="px-card"><ImportEnv version={project.version} app={plan.app} sources={(plans??[project]).filter(p=>p.plan.vps===plan.vps).flatMap(p=>p.plan.environments.filter(e=>p.plan.app!==plan.app||e.name!==target.name).map(e=>({id:p.id,app:p.plan.app,env:e.name})))} jobs={current} key={id+target.name} url={url} environment={target.name} refresh={()=>refresh(n=>n+1)}/></section>}
         {owner&&agent&&<ProjectDatabases key={agent.id+target.name} agent={agent} project={project} environment={target.name} refresh={refreshProject}/>}
         {owner&&<Runtime key={target.name+project.version} project={project} environment={target.name}/>}
         {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}

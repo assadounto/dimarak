@@ -296,10 +296,21 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.deepEqual(JSON.parse(bulk.payload.value),lines);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:bulk.id,success:true,result:'private-bulk-value'},enrolled.credential);
   assert.ok(!(await (await call(pathJobs,a)).text()).includes('private-bulk-value'));
+  const transfer={operation:'env-copy',sourcePlan:project.id,sourceEnvironment:'production',keys:['TOKEN'],scope:'app.env',revision:'absent',sourceRevision:'1:2:3:4',confirm:true};
+  assert.equal((await submit({...transfer,sourcePlan:internal.id})).status,400);
+  assert.equal((await submit(transfer)).status,202);
+  const copyJob=await polling();
+  assert.equal(copyJob.payload.source.app,plan.app);
+  assert.deepEqual(copyJob.payload.keys,['TOKEN']);
+  assert.equal(copyJob.payload.value,undefined);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:copyJob.id,success:true,result:'private-bulk-value'},enrolled.credential);
+  assert.ok(!(await (await call(pathJobs,a)).text()).includes('private-bulk-value'));
+  assert.equal((await submit({...transfer,sourcePlan:'unknown'})).status,400);
+  assert.equal((await submit({...transfer,operation:'env-restore',snapshot:'../unsafe'})).status,400);
   assert.equal((await submit({operation:'env-replace',lines})).status,400);
-  for(const operation of ['env-check','build-env-bulk','env-replace','build-env-replace']){
+  for(const operation of ['env-check','env-restore','build-env-bulk','env-replace','build-env-replace']){
     assert.equal((await call(pathJobs,member,'POST',{operation,environment:'production',lines})).status,403);
-    assert.equal((await submit({operation,lines,revision:'1:2:3:4',confirmReplace:true})).status,202);
+    assert.equal((await submit({operation,lines,scope:'app.env',confirm:true,snapshot:'1798053255027056170',revision:'1:2:3:4',confirmReplace:true})).status,202);
     const action=await polling();
     assert.equal(action.operation,operation);
     if(operation==='build-env-bulk')assert.deepEqual(JSON.parse(action.payload.value),lines);

@@ -482,6 +482,10 @@ const server = createServer(async (req, res) => {
           }catch(e){db.exec('ROLLBACK');throw e}
           return json(res,201,{id});
         }
+        if(action==='env-template'){
+          const result=await github.source(wid,plan.repository,target.branch,'env-template',policy.read(row.id,environment).root);
+          return json(res,200,result);
+        }
         if(action==='inspect'){
           const {files,pkg,sha}=await github.source(wid,plan.repository,target.branch,true,policy.read(row.id,environment).root);
           const profile=buildProfile(files,pkg),script=policy.read(row.id,environment).script;

@@ -227,3 +227,48 @@ with tempfile.TemporaryDirectory() as folder:
     except ValueError:
         pass
 print("CLI and dashboard settings, per-replica checks and redaction passed")
+
+with tempfile.TemporaryDirectory() as folder:
+    base=Path(folder)
+    for stage in ("production","development"):
+        path=base/"shop"/stage
+        path.mkdir(parents=True)
+        (path/".launchpad-owner").write_bytes(b"org/shop\nshop.example.org\n13000\n")
+        (path/"app.env").write_bytes(b"KEY=only-local\nOTHER=not-selected\n")
+    src=dict(env,name="development",branch="dev")
+    def revision(stage):
+        return json.loads(agent.environment_report(base/"shop"/stage,"org/shop",env,[]))["revision"]["app.env"]
+    payload=dict(scope="app.env",keys=["KEY"],sourceRevision=revision("development"),revision=revision("production"),
+                 source=dict(app="shop",repository="org/shop",environment=src,appPort=3000))
+    def transfer(restore=False):
+        return agent.prepare_transfer(payload,"shop","org/shop",env,restore,base)
+    copy=transfer()
+    assert copy.startswith("append:") and "KEY:" in copy and "OTHER" not in copy
+    for field in ("revision","sourceRevision"):
+        stamp=payload[field]
+        payload[field]="absent"
+        try:
+            transfer()
+            raise AssertionError("Changed file accepted")
+        except ValueError:
+            pass
+        payload[field]=stamp
+    version="1798053255027056170"
+    payload["snapshot"]=version
+    snapshot=base/"shop"/"production"/".app.env.vpspad-history"/version
+    snapshot.mkdir(parents=True)
+    hashes=""
+    for name,data in (("source",b"# comment\nA=original\n"),("records",b"A=original\n"),("repository",b"org/shop\n")):
+        (snapshot/name).write_bytes(data)
+        hashes+=agent.hashlib.sha256(data).hexdigest()+"  "+name+"\n"
+    (snapshot/"checksums").write_bytes(hashes.encode())
+    assert transfer(True).endswith("\nA=original\n")
+    info=agent.environment_report(base/"shop"/"production","org/shop",env,[])
+    assert "original" not in info and version in info
+    (snapshot/"source").write_bytes(b"changed")
+    try:
+        transfer(True)
+        raise AssertionError("Damaged version accepted")
+    except ValueError:
+        pass
+print("Selected key transfer, revision checks and private history passed")

@@ -313,6 +313,23 @@ if [[ $operation == env-source ]]; then
     env_records "$file" | awk -F '[:=]' 'NR == FNR { keys[$1]=1; next } !($1 in keys)' "$incoming" - >> "$index_tmp"
   fi
   cat "$incoming" >> "$index_tmp"
+  if [[ ${VPSPAD_HISTORY:-} == 1 && -f $file ]]; then
+    # The directory belongs to this deployment. Keep both original bytes and CLI records.
+    history="$directory/.${file##*/}.vpspad-history"
+    [[ ! -L $history ]] || exit 1
+    mkdir -p -m 0700 -- "$history"
+    snapshot=$(mktemp -d "$history/.pending.XXXXXXXX")
+    cp -- "$file" "$snapshot/source"
+    env_records "$file" > "$snapshot/records"
+    head -n 1 "$owner" > "$snapshot/repository"
+    (cd "$snapshot" && sha256sum source records repository > checksums)
+    mv -T -- "$snapshot" "$history/$(date +%s%N)"
+    mapfile -t versions < <(find "$history" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[0-9]{19}$' | sort -r)
+    for version in "${versions[@]:10}"; do
+      rm -f -- "$history/$version/"{source,records,repository,checksums}
+      rmdir -- "$history/$version"
+    done
+  fi
   mv -fT -- "$index_tmp" "$(env_index "$file")"
   mv -fT -- "$source_tmp" "$file"
   printf 'Saved %s. Run vps-launchpad deploy to apply the changes.\n' "$file"

@@ -275,7 +275,7 @@ export default function Launchpad() {
               {error && <p role="alert">{error}</p>}
               <section id="view" aria-live="polite">
                 {page==="projects" && id ? project ?
-                  <ProjectPage agent={owner?data.agents.find(a=>a.address===project.plan.vps):undefined} key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
+                  <ProjectPage plans={data.plans} agent={owner?data.agents.find(a=>a.address===project.plan.vps):undefined} key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
                     refreshProject={refresh} {...actions(project)} />
                   : owner && host && stack ? <StackProject key={id} agent={host} link={stack} refresh={refresh}/>
                   : <div className="empty"><h2>Project unavailable</h2><p>Check your workspace or return to the project list.</p><a className="button secondary" href="#projects">All projects</a></div>

@@ -911,14 +911,50 @@ def saved_env(path):
     return result
 
 
+def snapshot_files(directory,scope,repo,version):
+    if scope not in ("app.env","build.env") or not re.fullmatch(r"[0-9]{19}",version):
+        raise ValueError("Invalid version.")
+    history = directory/("."+scope+".vpspad-history")
+    folder = history/version
+    if history.is_symlink() or folder.is_symlink():
+        raise ValueError("Unsafe history.")
+    files = {}
+    for name in ("source","records","repository","checksums"):
+        file = folder/name
+        if file.is_symlink() or not file.is_file() or file.stat().st_size>1048576:
+            raise ValueError("Invalid snapshot.")
+        files[name] = file.read_bytes()
+    expected = "".join(hashlib.sha256(files[n]).hexdigest()+"  "+n+"\n" for n in ("source","records","repository"))
+    if files["checksums"]!=expected.encode() or files["repository"].decode().strip()!=repo:
+        raise ValueError("Snapshot mismatch.")
+    return files["source"],files["records"]
+
+
+def history_list(directory,scope,repo):
+    root = directory/("."+scope+".vpspad-history")
+    if root.is_symlink() or not root.is_dir():
+        return []
+    versions = sorted((p.name for p in root.iterdir() if re.fullmatch("[0-9]{19}",p.name)),reverse=True)
+    result = []
+    for version in versions[:10]:
+        try:
+            _,records = snapshot_files(directory,scope,repo,version)
+            count = sum(bool(re.match(rb"^[A-Za-z_][A-Za-z0-9_]*[:=]",line)) for line in records.splitlines())
+            result.append({"id":version,"count":count})
+        except (OSError,ValueError):
+            continue
+    return result
+
+
 def environment_report(directory,repo,env,containers):
     owner = directory/".launchpad-owner"
     if directory.is_symlink() or directory.parent.is_symlink() or (directory.exists() and
             (owner.is_symlink() or not owner.is_file() or owner.read_text().splitlines()[:3]!=[repo,env["domain"],str(env["hostPort"])])):
         raise ValueError("Environment ownership mismatch.")
     runtime,build = (saved_env(directory/name) for name in ("app.env","build.env"))
-    report = {"replicas":len(containers),"runtime":None,"build":None,"empty":{},"revision":{}}
+    report = {"replicas":len(containers),"runtime":None,"build":None,"empty":{},"revision":{},"history":{}}
     for scope,values in (("app.env",runtime),("build.env",build)):
+        report["history"][scope] = history_list(directory,scope,repo)
         report["empty"][scope] = sorted(k for k,v in (values or {}).items() if v=="")
         if values is None:
             report["revision"][scope] = "absent"
@@ -952,6 +988,29 @@ def check_environment(app,repo,env):
             if len(containers)!=len(ids):
                 raise ValueError("App replicas changed.")
         return environment_report(Path("/opt/apps")/app/env["name"],repo,env,containers)
+
+
+def prepare_transfer(payload,app,repo,env,restore,root=Path("/opt/apps")):
+    scope = payload["scope"]
+    if scope not in ("app.env","build.env"):
+        raise ValueError("Invalid scope.")
+    directory = root/app/env["name"]
+    target = json.loads(environment_report(directory,repo,env,[]))
+    if target["revision"][scope]!=payload["revision"]:
+        raise ValueError("Destination changed.")
+    if restore:
+        source,records = snapshot_files(directory,scope,repo,payload["snapshot"])
+        lines = [line for line in records.decode().split("\n") if line and not line.startswith("#")]
+        return base64.b64encode(source).decode()+"\n"+"".join(line+"\n" for line in lines)
+    src,repository,source_env,_ = checked_payload(payload["source"])
+    origin = root/src/source_env["name"]
+    if origin==directory:
+        raise ValueError("Choose another environment.")
+    report = json.loads(environment_report(origin,repository,source_env,[]))
+    if report["revision"][scope]!=payload["sourceRevision"]:
+        raise ValueError("Source changed.")
+    values = saved_env(origin/scope)
+    return env_input([[key,values[key]] for key in payload["keys"]])
 
 
 def env_input(pairs):
@@ -1243,6 +1302,15 @@ def execute(job, config):
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
             return result.returncode == 0, ("Configured " + str(count) + " replicas." if result.returncode == 0
                                              else "Scaling failed. Inspect the VPS deployment log.")
+        if operation in ("env-copy","env-restore"):
+            with open("/run/lock/vps-launchpad.lock","a") as lock:
+                fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+                record = prepare_transfer(payload,app,repo,env,operation=="env-restore")
+            write_op = ("build-" if payload["scope"]=="build.env" else "")+"env-checked-source"
+            result = subprocess.run(["bash",str(ROOT/"manage.sh"),*common,write_op],
+                                    input=payload["revision"]+"\n"+record,text=True,env=dict(runtime,VPSPAD_HISTORY="1"),
+                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=90)
+            return result.returncode==0, "Settings saved." if result.returncode==0 else "Verify again."
         if operation in ("env-set", "env-bulk", "build-env-set", "build-env-bulk", "env-replace", "build-env-replace"):
             replace = operation.endswith("env-replace")
             pairs = [[payload["name"], payload["value"]]] if operation.endswith("env-set") else json.loads(payload["value"])
@@ -1257,7 +1325,7 @@ def execute(job, config):
             if operation.startswith("build-"):
                 write_op = "build-"+write_op
             result = subprocess.run(["bash", str(ROOT / "manage.sh"), *common, write_op],
-                                    input=record, text=True, stdout=subprocess.DEVNULL,
+                                    input=record, text=True, env=dict(runtime,VPSPAD_HISTORY="1"), stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, timeout=90)
             return result.returncode == 0, ("Variable saved. Redeploy to apply it." if result.returncode == 0
                                              else "Could not save the variable.")
@@ -1320,7 +1388,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)
