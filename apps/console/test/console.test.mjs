@@ -82,6 +82,16 @@ test("navigation shows only the requested menu", async () => {
   }
 });
 
+test("only platform admins and the owner see the admin route", async () => {
+  const { ConsoleNavigation } = await import("../src/app/components/ConsoleNavigation.tsx");
+  for (const platformRole of ["user", "admin", "owner"]) {
+    const html = renderToStaticMarkup(createElement(ConsoleNavigation, {
+      ...props, owner: true, account: { ...account, platformRole }, view: "admin"
+    }));
+    assert.equal(html.includes('href="/admin"'), platformRole !== "user");
+  }
+});
+
 test("workspace members cannot edit the workspace name", async () => {
   const { Settings } = await import("../src/app/views/Settings.tsx");
   const html = renderToStaticMarkup(

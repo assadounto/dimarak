@@ -23,6 +23,7 @@ export type Account = {
   subject: string;
   created_at: Date;
   password_hash?: string;
+  platform_role: "user" | "admin" | "owner";
 };
 type Workspace = {
   id: string;
@@ -46,6 +47,7 @@ const emailAddress = (value: unknown) => {
   return email;
 };
 const publicAccount = (account: Account) => ({
+  platformRole: account.platform_role,
   id: account.id,
   name: account.name,
   email: account.email,
@@ -101,7 +103,71 @@ export class Accounts {
           account.id,
           `${name.split(" ")[0] || "Personal"} Workspace`,
         );
+      // Only the OIDC callback supplies a verified identity. Bind the one-time
+      // owner nomination to its immutable account ID, never to future logins by email.
+      if (issuer.startsWith("https://")) {
+        await tx.query("UPDATE accounts SET email=$1 WHERE id=$2 AND email<>$1", [email,account.id]);
+        account.email = email;
+        const claimed = await tx.query(
+          "DELETE FROM platform_bootstrap WHERE issuer=$1 AND lower(email)=lower($2) AND NOT EXISTS (SELECT FROM accounts WHERE platform_role='owner') RETURNING singleton",
+          [issuer,email],
+        );
+        if (claimed.length) {
+          await tx.query("UPDATE accounts SET platform_role='owner' WHERE id=$1", [account.id]);
+          await tx.query("INSERT INTO platform_audit(actor_id,target_id,action) VALUES($1,$1,'Owner activated')", [account.id]);
+          account.platform_role = "owner";
+        }
+      }
       return account;
+    });
+  }
+
+  async adminDirectory(actor: Account, search = "", page = "1") {
+    if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
+    if (typeof search !== "string" || search.length > 254 || typeof page !== "string" || !/^[1-9]\d{0,5}$/.test(page))
+      throw new BadRequestException("Invalid search or page.");
+    const [totals] = await this.db.query(`SELECT count(*)::int AS accounts,
+      count(*) FILTER (WHERE platform_role <> 'user')::int AS admins,
+      (SELECT count(*)::int FROM workspaces) AS workspaces,
+      (SELECT count(DISTINCT account_id)::int FROM sessions WHERE expires_at>now()) AS active
+      FROM accounts`);
+    const rows = await this.db.query(`SELECT a.id,a.email,a.name,a.platform_role AS role,a.created_at,
+      a.issuer=$3 AS eligible,
+      (SELECT count(*)::int FROM memberships m WHERE m.account_id=a.id) AS workspaces,
+      (SELECT count(*)::int FROM sessions s WHERE s.account_id=a.id AND expires_at>now()) AS sessions
+      FROM accounts a WHERE strpos(lower(a.email),lower($1))>0 OR strpos(lower(a.name),lower($1))>0
+      ORDER BY (a.platform_role='owner') DESC,(a.platform_role='admin') DESC,a.created_at DESC,a.id
+      LIMIT 26 OFFSET $2`, [search.trim(), (Number(page)-1)*25, actor.issuer]);
+    const events = await this.db.query(`SELECT e.id,e.created_at,e.action,a.email AS actor,t.email AS target
+      FROM platform_audit e JOIN accounts a ON a.id=e.actor_id JOIN accounts t ON t.id=e.target_id
+      ORDER BY e.id DESC LIMIT 20`);
+    return { totals, users: rows.slice(0,25), more: rows.length>25, events };
+  }
+
+  async administer(actor: Account, id: string, action: unknown) {
+    return this.db.transaction(async tx => {
+      const [current] = await tx.query<Account>("SELECT * FROM accounts WHERE id=$1 FOR UPDATE",[actor.id]);
+      if (!current || current.platform_role === "user" || !current.issuer.startsWith("https://"))
+        throw new ForbiddenException("Admin access required.");
+      if (action !== "signout" && current.platform_role !== "owner")
+        throw new ForbiddenException("Only the platform owner can change roles.");
+      if (id === current.id) throw new ForbiddenException("You cannot change your own access.");
+      const [target] = await tx.query<Account>("SELECT * FROM accounts WHERE id=$1 AND issuer=$2 AND platform_role <> 'owner' FOR UPDATE",[id,current.issuer]);
+      if (!target) throw new NotFoundException("Verified account not found.");
+      if (action === "signout" && target.platform_role !== "user")
+        throw new ForbiddenException("This account is protected.");
+      let label: string;
+      if (action === "signout") {
+        await tx.query("DELETE FROM sessions WHERE account_id=$1",[id]);
+        label = "Ended app sessions";
+      } else if (action === "grant" || action === "revoke") {
+        const role = action === "grant" ? "admin" : "user";
+        if (target.platform_role === role) throw new ConflictException("Role already changed. Refresh the directory.");
+        await tx.query("UPDATE accounts SET platform_role=$1 WHERE id=$2",[role,id]);
+        label = action === "grant" ? "Granted admin" : "Revoked admin";
+      } else throw new BadRequestException("Unknown admin action.");
+      await tx.query("INSERT INTO platform_audit(actor_id,target_id,action) VALUES($1,$2,$3)",[current.id,id,label]);
+      return { message: label };
     });
   }
 

@@ -21,6 +21,18 @@ CREATE TABLE IF NOT EXISTS accounts (
   created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(issuer, subject)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS local_account_email ON accounts(lower(email)) WHERE issuer = 'local';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS platform_role text NOT NULL DEFAULT 'user'
+  CHECK (platform_role IN ('user','admin','owner'));
+CREATE UNIQUE INDEX IF NOT EXISTS one_platform_owner ON accounts(platform_role) WHERE platform_role='owner';
+CREATE TABLE IF NOT EXISTS platform_bootstrap (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+  issuer text NOT NULL, email text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS platform_audit (
+  id bigserial PRIMARY KEY, actor_id text NOT NULL REFERENCES accounts(id),
+  target_id text NOT NULL REFERENCES accounts(id), action text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS workspaces (
   id text PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );

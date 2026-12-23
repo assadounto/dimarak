@@ -19,6 +19,7 @@ import {
   Plus,
   Search,
   Settings2,
+  ShieldCheck,
 } from "lucide-react";
 import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
 import { useRef, useState } from "react";
@@ -324,6 +325,16 @@ export function ConsoleNavigation({
             ))}
           </div>
         ))}
+        {(account.platformRole === "owner" || account.platformRole === "admin") && (
+          <div className="nav-group">
+            <div className="sidebar-label">Platform</div>
+            <a href="/admin" title="Admin" aria-current={view === "admin" ? "page" : undefined}
+              className={view === "admin" ? "nav-item selected" : "nav-item"}>
+              <ShieldCheck size={18} /> Admin
+              {view === "admin" && <ChevronRight size={15} className="nav-arrow" />}
+            </a>
+          </div>
+        )}
         {enabled.length > 0 && (
           <div className="nav-group">
             <div className="sidebar-label">Your apps</div>

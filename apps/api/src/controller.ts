@@ -134,6 +134,14 @@ export class PlatformController {
     res.setHeader("Set-Cookie", sessionCookie("", 0));
     return { redirect: mode === "oidc" ? await this.oidc.logoutUrl() : null };
   }
+  @Get("admin") async admin(@Req() req: Request, @Query("q") q?: string, @Query("page") page?: string) {
+    return this.accounts.adminDirectory(await this.user(req), q, page);
+  }
+  @Post("admin/accounts/:id") async administer(@Req() req: Request, @Param("id") id: string, @Body() body: unknown) {
+    const actor = await this.user(req);
+    if (req.headers.origin !== origin) throw new BadRequestException("Invalid request origin.");
+    return this.accounts.administer(actor, id, objectBody(body).action);
+  }
   @Get("dashboard") async dashboard(@Req() req: Request, @Query("workspace") workspace?: string) {
     return this.accounts.dashboard(await this.user(req), workspace);
   }

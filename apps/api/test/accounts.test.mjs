@@ -66,6 +66,8 @@ test(
       password: "example-passphrase-2",
     });
     assert.equal(a.status, 201);
+    assert.equal((await call("/admin")).status, 401);
+    assert.equal((await call("/admin", "GET", undefined, a.cookie)).status, 403);
     assert.equal(b.status, 201);
     const workspace = await call(
       "/workspaces",

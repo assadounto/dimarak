@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openDatabase } from "../dist/database.js";
+import { Accounts } from "../dist/accounts.js";
+
+test("verified owner, platform permissions, session revocation and audit history", async t => {
+  delete process.env.DATABASE_URL;
+  process.env.DEMO_DATABASE = "memory://";
+  const db = await openDatabase();
+  t.after(() => db.close());
+  const service = new Accounts(db);
+  const issuer = "https://accounts.example.test";
+  const email = "owner@example.test";
+  await db.query("INSERT INTO platform_bootstrap(issuer,email) VALUES($1,$2)", [issuer,email]);
+  const local = await service.register({email,name:"Local",password:"example-passphrase-1"});
+  await assert.rejects(service.adminDirectory(local), /Admin access/);
+  const other = await service.ensureIdentity("https://elsewhere.test","abc",email,"Other");
+  assert.equal(other.platform_role,"user");
+  const owner = await service.ensureIdentity(issuer,"owner",email,"Owner");
+  assert.equal(owner.platform_role,"owner");
+  assert.equal((await service.ensureIdentity(issuer,"different",email,"Different")).platform_role,"user");
+  const member = await service.ensureIdentity(issuer,"member","member@example.test","Member");
+  const user = await service.ensureIdentity(issuer,"user","person@example.test","Person");
+  const token = await service.createSession(member);
+  await assert.rejects(service.administer(member,user.id,"grant"), /Admin access/);
+  await assert.rejects(service.administer(owner,local.id,"grant"), /Verified account/);
+  await assert.rejects(service.administer(owner,owner.id,"revoke"), /own access/);
+  await service.administer(owner, member.id, "grant");
+  const admin = await service.session(token);
+  const directory = await service.adminDirectory(admin,"MEMBER@");
+  assert.equal(directory.users.length,1);
+  assert.equal(directory.totals.admins,2);
+  assert.equal(directory.users[0].role,"admin");
+  assert.ok(!("subject" in directory.users[0]));
+  await assert.rejects(service.administer(admin,user.id,"grant"), /Only the platform owner/);
+  await assert.rejects(service.administer(admin,owner.id,"signout"), /Verified account not found/);
+  const session = await service.createSession(user);
+  await service.administer(admin,user.id,"signout");
+  assert.equal(await service.session(session),null);
+  await service.administer(owner,member.id,"revoke");
+  await assert.rejects(service.adminDirectory(await service.session(token)), /Admin access/);
+  await assert.rejects(service.administer(admin,user.id,"signout"), /Admin access/);
+  assert.deepEqual((await service.adminDirectory(owner)).events.map(e=>e.action),
+    ["Revoked admin","Ended app sessions","Granted admin","Owner activated"]);
+});
