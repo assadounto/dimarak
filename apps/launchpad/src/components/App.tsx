@@ -26,7 +26,7 @@ const items = {
 };
 
 import { Servers, type Agent } from "./Servers";
-type Data = { workspace: Workspace; plans: Plan[]; agents: Agent[] };
+type Data = { workspace: Workspace & {platformOwner?:boolean}; plans: Plan[]; agents: Agent[] };
 
 function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
   if (!plans.length)
@@ -223,7 +223,7 @@ export default function Launchpad() {
   const page = usePage(items) as keyof typeof items;
   const [revision, reload] = useReducer((n) => n + 1, 0);
   const owner = data?.workspace.role === "owner";
-  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? []);
+  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? [],data?.workspace.platformOwner===true);
   return (
     <>
       {!data ? (

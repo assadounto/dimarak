@@ -133,14 +133,16 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.deepEqual(rebuildJob.payload,{name:'demo',release:'release.valid'});
   await complete(rebuildJob);
   assert.equal((await call(`/api/plans/${project.id}/jobs`, member, 'POST', { operation: 'deploy', environment: 'production' })).status, 403);
-  const deploy = () => call('/api/plans/'+project.id+'/jobs', a, 'POST', { operation:'deploy', environment:'production' });
+  const internal = await (await call('/api/plans',a,'POST',{plan:{...plan,app:'internal-demo',environments:[{...plan.environments[0],internal:true,hostPort:13999}]}})).json();
+  const deploy = () => call('/api/plans/'+internal.id+'/jobs', a, 'POST', { operation:'deploy', environment:'production' });
   assert.equal((await deploy()).status,202);
   assert.equal((await deploy()).status,400);
   const {job:release} = await (await agentCall('/agent/poll',{id:enrolled.id},enrolled.credential)).json();
   assert.equal(release.operation,'deploy');
   assert.equal(release.payload.repository,plan.repository);
   assert.equal(release.payload.environment.branch,'main');
-  assert.equal(release.payload.environment.domain,'api.example.com');
+  assert.equal(release.payload.environment.domain,'');
+  assert.equal(release.payload.environment.internal,true);
   assert.equal((await deploy()).status,400);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:release.id,success:true,result:'Test release.'},enrolled.credential);
   const queued = await call(`/api/plans/${project.id}/jobs`, a, 'POST', {

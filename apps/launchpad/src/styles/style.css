@@ -750,3 +750,6 @@ select {
 @media (max-width: 640px) {
   .repo-filters, .repo-filters input, .repo-filters select { width:100% }
 }
+
+.domain-status { overflow-wrap:anywhere; margin:14px 0 }
+.domain-status code { user-select:all; font-size:13px }

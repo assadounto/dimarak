@@ -29,6 +29,7 @@ export function useWorkflows(
   refresh: () => Promise<void>,
   reload: () => void,
   agents: Agent[],
+  platformOwner:boolean,
 ) {
   const [panel, show] = useState<Panel>(),
     [notice, notify] = useState(""),
@@ -134,6 +135,7 @@ export function useWorkflows(
         )}
         {panel.screen === "create" && owner && (
           <PlanForm
+            platformOwner={platformOwner}
             repository={panel.repository}
             servers={agents.filter(a=>a.lastSeen).map(a=>a.address)}
             plans={plans}

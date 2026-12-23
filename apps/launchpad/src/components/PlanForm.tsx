@@ -45,9 +45,10 @@ export async function change<T>(url: string, method: string, body?: object): Pro
   if (!res.ok) throw Error(result.error || "Request failed.");
   return result;
 }
-type Props = { plans:Project[]; servers:string[]; repository?:string; project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
+type Props = { platformOwner:boolean; plans:Project[]; servers:string[]; repository?:string; project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
 
 function Fields({
+  projectName, managed,
   name,
   env,
   branches,
@@ -55,6 +56,7 @@ function Fields({
   port,
   confirm,
 }: {
+  projectName: string; managed:boolean;
   name: Environment["name"];
   env?: Environment;
   branches?: string[];
@@ -62,7 +64,11 @@ function Fields({
   port?: number;
   confirm: boolean;
 }) {
-  const [internal,setInternal] = useState(!!env?.domain.endsWith(".internal.invalid"));
+  const suffix=".deploy.dimarak.com";
+  const [mode,setMode]=useState(env?.domain.endsWith(suffix) ? "managed" : env?.domain.endsWith(".internal.invalid") ? "internal" : "custom");
+  const internal=mode==="internal";
+  const [label,setLabel]=useState<string|undefined>(env?.domain.endsWith(suffix)?env.domain.slice(0,-suffix.length):undefined);
+  const slug=label ?? (projectName + (name==="development"?"-dev":""));
   const prod = name === "production";
   const branch = confirm ? "" : env?.branch || (prod ? fallback || "main" : "dev");
   return (
@@ -90,17 +96,25 @@ function Fields({
             />
           )}
         </label>
-        <label>
-          {internal ? "Internal only" : "Application hostname"}
-          <input
-            name={name + ".domain"}
-            key={String(internal)}
-            disabled={internal}
-            defaultValue={internal ? "VPS loopback only" : env?.domain.endsWith(".internal.invalid") ? "" : env?.domain}
-            placeholder={prod ? "api.example.com" : "dev-api.example.com"}
-            required
-          />
+        <label>Domain type
+          <select name={name+".mode"} value={mode} onChange={e=>setMode(e.target.value)}>
+            <option value="internal">Internal only</option>
+            <option value="managed" disabled={!managed}>Dimarak subdomain</option>
+            <option value="custom">Custom domain</option>
+          </select>
         </label>
+        {internal ? <p className="vps-note">Private on the VPS. Attach a hostname later.</p> : mode==="managed" ?
+          <label>Subdomain
+            <input value={slug} onChange={e=>setLabel(e.target.value.toLowerCase())} maxLength={63} required pattern="[a-z0-9][a-z0-9\-]*" />
+            <input type="hidden" name={name+".domain"} value={slug+suffix}/>
+            <small>{slug}{suffix}</small>
+          </label> :
+          <label>Custom domain
+            <input name={name+".domain"} defaultValue={env && !env.domain.endsWith(".internal.invalid") && !env.domain.endsWith(suffix) ? env.domain : ""}
+              placeholder={prod?"app.example.com":"dev.example.com"} required/>
+            <small>Save to get DNS verification records.</small>
+          </label>}
+        {!managed && <small>Dimarak names are managed by the platform owner on the shared VPS.</small>}
         <label>
           VPS loopback port
           <input
@@ -115,7 +129,6 @@ function Fields({
         </label>
       </div>
       <div className="checks">
-        <label><input type="checkbox" name={name+".internal"} checked={internal} onChange={e=>setInternal(e.target.checked)}/> Internal only · no public domain</label>
         <label><input type="checkbox" key={String(internal)} name={name+".homepageCheck"} defaultChecked={internal || env?.homepageCheck} disabled={internal}/> Check homepage instead of /health</label>
         {Object.entries(services).map(([key, label]) => (
           <label key={key}>
@@ -132,7 +145,7 @@ function Fields({
   );
 }
 
-export function PlanForm({ plans, project, draft, close, saved, servers, repository }: Props) {
+export function PlanForm({ platformOwner, plans, project, draft, close, saved, servers, repository }: Props) {
   const plan = project?.plan ?? draft?.plan;
   const [repo, choose] = useState(plan?.repository || repository || ""),
     [dev, setDev] = useState(!!plan?.environments.some((e) => e.name === "development"));
@@ -156,6 +169,7 @@ export function PlanForm({ plans, project, draft, close, saved, servers, reposit
     setBranches(undefined);
     fail("");
   }
+  const nameForDomain = name;
   const selected = repos?.find((r) => r.fullName === repo);
   useEffect(() => {
     if (draft) return;
@@ -208,8 +222,8 @@ export function PlanForm({ plans, project, draft, close, saved, servers, reposit
       environments: (dev ? ["production", "development"] : ["production"]).map((name) => ({
         name,
         branch: data.get(name + ".branch"),
-        internal: data.has(name + ".internal"),
-        homepageCheck: data.has(name + ".homepageCheck") || data.has(name + ".internal"),
+        internal: data.get(name + ".mode")==="internal",
+        homepageCheck: data.has(name + ".homepageCheck") || data.get(name + ".mode")==="internal",
         domain: data.get(name + ".domain"),
         hostPort: Number(data.get(name + ".hostPort")),
         ...Object.fromEntries(Object.keys(services).map((k) => [k, data.has(name + "." + k)])),
@@ -357,6 +371,8 @@ export function PlanForm({ plans, project, draft, close, saved, servers, reposit
             <Fields
               name={name}
               env={plan?.environments.find((e) => e.name === name)}
+              projectName={nameForDomain}
+              managed={platformOwner && vps.trim()==="187.7.23.201"}
               port={ports[name==="production" ? 0 : 1]}
               confirm={!!draft}
               branches={branches}

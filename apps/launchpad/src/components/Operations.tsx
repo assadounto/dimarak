@@ -1,3 +1,4 @@
+import { Domains } from "./Domains";
 import { serverState, type Agent } from "./Servers";
 import { useState, useEffect } from "react";
 import { request, Table } from "../../../../packages/ui/Dashboard";
@@ -37,7 +38,8 @@ export function Operations({
   remove: () => void;
 }) {
   const [status,setStatus] = useState(initialServer);
-  const { id, plan, dns } = project;
+  const [domains,showDomains]=useState(false);
+  const { id, plan } = project;
   const [jobs, setJobs] = useState<Job[]>(),
     [environment, setEnvironment] = useState(plan.environments[0].name),
     [email, setEmail] = useState("");
@@ -109,6 +111,11 @@ export function Operations({
       <p>
         {plan.repository} · {plan.vps}
       </p>
+      <div className="github-actions">
+        <button aria-pressed={!domains} className={"button "+(!domains?"primary":"secondary")} onClick={()=>showDomains(false)}>Deployment</button>
+        <button aria-pressed={domains} className={"button "+(domains?"primary":"secondary")} onClick={()=>showDomains(true)}>Domains</button>
+      </div>
+      {domains ? <Domains project={project} owner={owner} edit={edit}/> : <>
       <div className="detail-grid">
         <div>
           <small>App port</small>
@@ -132,7 +139,7 @@ export function Operations({
       <section className="operations">
         <h3>Deploy to VPS</h3>
         <p>{plan.vps} · {server} · {target.branch} → {destination}</p>
-        {internal ? <p className="vps-note">Internal only. To publish later, edit the plan, clear Internal only, enter a domain and redeploy.</p> : <p className="vps-note">Before deploying, point {target.domain} to {plan.vps} and set any required environment variables.</p>}
+        {internal ? <p className="vps-note">Internal only. To publish later, edit the plan, choose a domain type and redeploy.</p> : <p className="vps-note">Review DNS in Domains before deploying and set any required environment variables.</p>}
         {owner && (
           <>
             <div className="field-grid">
@@ -248,16 +255,7 @@ export function Operations({
           </tr>
         ))}
       </Table>
-      {dns.length>0 && <> <h3>DNS records</h3>
-      <Table columns={["Name", "Type", "Value"]}>
-        {dns.map((row, i) => (
-          <tr key={i}>
-            <td>{row.domain}</td>
-            <td>{row.type}</td>
-            <td>{row.value}</td>
-          </tr>
-        ))}
-      </Table></>}
+
       <div className="dialog-actions">
         {owner && (
           <>
@@ -277,7 +275,7 @@ export function Operations({
           ↓ Download deployment plan
         </a>
       </div>
-
+      </>}
     </>
   );
 }

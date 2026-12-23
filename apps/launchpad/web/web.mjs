@@ -1,3 +1,4 @@
+import { validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -268,6 +269,18 @@ const server = createServer(async (req, res) => {
       try { return json(res, agents.revoke(workspace.workspaceId, agentMatch[1]) ? 200 : 404, { revoked: true }); }
       catch (error) { return json(res, 409, { error: error.message }); }
     }
+    const domainMatch = path.match(/^\/api\/plans\/([a-f0-9-]{36})\/domains$/);
+    if (domainMatch && req.method==='POST') {
+      if (workspace.role!=='owner') return json(res,403,{error:'Workspace owner required.'});
+      const row=getPlan(workspace.workspaceId,domainMatch[1]);
+      if (!row) return json(res,404,{error:'Project not found.'});
+      try {
+        const {environment}=await readBody(req);
+        const plan=JSON.parse(row.config), env=plan.environments.find(e=>e.name===environment);
+        if(!env) return json(res,400,{error:'Environment not found.'});
+        return json(res,200,await checkDomain(domainInfo(secret,row.id,env,plan.vps),plan.vps,true));
+      } catch {return json(res,400,{error:'DNS lookup failed. Check your records and retry.'});}
+    }
     const jobMatch = path.match(/^\/api\/plans\/([a-f0-9-]{36})\/jobs$/);
     if (jobMatch && ['GET', 'POST'].includes(req.method)) {
       const row = getPlan(workspace.workspaceId, jobMatch[1]);
@@ -283,7 +296,14 @@ const server = createServer(async (req, res) => {
         const input = await readBody(req);
         const plan = JSON.parse(row.config);
         let githubSource;
-          if (input.operation === 'deploy' && github.status(workspace.workspaceId).configured) {
+        if (input.operation === 'deploy' || input.operation === 'scale') {
+          const target=plan.environments.find(e=>e.name===input.environment);
+          if (!target) throw new Error('Environment not found.');
+          validateDomains(plan,workspace.platformOwner===true,[]);
+          const status=await checkDomain(domainInfo(secret,row.id,target,plan.vps),plan.vps);
+          if (!status.ready) throw new Error('Verify ownership and routing in Domains before deploying.');
+        }
+        if (input.operation === 'deploy' && github.status(workspace.workspaceId).configured) {
           const repository = (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
           githubSource = { installationId: repository.installationId, repositoryId: repository.id };
@@ -322,7 +342,12 @@ const server = createServer(async (req, res) => {
     if ((req.method === 'POST' && path === '/api/plans') || (req.method === 'PATCH' && match && !match[2])) {
       if (workspace.role !== 'owner') return json(res, 403, { error: 'Only workspace owners may edit deployment plans.' });
       let input, plan;
-      try { input = await readBody(req); plan = normalizeWebPlan(input.plan); }
+      try {
+        input = await readBody(req);
+        plan = normalizeWebPlan(input.plan);
+        const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(match?.[1] || '').map(row=>JSON.parse(row.config));
+        validateDomains(plan,workspace.platformOwner===true,others);
+      }
       catch (error) { return json(res, 400, { error: error.message }); }
       if (req.method === 'POST') {
         if (input.discoveryId) {
