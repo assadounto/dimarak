@@ -4,7 +4,7 @@ import {request} from "../../../../packages/ui/Dashboard";
 import type {Project,Plan} from "./PlanForm";
 type Target=Plan["environments"][number];
 type Report={watch?:{sha:string;checked:string;error:string};framework?:string;build?:string;start?:string;warning?:string;id?:string};
-export function Releases({project,target,shared}:{project:Project;target:Target;shared:boolean}){
+export function Releases({project,target,shared,latest,refresh}:{latest?:{status:string;result?:string};refresh:()=>void;project:Project;target:Target;shared:boolean}){
   const [expire,setExpire]=useState(false);
   const [watch,set]=useState<Report["watch"]>(),[profile,show]=useState<Report>(),[pr,number]=useState("");
   const [busy,wait]=useState(false),[error,fail]=useState("");
@@ -33,5 +33,57 @@ export function Releases({project,target,shared}:{project:Project;target:Target;
       <div className="option-group"><label><input type="checkbox" checked={expire} onChange={e=>setExpire(e.target.checked)}/><span>Remove route and stop preview when PR closes</span><small>Checks every five minutes with GitHub read access. Editing or redeploying the preview keeps it online. Files are retained.</small></label></div>
       <button className="button secondary" disabled={busy}>Create preview</button></form></>}
     {error&&<p role="alert">{error}</p>}
-  </section>{target.name==="production"&&<Pipeline project={project} automatic={!!watch}/>}</>;
+  </section><RevisionPicker project={project} target={target} refresh={refresh} latest={latest} automatic={!!watch}/>{target.name==="production"&&<Pipeline project={project} automatic={!!watch}/>}</>;
+}
+
+type Commit={sha:string;title:string;date?:string};
+function RevisionPicker({project,target,latest,refresh,automatic}:{
+  project:Project;target:Target;latest?:{status:string;result?:string};refresh:()=>void;automatic:boolean
+}){
+  const [branches,list]=useState<string[]>([]);
+  const [branch,choose]=useState(target.branch);
+  const [commits,show]=useState<Commit[]>([]);
+  const [sha,select]=useState("");
+  const [busy,wait]=useState(false),[message,tell]=useState("");
+  const base="/api/plans/"+project.id;
+  const pending=busy||["queued","running"].includes(latest?.status??"");
+  async function load(name:string){
+    wait(true);tell("");show([]);select("");choose(name);
+    try{
+      const result=await request<{branches:string[]}>("/api/github/branches?repository="+encodeURIComponent(project.plan.repository));
+      list(result.branches);
+      if(!result.branches.includes(name))throw Error("Choose an available branch.");
+      const data=await request<{commits:Commit[]}>(base+"/releases",{environment:target.name,action:"commits",version:project.version,branch:name});
+      show(data.commits);select(data.commits[0]?.sha??"");
+    }catch(e){tell((e as Error).message)}finally{wait(false)}
+  }
+  async function run(operation:"deploy"|"build-check"){
+    const description=operation==="deploy"?"Replace the running app with this revision?":"Test this build without activating it?";
+    if(!sha||!confirm(project.plan.app+" · "+target.name+" · "+branch+" · "+sha.slice(0,8)+"\n"+description+"\nOnly run trusted code. Build scripts can read build settings and public runtime keys. This uses VPS resources."))return;
+    wait(true);tell("");
+    try{
+      await request(base+"/jobs",{environment:target.name,version:project.version,operation,selectedBranch:branch,selectedCommit:sha,approval:project.plan.app});
+      tell("Queued "+sha.slice(0,8)+". Follow progress in Logs.");refresh();
+    }catch(e){tell((e as Error).message)}finally{wait(false)}
+  }
+  return <section className="px-card">
+    <div className="px-bar"><h2>GitHub revisions</h2>
+      <button className="button secondary" disabled={busy} onClick={()=>load(branch)}>Load recent commits</button>
+    </div>
+    <p>Test or deploy a specific commit without changing the saved branch. A test builds the image and removes its tag. It skips startup and traffic changes.</p>
+    {!!branches.length&&<label>Branch<select disabled={busy} value={branch} onChange={e=>load(e.target.value)}>
+      {!branches.includes(branch)&&<option value={branch}>Choose a branch</option>}
+      {branches.map(b=><option key={b}>{b}</option>)}
+    </select></label>}
+    {!!commits.length&&<>
+      <label>Recent commits<select disabled={busy} value={sha} onChange={e=>select(e.target.value)}>
+        {commits.map(c=><option key={c.sha} value={c.sha}>{c.sha.slice(0,8)} · {c.title}</option>)}
+      </select></label>
+      <div className="px-row"><button className="button secondary" disabled={pending||!sha} onClick={()=>run("build-check")}>Test build</button>
+        <button className="button primary" disabled={pending||automatic||!sha} onClick={()=>run("deploy")}>Deploy {sha.slice(0,8)}</button></div>
+      {automatic&&<small>Disable auto-deploy to deploy a selected commit manually.</small>}
+    </>}
+    {latest&&<p style={{overflowWrap:"anywhere"}}>Last test · {latest.status} {latest.result}</p>}
+    {message&&<p role="status">{message}</p>}
+  </section>
 }

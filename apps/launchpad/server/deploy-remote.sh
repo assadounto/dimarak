@@ -27,7 +27,7 @@ if [[ ! $app =~ ^[a-z0-9][a-z0-9-]{0,39}$ ||
       ! $host_port =~ ^[0-9]{1,5}$ || ! $app_port =~ ^[0-9]{1,5}$ ||
       ! $repository =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ||
       ! $commit =~ ^[0-9a-f]{40}$ ||
-      ! $postgres =~ ^[01]$ || ! $redis =~ ^[01]$ || ! $prisma =~ ^[01]$ || ! $operation =~ ^(deploy|scale|restore|routes)$ || ! $requested =~ ^[1-8]$ ]]; then
+      ! $postgres =~ ^[01]$ || ! $redis =~ ^[01]$ || ! $prisma =~ ^[01]$ || ! $operation =~ ^(deploy|scale|restore|routes|build-check)$ || ! $requested =~ ^[1-8]$ ]]; then
   echo "Invalid deployment settings." >&2
   exit 1
 fi
@@ -156,6 +156,13 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+if [[ $operation == build-check ]]; then
+  [[ ! -L "/opt/apps/$app" && ! -L $directory && ! -e $pending ]] || exit 1
+  if [[ -e $directory ]]; then
+    owner="$directory/.launchpad-owner"
+    [[ -f $owner && ! -L $owner && $(head -n 3 "$owner") == "$(printf '%s\n' "$repository" "$domain" "$host_port")" ]] || exit 1
+  fi
+else
 echo "Checking VPS software and HTTPS routing."
 if [[ $operation == scale || $operation == routes ]]; then
   proxy_existing_only=1
@@ -330,6 +337,8 @@ if [[ $operation == scale ]]; then
   exit 0
 fi
 
+fi # end deployment-only preparation
+
 echo 'VPS_STAGE Preparing source'
 phase='source extraction and image build'
 build_user=${LAUNCHPAD_BUILD_USER:-launchpad-deploy}
@@ -465,6 +474,11 @@ else
   DOCKER_BUILDKIT=1 docker build "${build_options[@]}" -t "$image" .
 fi
 
+
+if [[ $operation == build-check ]]; then
+  docker image rm --no-prune "$image" >/dev/null
+  exit 0
+fi
 
 check_cancelled
 phase='Compose configuration'

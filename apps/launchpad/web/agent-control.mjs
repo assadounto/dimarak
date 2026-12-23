@@ -330,7 +330,7 @@ export function agentControl(db, serviceSecret) {
     if(!changed.changes)throw new Error('This deployment is no longer active.');
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','env-copy','env-restore','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','build-check','env-copy','env-restore','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -375,12 +375,12 @@ export function agentControl(db, serviceSecret) {
       // Replace only the previous live snapshot. Keep manually requested logs.
       db.prepare("DELETE FROM agent_jobs WHERE agent_id=? AND plan_id=? AND operation='logs' AND json_extract(payload,'$.follow')=1 AND json_extract(payload,'$.environment.name')=? AND status IN ('succeeded','failed')").run(agent.id,planId,environment);
     }
-    if(operation==='deploy'&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
+    if(['deploy','build-check'].includes(operation)&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
       const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
       if(row){
         const {cpu,memory,root,script,database,network}=JSON.parse(row.settings);
         if(network)payload.network='pad-private-'+hash(workspace).slice(0,16)+'-'+network;
-        if(database)payload.database=database;
+        if(database&&operation==='deploy')payload.database=database;
         payload.build={root,script};
         payload.limits={cpu,memory};
       }
@@ -395,7 +395,7 @@ export function agentControl(db, serviceSecret) {
         payload.trigger=trigger;
         // Older helpers use the branch field directly.
         payload.environment={...payload.environment,branch:sha};
-        payload.sourceBranch=env.branch;
+        payload.sourceBranch=options.selectedCommit?options.selectedBranch:env.branch;
       }
     }
     if(operation==='autoscale'){

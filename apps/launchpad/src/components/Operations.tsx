@@ -51,6 +51,7 @@ const operations = {
   "project-stop":"Pause",
   "project-restart":"Restart",
   "env-bulk":"Import app.env",
+  "build-check":"Test build",
   "env-copy":"Copy environment keys",
   "env-restore":"Restore environment file",
   "env-check":"Verify environment",
@@ -319,7 +320,7 @@ export function ProjectPage({
       {last?.status==="running"&&<pre role="status" style={{whiteSpace:"pre-wrap"}}>{last.result||"Fetching source…"}</pre>}
       <History rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
     </section>
-    {owner&&<Releases key={target.name} project={project} target={target} shared={platformOwner&&plan.vps==="187.7.23.201"}/>}
+    {owner&&<Releases latest={current?.find(j=>j.operation==="build-check")} refresh={()=>refresh(n=>n+1)} key={target.name+project.version} project={project} target={target} shared={platformOwner&&plan.vps==="187.7.23.201"}/>}
     </div><aside className="px-card"><h2>Deployment target</h2><p>For rolling updates, scale to at least two healthy replicas in Settings. Keep the same ports and hostname.</p><strong>{destination}</strong><p>{target.branch} · {plan.vps}</p>
       {owner&&!internal&&<label>Certificate email (optional)<input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
       <a className="px-link" href={path("domains")}>Check routing <ChevronRight size={15}/></a>

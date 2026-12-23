@@ -296,6 +296,8 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.deepEqual(JSON.parse(bulk.payload.value),lines);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:bulk.id,success:true,result:'private-bulk-value'},enrolled.credential);
   assert.ok(!(await (await call(pathJobs,a)).text()).includes('private-bulk-value'));
+  assert.equal((await submit({operation:'build-check'})).status,400);
+  assert.equal((await submit({operation:'build-check',selectedCommit:'a'.repeat(40),selectedBranch:'main'})).status,400);
   const transfer={operation:'env-copy',sourcePlan:project.id,sourceEnvironment:'production',keys:['TOKEN'],scope:'app.env',revision:'absent',sourceRevision:'1:2:3:4',confirm:true};
   assert.equal((await submit({...transfer,sourcePlan:internal.id})).status,400);
   assert.equal((await submit(transfer)).status,202);

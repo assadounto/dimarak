@@ -187,6 +187,13 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if (!repo) throw new Error('Repository is not accessible through the connected GitHub App.');
     return (await pages('/repos/' + repo.fullName + '/branches', await userToken(workspace))).map(b => b.name);
   }
+  async function commits(workspace,name,branch){
+    if(typeof branch!=='string'||!(await branches(workspace,name)).includes(branch))throw Error('Choose an accessible branch.');
+    const rows=await api('/repos/'+name+'/commits?per_page=20&sha='+encodeURIComponent(branch),await userToken(workspace));
+    return rows.filter(r=>/^[a-f0-9]{40}$/.test(r.sha)).map(r=>({
+      sha:r.sha,title:String(r.commit.message).split('\n')[0].slice(0,120),date:r.commit.committer?.date
+    }));
+  }
   async function source(workspace,name,branch,inspect=false,root=''){
     const repo=(await repositories(workspace)).find(r=>r.fullName.toLowerCase()===name.toLowerCase());
     if(!repo)throw new Error('Connect this repository to GitHub first.');
@@ -240,5 +247,5 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if(result.number!==pr||result.base?.repo?.id!==repoId)throw new Error('Unexpected pull request.');
     return result.state;
   }
-  return { pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
+  return { commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
 }

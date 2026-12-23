@@ -1235,7 +1235,7 @@ def execute(job, config):
             if operation == "preview-cleanup":
                 return True, "Closed preview. Route removed and containers stopped."
             return True, "Updated the live Caddy routes without rebuilding the application."
-        if operation == "deploy":
+        if operation in ("deploy","build-check"):
             if payload.get("network"):
                 network = payload["network"]
                 if not re.fullmatch(r"pad-private-[a-f0-9]{16}-[a-z][a-z0-9-]{0,23}",network):
@@ -1259,6 +1259,12 @@ def execute(job, config):
             args = ["bash", str(ROOT / "deploy.sh"), *common, commit, email,
                     str(int(env.get("postgres") is True)), str(int(env.get("redis") is True)),
                     str(int(env.get("prisma") is True))]
+            if operation=="build-check":
+                with archive.open("rb") as source:
+                    test = subprocess.run([*args,"build-check"],stdin=source,stdout=subprocess.DEVNULL,
+                                          stderr=subprocess.DEVNULL,timeout=3600,env=runtime)
+                return test.returncode==0, ("Test build passed for "+commit+". No deployment." if test.returncode==0
+                                            else "Test build failed. Check the environment files, source and build settings.")
             log = ROOT / ("job-" + job["id"] + ".log")
             with archive.open("rb") as source, log.open("wb") as output:
                 os.chmod(log, 0o600)
@@ -1388,7 +1394,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

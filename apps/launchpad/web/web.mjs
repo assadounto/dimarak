@@ -456,7 +456,7 @@ const server = createServer(async (req, res) => {
       const wid=workspace.workspaceId,row=getPlan(wid,releases[1]);
       if(!row)return json(res,404,{error:'Unknown project.'});
       try{
-        const {environment,action,pr,version,expire}=await readBody(req);
+        const {environment,action,pr,version,expire,branch}=await readBody(req);
         const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===environment);
         if(!target||row.version!==version)throw new Error('Refresh your project and try again.');
         if(action==='pipeline'){
@@ -482,6 +482,7 @@ const server = createServer(async (req, res) => {
           }catch(e){db.exec('ROLLBACK');throw e}
           return json(res,201,{id});
         }
+        if(action==='commits')return json(res,200,{commits:await github.commits(wid,plan.repository,branch)});
         if(action==='env-template'){
           const result=await github.source(wid,plan.repository,target.branch,'env-template',policy.read(row.id,environment).root);
           return json(res,200,result);
@@ -593,10 +594,21 @@ const server = createServer(async (req, res) => {
             checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps)))).every(s=>s.ready)};
           if (!status.ready) throw new Error('Verify ownership and routing in Domains before deploying.');
         }
-        if (input.operation === 'deploy' && github.status(workspace.workspaceId).configured) {
+        if(input.operation==='build-check'&&!input.selectedCommit)throw Error('Choose a commit first.');
+        if(input.selectedCommit&&(!['build-check','deploy'].includes(input.operation)||input.promote||input.rollback||
+          input.version!==row.version||input.approval!==plan.app||!github.status(workspace.workspaceId).configured))
+          throw Error('Refresh the project and confirm a GitHub revision.');
+        if (['deploy','build-check'].includes(input.operation) && github.status(workspace.workspaceId).configured) {
           const repository = (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
           githubSource = { installationId: repository.installationId, repositoryId: repository.id };
+          if(input.selectedCommit){
+            if(input.operation==='deploy'&&watches.get(row.id,input.environment))throw Error('Disable automatic deployments before deploying a selected commit.');
+            const commits=await github.commits(workspace.workspaceId,plan.repository,input.selectedBranch);
+            if(!commits.some(c=>c.sha===input.selectedCommit))throw Error('Refresh the recent commits and select again.');
+            githubSource.sha=input.selectedCommit;
+            githubSource.trigger=input.operation==='deploy'?'Manual commit':'Test build';
+          }
           if(input.promote){
             const wid=workspace.workspaceId;
             const candidate=promotionCandidates(listPlans(wid),row.id,plan,input.environment,id=>agents.jobs(wid,id)).find(c=>c.id===input.promote);
