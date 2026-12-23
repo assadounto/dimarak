@@ -23,5 +23,8 @@
     "web-dist",
     "github-app.example.json",
     "WEB-DEPLOYMENT.md"
-  ]
+  ],
+  "dependencies": {
+    "ssh2": "2.0.0"
+  }
 }

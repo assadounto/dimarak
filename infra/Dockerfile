@@ -62,6 +62,8 @@ CMD ["node","src/server.js"]
 
 FROM node:24-bookworm-slim AS launchpad
 WORKDIR /app
+COPY apps/launchpad/package*.json ./
+RUN --mount=type=cache,id=dimarak-frontend-npm,target=/root/.npm npm ci --ignore-scripts --omit=optional --omit=dev --no-audit --no-fund
 COPY apps/launchpad/*.mjs apps/launchpad/package.json apps/launchpad/github-app.example.json apps/launchpad/WEB-DEPLOYMENT.md ./
 COPY apps/launchpad/cli ./cli
 COPY apps/launchpad/server ./server

@@ -154,3 +154,20 @@ with tempfile.TemporaryDirectory() as folder:
     (base/"shop.json").write_text(json.dumps(record))
     with patch.object(agent,"STACK_ROOT",base/"missing"):
         assert agent.discovery_report(base/"apps",base)["projects"][0]["environments"][0]["branch"]==""
+
+# Stop at the enrollment boundary. No real system user, files or services are modified.
+import io
+with tempfile.TemporaryDirectory() as tmp:
+    args=SimpleNamespace(url="https://vps.example.org",stack=[],enrollment_stdin=True)
+    sample="x"*43
+    with patch.object(agent.os,"geteuid",return_value=0,create=True), \
+         patch.object(agent,"ROOT",Path(tmp)/"root"), patch.object(agent,"UNIT",Path(tmp)/"unit"), \
+         patch.object(agent,"STATE",Path(tmp)/"state"), patch.object(agent.shutil,"which",return_value="/bin/tool"), \
+         patch.object(agent.pwd,"getpwnam",side_effect=KeyError), patch.object(agent.getpass,"getpass",side_effect=AssertionError), \
+         patch.object(Path,"exists",return_value=False), patch.object(agent,"post",return_value={}) as sender, patch.object(sys,"stdin",io.StringIO(sample+"\n")):
+        try:
+            agent.install(args)
+            raise AssertionError("Missing signing key")
+        except ValueError as error:
+            assert "signed jobs" in str(error)
+        sender.assert_called_once_with(args.url,"/agent/enroll",{"token":sample,"automatic":True})

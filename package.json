@@ -5,7 +5,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "setup": "npm ci && npm --prefix apps/emailpad ci && npm run build:web",
+    "setup": "npm ci && npm --prefix apps/launchpad ci --ignore-scripts --omit=optional && npm --prefix apps/emailpad ci && npm run build:web",
     "dev:website": "node apps/website/server.mjs",
     "dev:console": "next dev apps/console --hostname 127.0.0.1 --port 3040",
     "dev:api": "cd apps/api && tsx --tsconfig tsconfig.json src/main.ts",

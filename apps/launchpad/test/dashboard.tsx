@@ -61,3 +61,10 @@ const linkedHost={...agent,links:[link]};
 assert.match(render(<Servers {...options} agents={[linkedHost]} id="local" tab="projects"/>),/#projects\/linked/);
 assert.doesNotMatch(render(<StackProject agent={linkedHost} link={link} refresh={options.refresh}/>),/Rebuild this release/);
 assert.match(render(<StackProject agent={{...linkedHost,stacks:[approved]}} link={link} refresh={options.refresh}/>),/release.new.*Rebuild this release.*website.*healthy/s);
+
+import {SetupServer} from "../src/components/SetupServer";
+const setupProps={busy:false,manual:()=>{},connected:()=>{}};
+const quick=render(<SetupServer {...setupProps}/>);
+assert.match(quick,/Check server identity/);
+assert.doesNotMatch(quick,/type="password"/);
+assert.match(render(<SetupServer {...setupProps} address="app.example.org"/>),/Generate install command/);

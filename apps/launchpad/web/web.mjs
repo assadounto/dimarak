@@ -1,3 +1,4 @@
+import {sshSetup} from './ssh-setup.mjs';
 import {monitor} from './monitor.mjs';
 import {policies} from './policy.mjs';
 import { automation,buildProfile,rollbackCommit,promotionCandidates } from './releases.mjs';
@@ -35,6 +36,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS plans (
 ); CREATE INDEX IF NOT EXISTS plans_workspace ON plans(workspace_id, updated_at);`);
 
 const agents = agentControl(db, secret);
+const setup=sshSetup(agents,origin);
 const policy=policies(db,agents);
 const health=monitor(db,secret);
 const healthTimer=setInterval(()=>health.tick().catch(()=>console.error('Monitor check failed')),300000);
@@ -101,6 +103,7 @@ async function access(req) {
 async function readBody(req,limit=64000) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new Error('JSON input required.');
   let input = '';
+  req.setEncoding('utf8');
   for await (const chunk of req) {
     input += chunk;
     if (Buffer.byteLength(input) > limit) throw new Error('Request is too large.');
@@ -192,7 +195,7 @@ const server = createServer(async (req, res) => {
       let input;
       try { input = await readBody(req,path==='/agent/finish'?196608:64000); } catch { return json(res, 400, { error: 'Invalid request.' }); }
       if (path === '/agent/enroll') {
-        const registration = agents.redeem(input.token);
+        const registration = agents.redeem(input.token,input.automatic===true);
         return registration ? json(res, 200, registration) : json(res, 401, { error: 'Invalid or expired enrollment.' });
       }
       const agent = agents.authenticate(input.id, req.headers.authorization?.replace(/^Bearer /, ''));
@@ -419,6 +422,15 @@ const server = createServer(async (req, res) => {
         const meta=job.status==='succeeded'?JSON.parse(job.result):{};
         return json(res, 200, { status: job.status, plans, stacks, legacy:Array.isArray(meta), truncated:meta.truncated===true, error: job.status === 'failed' ? 'Discovery failed. Check that the VPS agent is up to date.' : '' });
       } catch { return json(res, 400, { error: 'The VPS returned an invalid discovery response.' }); }
+    }
+    if(req.method==='POST' && path==='/api/agents/setup'){
+      if(workspace.role!=='owner'||req.headers.origin!==origin||!origin.startsWith('https://')||
+          req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
+        return json(res,403,{error:'Use an owner account on the HTTPS dashboard.'});
+      try{
+        const result=await setup(workspace.workspaceId,sessionId(sessionKey(req)),await readBody(req,8192));
+        return json(res,result.error?400:200,result);
+      }catch{return json(res,400,{error:'Invalid setup request.'});}
     }
     if (req.method === 'POST' && path === '/api/agents') {
       if (workspace.role !== 'owner') return json(res, 403, { error: 'Only owners may connect a VPS.' });

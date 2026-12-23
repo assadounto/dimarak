@@ -753,3 +753,14 @@ select {
 
 .domain-status { overflow-wrap:anywhere; margin:14px 0 }
 .domain-status code { user-select:all; font-size:13px }
+
+.vps-setup,.vps-setup .setup-key {display:grid; gap:16px; min-width:0}
+.vps-setup p,.vps-setup small {margin:0;line-height:1.55}
+.setup-modes {display:flex;gap:8px;flex-wrap:wrap}
+.setup-modes button,.setup-key strong {display:flex;align-items:center;gap:8px}
+.setup-modes button {flex:1;justify-content:center;padding:11px 14px;font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);color:inherit;background:transparent;cursor:pointer;white-space:nowrap}
+.setup-modes button[aria-pressed=true] {background:#eef3ff;color:#2449a3;border-color:#819fee}
+.setup-key {border:1px solid var(--line);padding:16px;border-radius:12px}
+.setup-key code {overflow-wrap:anywhere;user-select:all;font-size:13px}
+.vps-setup .setup-key label {display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;line-height:1.45}
+.vps-setup .setup-key input[type=checkbox] {width:17px;height:17px;margin:2px 0 0;padding:0}

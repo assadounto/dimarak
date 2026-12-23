@@ -9,15 +9,15 @@ export function Guide() {
       </p>
       <h2>2. Connect the agent</h2>
       <p>
-        Create a project with the VPS address. Open the project and select Connect VPS. Run the displayed
-        installer on your VPS and paste the one-time token when prompted. The installer sets up a
-        dedicated agent account and a privileged helper for signed jobs.
+        In VPS servers, select Add VPS. For one-time SSH, enter a public IPv4 address, verify the SSH
+        host fingerprint independently, then enter the root password. The dashboard uses it for installation
+        only. Manual setup supports key-only servers and custom SSH ports. Both install dedicated
+        accounts and a privileged helper for signed jobs.
       </p>
       <h2>3. Deploy</h2>
       <p>
         Choose an environment, run checks and deploy. Enter an HTTPS certificate contact email if your
-        proxy setup requires one. Public GitHub repositories work without a token. Private repositories
-        require GitHub CLI and a repository-scoped token entered during installation.
+        proxy setup requires one. Public GitHub repositories work without a token. Connect your GitHub App for private repositories.
       </p>
       <h2>4. Operate</h2>
       <p>

@@ -195,21 +195,25 @@ export function agentControl(db, serviceSecret) {
       .map(a => ({ id: a.id, address: a.address, lastSeen: a.last_seen, pending: !a.last_seen && a.enroll_expires > Date.now(),
         ...(details ? {...stackState(workspace,a.id),links:db.prepare('SELECT * FROM stack_links WHERE agent=?').all(a.id)} : {}) }));
   }
-  function enroll(workspace, address) {
+  function enroll(workspace, address, automatic=false) {
     const existing = db.prepare('SELECT * FROM agents WHERE workspace_id=? AND address=?').get(workspace, address);
     if (existing) throw new Error('This VPS already has a registration. Revoke it before enrolling again.');
     const id = randomUUID(), enrollment = token();
     db.prepare('INSERT INTO agents(id,workspace_id,address,enroll_hash,enroll_expires) VALUES(?,?,?,?,?)')
-      .run(id, workspace, address, hash(enrollment), Date.now() + 30 * 60 * 1000);
-    return { id, enrollment, expiresIn: 1800 };
+      .run(id, workspace, address, hash(enrollment), Date.now() + (automatic ? 120 : 1800) * 1000);
+    return { id, enrollment, expiresIn: automatic ? 120 : 1800 };
   }
-  function redeem(enrollment) {
+  function installation(workspace,id,abort=false) {
+    if(abort)db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NULL').run(workspace,id);
+    return db.prepare('SELECT last_seen FROM agents WHERE workspace_id=? AND id=? AND auth_hash IS NOT NULL').get(workspace,id);
+  }
+  function redeem(enrollment, automatic=false) {
     if (typeof enrollment !== 'string' || enrollment.length > 100) return null;
     const a = db.prepare('SELECT * FROM agents WHERE enroll_hash=? AND enroll_expires>?').get(hash(enrollment), Date.now());
     if (!a || !matches(enrollment, a.enroll_hash)) return null;
     const credential = token();
     const changed = db.prepare('UPDATE agents SET auth_hash=?,enroll_hash=NULL,enroll_expires=NULL,last_seen=? WHERE id=? AND enroll_hash=?')
-      .run(hash(credential), now(), a.id, a.enroll_hash);
+      .run(hash(credential), automatic ? null : now(), a.id, a.enroll_hash);
     if (!changed.changes) return null;
     return { id: a.id, credential, signingPublicKey: signer.publicKey, scripts: {
       deploy: teamFiles['deploy-remote.sh'], manage: teamFiles['manage-remote.sh'], backup: teamFiles['team-backup.py']
@@ -396,5 +400,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { metrics,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { installation,metrics,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }

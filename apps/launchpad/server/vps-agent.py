@@ -81,7 +81,10 @@ def install(args):
     stacks = args.stack
     for name in stacks:
         current_release(name)
-    enrollment = getpass.getpass("One-time enrollment token: ")
+    unattended = getattr(args, "enrollment_stdin", False)
+    enrollment = sys.stdin.readline(128).strip() if unattended else getpass.getpass("One-time enrollment token: ")
+    if unattended and not re.fullmatch(r"[A-Za-z0-9_-]{43}", enrollment):
+        raise ValueError("Invalid enrollment input.")
     for tool in ("sudo", "visudo", "openssl", "useradd", "systemctl"):
         if not shutil.which(tool):
             raise ValueError("Install " + tool + " before installing the agent.")
@@ -93,7 +96,7 @@ def install(args):
         raise ValueError("An account named " + user + " already exists. Inspect it before installation.")
     if STATE.exists() or Path("/etc/sudoers.d/dimarak-vps-helper").exists():
         raise ValueError("Previous agent state exists. Inspect it before installation.")
-    registration = post(url, "/agent/enroll", {"token": enrollment})
+    registration = post(url, "/agent/enroll", {"token": enrollment, "automatic": unattended})
     if not registration.get("signingPublicKey"):
         raise ValueError("Launchpad must support signed jobs before installation.")
     ROOT.mkdir(mode=0o755, parents=True, exist_ok=False)
@@ -108,7 +111,7 @@ def install(args):
     account = pwd.getpwnam(AGENT_USER)
     STATE.mkdir(mode=0o700)
     os.chown(STATE, account.pw_uid, account.pw_gid)
-    github = getpass.getpass("GitHub token for private repositories (leave empty for public repos): ")
+    github = "" if unattended else getpass.getpass("GitHub token for private repositories (leave empty for public repos): ")
     write_private(ROOT / "helper-config.json", json.dumps({
         "id": registration["id"], "signingPublicKey": registration["signingPublicKey"], "github": github,
         "stacks": stacks
@@ -1231,6 +1234,7 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="command", required=True)
     installer = commands.add_parser("install")
     installer.add_argument("--url", required=True)
+    installer.add_argument("--enrollment-stdin", action="store_true", help="Read one enrollment token from stdin and skip personal GitHub credentials")
     installer.add_argument("--stack", action="append", default=[], help="Allow management of this existing owner stack")
     commands.add_parser("run")
     commands.add_parser("helper")

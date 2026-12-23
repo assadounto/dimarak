@@ -74,6 +74,11 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.match((await call('/',a)).headers.get('content-security-policy'),/form-action 'self' https:\/\/github\.com/);
   assert.equal((await call('/api/agents', member, 'POST', { address: '203.0.113.20' })).status, 403);
   assert.equal((await call('/api/agents', a, 'POST', { address: 'invalid address' })).status, 400);
+  const auto=(cookie,origin)=>fetch(base+'/api/agents/setup',{method:'POST',headers:{Cookie:cookie,...(origin?{Origin:origin}:{}),'Content-Type':'application/json'},body:JSON.stringify({action:'inspect',address:'127.0.0.1'})});
+  assert.equal((await auto(member,'https://vps.example.com')).status,403);
+  assert.equal((await auto(a)).status,403);
+  assert.equal((await auto(a,'https://other.example.com')).status,403);
+  assert.equal((await auto(a,'https://vps.example.com')).status,400);
   const standalone = await (await call('/api/agents', a, 'POST', { address: '203.0.113.20' })).json();
   assert.ok(standalone.enrollment);
   assert.equal((await call(`/api/agents/${standalone.id}`, a, 'DELETE', {})).status, 200);

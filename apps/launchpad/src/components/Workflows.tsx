@@ -2,10 +2,12 @@ import { type Agent } from "./Servers";
 import { useState, useEffect, useRef, type MouseEvent } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import { PlanForm, change, type Draft, type Project } from "./PlanForm";
+import { SetupServer } from "./SetupServer";
 import { ImportPlan } from "./ImportPlan";
 type Panel =
   | { screen: "create"; repository?: string; project?: Project; draft?: Draft }
-  | { screen: "import" | "server"; server?:string }
+  | { screen: "import"; server?:string }
+  | { screen: "server"; project?:Project }
   | { screen: "agent"; project?: Project; origin: string; enrollment: string };
 function title(panel: Panel) {
   switch (panel.screen) {
@@ -147,23 +149,17 @@ export function useWorkflows(
           />
         )}
         {panel.screen === "server" && owner && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const address = String(new FormData(e.currentTarget).get("address"));
-              void run(() => register(undefined, address));
-            }}
-          >
-            <label>
-              VPS IP or hostname
-              <input required name="address" />
-            </label>
-            <div className="dialog-actions">
-              <button disabled={busy} className="button primary">
-                Generate install command
-              </button>
-            </div>
-          </form>
+          <SetupServer address={panel.project?.plan.vps} busy={busy}
+            manual={address=>void run(()=>register(panel.project,address))}
+            connected={(id,online)=>{
+              close();
+              void run(async()=>{
+                await refresh();
+                reload();
+                if(!panel.project)location.hash="agents/"+id;
+                notify(online?"VPS connected. The agent has checked in.":"Enrollment received. Check the agent service before retrying. No heartbeat yet.");
+              });
+            }} />
         )}
         {panel.screen === "agent" && owner && (
           <>
@@ -198,7 +194,7 @@ export function useWorkflows(
   },[]);
   function actions(project:Project) {
     return {
-      connect:()=>run(()=>register(project)),
+      connect:()=>show({screen:"server",project}),
       edit:()=>show({screen:"create",project}),
       remove:()=>run(async()=>{
         if(!confirm("Delete the saved plan for " + project.plan.app + "? Running VPS services, public routes and local plans will remain in place."))return;
