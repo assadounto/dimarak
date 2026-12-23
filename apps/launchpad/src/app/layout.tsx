@@ -5,6 +5,8 @@ import "../../../../packages/ui/console-shell.css";
 import "../../../../packages/ui/console-overview.css";
 import "../../../../packages/ui/shell.css";
 
+import "../styles/project.css";
+
 export const metadata: Metadata = { title: "VPS Launchpad | Dimarak" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

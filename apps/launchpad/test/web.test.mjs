@@ -155,6 +155,9 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call(`/api/agents/${enrolled.id}`, a, 'DELETE', {})).status, 409);
   assert.equal((await agentCall('/agent/finish', { id: enrolled.id, jobId: job.id, success: true, result: 'Saved.' }, enrolled.credential)).status, 200);
   const history = await (await call(`/api/plans/${project.id}/jobs`, a)).json();
+  assert.equal(history.jobs[0].branch,'main');
+  assert.equal(history.jobs[0].domain,plan.environments[0].domain);
+  assert.ok(!('payload' in history.jobs[0]));
   assert.ok(history.agent.lastSeen);
   assert.deepEqual(Object.keys(history.agent).sort(),['lastSeen','pending']);
   assert.equal(history.jobs[0].status, 'succeeded');

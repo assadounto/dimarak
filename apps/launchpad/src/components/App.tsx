@@ -8,9 +8,9 @@ import {
   Table,
   request,
   useDashboard,
-  usePage,
   type Workspace,
 } from "../../../../packages/ui/Dashboard";
+import { ProjectPage } from "./Operations";
 import { useWorkflows } from "./Workflows";
 import type { Project as Plan } from "./PlanForm";
 import { DeploymentOverview } from "./DeploymentOverview";
@@ -47,7 +47,7 @@ function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
       {plans.map(({ plan, id, updatedAt }) => (
         <tr key={id}>
           <td>
-            <strong>{plan.app}</strong>
+            <a className="project-link" href={"#projects/"+id}><strong>{plan.app}</strong></a>
             <small>{plan.repository}</small>
           </td>
           <td>
@@ -66,9 +66,7 @@ function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
             })}
           </td>
           <td>
-            <button className="button link" data-action="details" data-id={id}>
-              View plan →
-            </button>
+            <a className="button link" href={"#projects/"+id}>Open project →</a>
           </td>
         </tr>
       ))}
@@ -89,7 +87,7 @@ function Projects({
   if (overview) return <DeploymentOverview plans={plans} owner={owner} agents={agents} />;
   return (
     <>
-      <Heading title="Projects" description="Manage your workspace deployment plans.">
+      <Heading title="Projects" description="Open a project to manage deployments, domains and settings.">
         {owner && (
           <>
             <button data-action="import" className="button secondary">
@@ -104,7 +102,7 @@ function Projects({
       <section className="panel">
         <div className="panel-heading">
           <h2>
-            Project plans <span className="count">{plans.length}</span>
+            All projects <span className="count">{plans.length}</span>
           </h2>
         </div>
         <Plans plans={plans} owner={owner} />
@@ -210,7 +208,7 @@ function Integration({ owner, plans }: { owner: boolean; plans: Plan[] }) {
         <div><strong>{repo.fullName}</strong><p>{repo.private?"Private":"Public"} · {repo.defaultBranch}</p></div>
         {owner&&<div className="github-actions">
           {plans.filter(p=>p.plan.repository.toLowerCase()===repo.fullName.toLowerCase()).map(p=>
-            <button key={p.id} className="button primary" data-action="details" data-id={p.id}>Manage {p.plan.app}</button>)}
+            <a key={p.id} className="button primary" href={"#projects/"+p.id}>Manage {p.plan.app}</a>)}
           <button className="button secondary" data-action="create" data-repository={repo.fullName}>Create project</button>
         </div>}
       </div>)}
@@ -220,10 +218,20 @@ function Integration({ owner, plans }: { owner: boolean; plans: Plan[] }) {
 
 export default function Launchpad() {
   const { data, refresh, session, error } = useDashboard<Data>("/api/plans", 10000);
-  const page = usePage(items) as keyof typeof items;
+  const [route,setRoute]=useState("overview");
+  useEffect(()=>{
+    const sync=()=>{setRoute(location.hash.slice(1));window.scrollTo(0,0);};
+    sync();
+    window.addEventListener("hashchange",sync);
+    return ()=>window.removeEventListener("hashchange",sync);
+  },[]);
+  const [section,id,tab] = route.split("/");
+  const page = Object.hasOwn(items,section) ? section as keyof typeof items : "overview";
+  const project = page==="projects" && id ? data?.plans.find(p=>p.id===id) : undefined;
+  useEffect(()=>{document.title=(project ? project.plan.app+" · " : "")+"VPS Launchpad | Dimarak";},[project?.plan.app]);
   const [revision, reload] = useReducer((n) => n + 1, 0);
   const owner = data?.workspace.role === "owner";
-  const { modal, onClick, notice } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? [],data?.workspace.platformOwner===true);
+  const { modal, onClick, notice, actions } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? [],data?.workspace.platformOwner===true);
   return (
     <>
       {!data ? (
@@ -248,7 +256,11 @@ export default function Launchpad() {
               )}
               {error && <p role="alert">{error}</p>}
               <section id="view" aria-live="polite">
-                {page === "guide" ? (
+                {page==="projects" && id ? project ?
+                  <ProjectPage key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
+                    refreshProject={refresh} {...actions(project)} />
+                  : <div className="empty"><h2>Project unavailable</h2><p>Check your workspace or return to the project list.</p><a className="button secondary" href="#projects">All projects</a></div>
+                  : page === "guide" ? (
                   <>
                     <Heading
                       title="Setup guide"

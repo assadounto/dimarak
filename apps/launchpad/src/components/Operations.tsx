@@ -1,7 +1,36 @@
-import { Domains } from "./Domains";
+import {Layers3,Globe2,LayoutDashboard,Settings2,Terminal,GitBranch,GitCommitHorizontal,ArrowUpRight,ChevronRight,Box,Server,RefreshCw,ArrowUp,Clock3,Download,Activity,FolderGit2} from "lucide-react";
+
+const tabs=[
+  ["overview","Overview",LayoutDashboard],["deployments","Deployments",Layers3],
+  ["domains","Domains",Globe2],["logs","Logs",Terminal],["settings","Settings",Settings2]
+] as const;
+const date=(value?:string)=>value?new Date(value).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}):"—";
+const commit=(job?:Job)=>job?.result?.match(/^Deployed commit ([a-f0-9]{40})/i)?.[1];
+const title=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
+function Badge({value}:{value:string}){
+  const tone=["Online","succeeded","Ready"].includes(value)?"positive":value==="failed"?"negative":"";
+  return <span className={"px-tag "+tone}><i/>{title(value)}</span>;
+}
+function History({rows,owner}:{rows?:Job[];owner:boolean}){
+  if(!rows)return <p>Loading activity…</p>;
+  if(!rows.length)return <p>No activity yet for this environment.</p>;
+  return <div className="px-history">{rows.map(job=>
+    <details key={job.id}>
+      <summary>
+        <span className="px-job-icon">{job.operation==="deploy"?<Layers3 size={17}/>:<Terminal size={17}/>}</span>
+        <div><strong>{job.operation==="deploy"?"Deployment":operations[job.operation as Operation]||job.operation}</strong>
+          <small>{job.branch} {commit(job)?" · "+commit(job)?.slice(0,7):""}</small></div>
+        <Badge value={job.status}/><time dateTime={job.created_at}>{date(job.created_at)}</time><ChevronRight size={15}/>
+      </summary>
+      <div className="px-expanded"><p>{title(job.environment)} · {job.domain||"Internal only"} · {job.id.slice(0,8)}</p>
+        {owner&&<pre>{job.result||(["queued","running"].includes(job.status)?"Waiting for the VPS agent…":"No output recorded.")}</pre>}
+      </div>
+    </details>)}</div>;
+}
+import { Domains, CopyValue, useHostname } from "./Domains";
 import { serverState, type Agent } from "./Servers";
 import { useState, useEffect } from "react";
-import { request, Table } from "../../../../packages/ui/Dashboard";
+import { request } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
 type Job = {
   id: string;
@@ -9,7 +38,7 @@ type Job = {
   environment: string;
   status: string;
   created_at: string;
-  result?: string;
+  result?: string; branch?:string; domain?:string; app?:string; repository?:string; hostPort?:number; appPort?:number; finished_at?:string;
 };
 const operations = {
   doctor: "Run checks",
@@ -22,23 +51,23 @@ const operations = {
   deploy: "Deploy",
 };
 type Operation = keyof typeof operations;
-export function Operations({
-  server: initialServer,
+export function ProjectPage({
+  tab,platformOwner,refreshProject,
   project,
   owner,
   connect,
   edit,
   remove,
 }: {
-  server: string;
+  tab?:string; platformOwner:boolean; refreshProject:()=>Promise<void>;
   project: Project;
   owner: boolean;
   connect: () => void;
   edit: () => void;
   remove: () => void;
 }) {
-  const [status,setStatus] = useState(initialServer);
-  const [domains,showDomains]=useState(false);
+  const [status,setStatus] = useState("Checking");
+  useEffect(()=>{select(undefined);notify("");},[tab]);
   const { id, plan } = project;
   const [jobs, setJobs] = useState<Job[]>(),
     [environment, setEnvironment] = useState(plan.environments[0].name),
@@ -47,7 +76,7 @@ export function Operations({
     [busy, wait] = useState(false),
     [notice, notify] = useState(""),
     [revision, refresh] = useState(0);
-  const target = plan.environments.find(env => env.name===environment)!;
+  const target = plan.environments.find(env => env.name===environment) ?? plan.environments[0];
   const internal = target.domain.endsWith(".internal.invalid");
   const destination = internal ? "127.0.0.1:"+target.hostPort : target.domain;
   const deploying = jobs?.some(job=>job.operation==="deploy" && ["queued","running"].includes(job.status));
@@ -80,7 +109,7 @@ export function Operations({
       operation === "deploy" &&
       !confirm(
         "Deploy " + plan.repository + " (" + target.branch + ") to " + destination +
-          " on " + plan.vps + " in " + environment + "? This can change running services and install server software.",
+          " on " + plan.vps + " in " + target.name + "? This can change running services and install server software.",
       )
     )
       return;
@@ -96,78 +125,30 @@ export function Operations({
     wait(true);
     notify("");
     try {
-      await request(url, { operation, environment, ...input });
+      await request(url, { operation, environment:target.name, ...input });
       refresh((n) => n + 1);
       notify("Operation queued for the VPS agent.");
       select(undefined);
+      if(operation==="deploy")location.hash="#projects/"+id+"/deployments";
     } catch (e) {
       notify((e as Error).message);
     } finally {
       wait(false);
     }
   }
-  return (
-    <>
-      <p>
-        {plan.repository} · {plan.vps}
-      </p>
-      <div className="github-actions">
-        <button aria-pressed={!domains} className={"button "+(!domains?"primary":"secondary")} onClick={()=>showDomains(false)}>Deployment</button>
-        <button aria-pressed={domains} className={"button "+(domains?"primary":"secondary")} onClick={()=>showDomains(true)}>Domains</button>
-      </div>
-      {domains ? <Domains project={project} owner={owner} edit={edit}/> : <>
-      <div className="detail-grid">
-        <div>
-          <small>App port</small>
-          <strong>{plan.appPort}</strong>
-        </div>
-        <div>
-          <small>SSH port</small>
-          <strong>{plan.sshPort}</strong>
-        </div>
-        <div>
-          <small>Services</small>
-          {(Object.keys(services) as (keyof typeof services)[])
-            .filter((key) => plan.environments.some((env) => env[key]))
-            .map((key) => (
-              <span key={key} className="chip">
-                {services[key]}
-              </span>
-            ))}
-        </div>
-      </div>
-      <section className="operations">
-        <h3>Deploy to VPS</h3>
-        <p>{plan.vps} · {server} · {target.branch} → {destination}</p>
-        {internal ? <p className="vps-note">Internal only. To publish later, edit the plan, choose a domain type and redeploy.</p> : <p className="vps-note">Review DNS in Domains before deploying and set any required environment variables.</p>}
-        {owner && (
-          <>
-            <div className="field-grid">
-              <label>
-                Environment
-                <select
-                  value={environment}
-                  disabled={busy || !!kind}
-                  onChange={(e) => setEnvironment(e.target.value as typeof environment)}
-                >
-                  {plan.environments.map((env) => (
-                    <option key={env.name}>{env.name}</option>
-                  ))}
-                </select>
-              </label>
-              {!internal && <label>
-                HTTPS certificate email
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </label>}
-            </div>
-            {!kind && <div className="github-actions">
-              {server==="Not connected" || server==="Enrollment expired" ?
-                <button className="button primary" onClick={connect}>Connect VPS</button> :
-                <button className="button primary" disabled={busy || server!=="Online" || deploying || !jobs}
-                  onClick={()=>queue("deploy")}>{deploying ? "Deployment in progress" : "Deploy to " + environment}</button>}
-              {server==="Offline" && <span>Waiting for the VPS agent to reconnect.</span>}
-            </div>}
-            {kind ? (
+  const section=tabs.find(([key])=>key===tab)?.[0]??"overview";
+  const root="#projects/"+id;
+  const path=(key:string)=>root+(key==="overview"?"":"/"+key);
+  const current=jobs?.filter(j=>j.environment===target.name);
+  const releases=current?.filter(j=>j.operation==="deploy");
+  const last=releases?.[0],live=releases?.find(j=>j.status==="succeeded");
+  const active=!!live && live.domain===(internal?"":target.domain) && live.app===plan.app &&
+    live.repository===plan.repository && live.branch===target.branch && live.hostPort===target.hostPort && live.appPort===plan.appPort;
+  const hash=commit(live);
+  const state=last?.status==="succeeded"?(active?"Ready":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
+  const host=useHostname(project,target,owner&&!internal,live?.id);
+  const repo="https://github.com/"+plan.repository;
+  const form=kind&&(
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -212,70 +193,96 @@ export function Operations({
                   </button>
                 </div>
               </form>
-            ) : (
-              <div className="dialog-actions">
-                {(Object.keys(operations) as Operation[]).filter(op=>op!=="deploy").map((op) => (
-                  <button
-                    key={op}
-                    className="button secondary"
-                    disabled={busy}
-                    onClick={() => queue(op)}
-                  >
-                    {operations[op]}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-        {notice && <p role="status">{notice}</p>}
-        <h3>Operation history</h3>
-        {!jobs
-          ? "Loading…"
-          : jobs.length
-            ? jobs.map((job) => (
-                <details className="job" key={job.id}>
-                  <summary>
-                    {job.operation} · {job.environment} · <strong>{job.status}</strong> ·{" "}
-                    {new Date(job.created_at).toLocaleString()}
-                  </summary>
-                  <pre>{job.result || "Waiting for the VPS agent."}</pre>
-                </details>
-              ))
-            : "No operations yet."}
-      </section>
-      <h3>Environments</h3>
-      <Table columns={["Environment", "Branch", "Hostname", "VPS port"]}>
-        {plan.environments.map((env) => (
-          <tr key={env.name}>
-            <td>{env.name}</td>
-            <td>{env.branch}</td>
-            <td>{env.domain.endsWith(".internal.invalid") ? "Internal only" : env.domain}</td>
-            <td>{env.hostPort}</td>
-          </tr>
-        ))}
-      </Table>
-
-      <div className="dialog-actions">
-        {owner && (
-          <>
-            <button className="button danger" onClick={remove}>
-              Delete plan
-            </button>
-            <button className="button secondary" onClick={edit}>
-              Edit plan
-            </button>
-          </>
-        )}
-        <a
-          className="button primary"
-          href={"/api/plans/" + id + "/export"}
-          download={plan.app + ".dimarak-vps.json"}
-        >
-          ↓ Download deployment plan
-        </a>
-      </div>
-      </>}
-    </>
   );
+  const open=live?.domain&&live.domain===target.domain && (!owner||host.data?.expires);
+  const deployButton=owner && (server==="Not connected"||server==="Enrollment expired"?
+      <button className="button primary" onClick={connect}>Connect VPS</button>:
+      <button className="button primary" disabled={busy||server!=="Online"||deploying||!jobs}
+        onClick={()=>queue("deploy")}><ArrowUp size={16}/>{deploying?"Deploying…":active?"Redeploy":"Deploy"}</button>);
+  const activity=(rows?:Job[])=><History rows={rows} owner={owner}/>;
+  const tools=(list:Operation[])=>owner && <div className="px-row">{list.map(op=>
+    <button className="button secondary" key={op} disabled={busy||server!=="Online"} onClick={()=>queue(op)}>{operations[op]}</button>)}</div>;
+  return <article className="project-page">
+    <div className="px-crumb"><a href="#projects">Projects</a><ChevronRight size={14}/>{plan.app}</div>
+    <header className="px-head">
+      <div className="px-identity"><span className="px-mark"><Box size={27}/></span><div><h1>{plan.app}</h1>
+        <a href={repo} target="_blank" rel="noreferrer"><FolderGit2 size={15}/>{plan.repository}<ArrowUpRight size={13}/></a></div></div>
+      <div className="px-row">
+        <select aria-label="Project environment" value={target.name} disabled={busy} onChange={e=>{select(undefined);setEnvironment(e.target.value as typeof environment);}}>
+          {plan.environments.map(e=><option key={e.name} value={e.name}>{title(e.name)}</option>)}
+        </select>
+        {open&&<a className="button secondary" href={"https://"+target.domain} target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16}/></a>}
+        {deployButton}
+      </div>
+    </header>
+    <nav className="px-nav" aria-label="Project sections">{tabs.map(([key,label,Icon])=>
+      <a key={key} href={path(key)} aria-current={section===key?"page":undefined}><Icon size={16}/>{label}</a>)}</nav>
+    {notice&&<div className="notice" role="status">{notice}</div>}
+    {server==="Offline"&&<p role="status">The VPS agent is offline. Deployment will be available when it reconnects.</p>}
+    {section==="overview"&&<div className="px-grid">
+      <div className="px-stack">
+        <section className="px-card">
+          <div className="px-bar"><h2>{title(target.name)} deployment</h2><Badge value={state}/></div>
+          <div className="px-deploy">
+            <div className="px-art" aria-hidden="true"><span>{plan.app.slice(0,2).toUpperCase()}</span></div>
+            <div className="px-meta">
+              <div><small>{internal?"Internal address":"Primary domain"}</small>
+                <div className="px-row"><a className="px-link" href={path("domains")}>{destination}</a><CopyValue value={internal?destination:"https://"+destination} label="address"/></div></div>
+              <div><small>Source</small><div className="px-row"><GitBranch size={15}/>{target.branch}
+                {hash&&active&&<a className="px-link" href={repo+"/commit/"+hash} target="_blank" rel="noreferrer"><GitCommitHorizontal size={16}/>{hash.slice(0,7)}</a>}</div></div>
+              <div><small>Last successful deployment</small><div className="px-row"><Clock3 size={15}/>{live?date(live.finished_at||live.created_at):"None recorded"}</div></div>
+            </div>
+          </div>
+          {live&&!active&&<p>Saved settings differ from the last successful deployment. Deploy to apply them.</p>}
+          <div className="px-bottom"><a className="px-link" href={path("deployments")}>Deployment history <ChevronRight size={15}/></a>
+            <a className="px-link" href={path("domains")}>Manage domains <ChevronRight size={15}/></a></div>
+        </section>
+        <section className="px-card"><div className="px-bar"><h2>Recent activity</h2><a className="px-link" href={path("logs")}>All activity <ChevronRight size={15}/></a></div>
+          {activity(current?.slice(0,4))}
+        </section>
+      </div>
+      <div className="px-stack">
+        <aside className="px-card"><div className="px-bar"><h2><Server size={18}/>VPS</h2><Badge value={server}/></div>
+          <div className="px-meta"><div><small>Server address</small><div className="px-row">{plan.vps}<CopyValue value={plan.vps} label="VPS address"/></div></div>
+          <div><small>Port mapping</small>{target.hostPort} → {plan.appPort}</div></div>
+          <a href="#agents" className="px-link">Manage servers <ChevronRight size={15}/></a>
+        </aside>
+        <aside className="px-card"><h2><Globe2 size={18}/>Domain</h2>
+          <strong>{destination}</strong>
+          {owner&&!internal&&<div className="px-row"><Badge value={host.checking?"Checking":host.error?"Unavailable":host.data?.ready?"DNS verified":"DNS pending"}/>
+            <Badge value={host.data?.expires?"HTTPS valid":"HTTPS pending"}/></div>}
+          {internal&&<p>Private on this VPS. Choose a hostname to publish.</p>}
+          <a className="px-link" href={path("domains")}>Domain settings <ChevronRight size={15}/></a>
+        </aside>
+      </div>
+    </div>}
+    {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} check={host} liveDomain={live?.domain} deployHref={path("deployments")}/>}
+    {section==="deployments"&&<div className="px-grid"><section className="px-card">
+      <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
+      {activity(releases)}
+    </section><aside className="px-card"><h2>Deployment target</h2><strong>{destination}</strong><p>{target.branch} · {plan.vps}</p>
+      {owner&&!internal&&<label>Certificate email (optional)<input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
+      <a className="px-link" href={path("domains")}>Check routing <ChevronRight size={15}/></a>
+      {owner&&<button className="button secondary" onClick={edit}>Edit deployment settings</button>}</aside></div>}
+    {section==="logs"&&<div className="px-stack">
+      <section className="px-card"><div className="px-bar"><h2><Activity size={18}/>Operations</h2>
+        <button className="button secondary" onClick={()=>refresh(n=>n+1)}><RefreshCw size={14}/>Refresh</button></div>
+        {owner&&<p>Request fresh logs or server checks. Open an activity row below to read the result.</p>}
+        {tools(["logs","info","doctor","monitor"])}</section>
+      <section className="px-card"><h2>Activity history</h2>{activity(current)}</section>
+    </div>}
+    {section==="settings"&&<div className="px-grid">
+      <div className="px-stack">
+        <section className="px-card"><div className="px-bar"><h2>Project settings</h2>{owner&&<button className="button secondary" onClick={edit}>Edit project</button>}</div>
+          <div className="px-checks">{[["Repository",plan.repository],["Branch",target.branch],["Hostname",destination],["Server",plan.vps],["SSH port",plan.sshPort],["Container port",plan.appPort],["VPS port",target.hostPort],["Health check",target.homepageCheck?"/":"/health"],["Services",(Object.keys(services) as (keyof typeof services)[]).filter(key=>target[key]).map(key=>services[key]).join(", ")||"None"]].map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
+          <div className="px-row"><a className="button secondary" href={"/api/plans/"+id+"/export"} download={plan.app+".dimarak-vps.json"}><Download size={15}/>Export plan</a></div>
+        </section>
+        {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}
+      </div>
+      {owner&&<aside className="px-card"><h2>Environment controls</h2><p>Changes apply to {target.name}. Check the result under Logs.</p>
+        {form||tools(internal?["env-set","backup"]:["env-set","scale","backup"])}
+        <a className="px-link" href={path("logs")}>View operations <ChevronRight size={15}/></a>
+      </aside>}
+    </div>}
+  </article>;
 }

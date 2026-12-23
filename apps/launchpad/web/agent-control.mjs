@@ -177,7 +177,11 @@ export function agentControl(db, serviceSecret) {
   }
   function jobs(workspace, planId) {
     return db.prepare('SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs WHERE workspace_id=? AND plan_id=? ORDER BY created_at DESC,id DESC LIMIT 50')
-      .all(workspace, planId).map(({ payload, ...job }) => ({ ...job, environment: JSON.parse(payload).environment.name }));
+      .all(workspace, planId).map(({payload,...job})=>{
+        const {environment,repository,app,appPort}=JSON.parse(payload);
+        return {...job,environment:environment.name,branch:environment.branch,domain:environment.domain,
+          hostPort:environment.hostPort,appPort,app,repository};
+      });
   }
   function revoke(workspace, id) {
     const a = db.prepare('SELECT id FROM agents WHERE workspace_id=? AND id=?').get(workspace, id);

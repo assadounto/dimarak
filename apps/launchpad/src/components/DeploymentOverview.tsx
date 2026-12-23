@@ -101,7 +101,7 @@ export function DeploymentOverview({ plans, owner, agents }: { plans: Project[];
           }
         >
           {plans.slice(0, 4).map(({ id, plan }) => (
-            <button className="feed-row" data-action="details" data-id={id} key={id}>
+            <a className="feed-row" href={"#projects/"+id} key={id}>
               <span className="activity-dot">
                 <FolderGit2 size={17} />
               </span>
@@ -110,7 +110,7 @@ export function DeploymentOverview({ plans, owner, agents }: { plans: Project[];
                 <small>{plan.repository}</small>
               </span>
               <ChevronRight size={16} />
-            </button>
+            </a>
           ))}
           {!plans.length && (
             <div className="first-use">

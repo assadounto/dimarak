@@ -1,20 +1,16 @@
-import { serverState, type Agent } from "./Servers";
+import { type Agent } from "./Servers";
 import { useState, useEffect, useRef, type MouseEvent } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import { PlanForm, change, type Draft, type Project } from "./PlanForm";
-import { Operations } from "./Operations";
 import { ImportPlan } from "./ImportPlan";
 type Panel =
   | { screen: "create"; repository?: string; project?: Project; draft?: Draft }
-  | { screen: "details"; project: Project }
   | { screen: "import" | "server" }
   | { screen: "agent"; project?: Project; origin: string; enrollment: string };
 function title(panel: Panel) {
   switch (panel.screen) {
     case "create":
       return panel.project ? "Edit project" : panel.draft ? "Review imported project" : "Create project";
-    case "details":
-      return panel.project.plan.app;
     case "import":
       return "Import from server";
     case "server":
@@ -62,10 +58,6 @@ export function useWorkflows(
       wait(false);
     }
   }
-  async function details(id: string) {
-    const project = await request<Project>("/api/plans/" + id);
-    show({ screen: "details", project });
-  }
   async function register(project?: Project, address?: string) {
     const { origin, enrollment } = await request<{ origin: string; enrollment: string }>(
       "/api/agents",
@@ -80,10 +72,6 @@ export function useWorkflows(
     const button = event.target.closest<HTMLButtonElement>("button[data-action]");
     if (!button) return;
     const { action, id } = button.dataset;
-    if (action === "details" && id) {
-      void run(() => details(id));
-      return;
-    }
     if (!owner) return;
     void run(async () => {
       switch (action) {
@@ -118,7 +106,6 @@ export function useWorkflows(
       }
     });
   }
-  const agent = panel?.screen === "details" ? agents.find(a=>a.address===panel.project.plan.vps) : undefined;
   const modal = panel && plans && (
     <dialog id="dialog" ref={dialog} onCancel={close} aria-labelledby="workflow-title">
       <div className="dialog-body" id="dialog-body">
@@ -146,7 +133,7 @@ export function useWorkflows(
               close();
               void run(async () => {
                 await refresh();
-                await details(id);
+                if (!panel.project) location.hash = "projects/" + id;
                 notify("Deployment plan saved.");
               });
             }}
@@ -157,33 +144,6 @@ export function useWorkflows(
             plans={plans}
             close={close}
             review={(draft) => show({ screen: "create", draft })}
-          />
-        )}
-        {panel.screen === "details" && (
-          <Operations
-            server={agent ? serverState(agent) : "Not connected"}
-            key={panel.project.id}
-            project={panel.project}
-            owner={owner}
-            connect={() => run(() => register(panel.project))}
-            edit={() => show({ screen: "create", project: panel.project })}
-            remove={() =>
-              run(async () => {
-                const { plan, id, version } = panel.project;
-                if (
-                  !confirm(
-                    "Delete the saved plan for " +
-                      plan.app +
-                      "? Existing VPS deployments and local CLI plans are unaffected.",
-                  )
-                )
-                  return;
-                await change("/api/plans/" + id, "DELETE", { version });
-                close();
-                await refresh();
-                notify("Deployment plan deleted.");
-              })
-            }
           />
         )}
         {panel.screen === "server" && owner && (
@@ -221,7 +181,7 @@ export function useWorkflows(
             {panel.project && (
               <button
                 className="button secondary"
-                onClick={() => panel.project && show({ screen: "details", project: panel.project })}
+                onClick={close}
               >
                 Back to project
               </button>
@@ -231,5 +191,23 @@ export function useWorkflows(
       </div>
     </dialog>
   );
-  return { modal, onClick, notice: panel ? notice : error || notice };
+  useEffect(()=>{
+    function leave(){close();notify("");}
+    window.addEventListener("hashchange",leave);
+    return ()=>window.removeEventListener("hashchange",leave);
+  },[]);
+  function actions(project:Project) {
+    return {
+      connect:()=>run(()=>register(project)),
+      edit:()=>show({screen:"create",project}),
+      remove:()=>run(async()=>{
+        if(!confirm("Delete the saved plan for " + project.plan.app + "? Running VPS services, public routes and local plans will remain in place."))return;
+        await change("/api/plans/"+project.id,"DELETE",{version:project.version});
+        location.hash="projects";
+        await refresh();
+        notify("Deployment plan deleted.");
+      })
+    };
+  }
+  return { modal, onClick, actions, notice: panel ? notice : error || notice };
 }
