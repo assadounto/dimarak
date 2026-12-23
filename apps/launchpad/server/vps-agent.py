@@ -11,6 +11,7 @@ import os
 import pwd
 import re
 import shutil
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -332,9 +333,64 @@ def service_action(job):
     return True
 
 
+def template_config(template, port, password):
+    images = {
+        "postgres": ("postgres:16-alpine", 5432, "/var/lib/postgresql/data", {"POSTGRES_PASSWORD":password}),
+        "mysql": ("mysql:8.4", 3306, "/var/lib/mysql", {"MYSQL_ROOT_PASSWORD":password}),
+        "redis": ("redis:7-alpine", 6379, "/data", {}),
+        "n8n": ("docker.n8n.io/n8nio/n8n:2", 5678, "/home/node/.n8n", {"N8N_ENCRYPTION_KEY":password}),
+        "wordpress": ("wordpress:6-apache", 80, "/var/www/html", {"WORDPRESS_DB_HOST":"db:3306",
+                       "WORDPRESS_DB_USER":"wordpress","WORDPRESS_DB_PASSWORD":password,"WORDPRESS_DB_NAME":"wordpress"})
+    }
+    if template not in images or type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError("Invalid template or port.")
+    image, target, volume, env = images[template]
+    primary = {"image":image, "ports":["127.0.0.1:%d:%d"%(port,target)], "volumes":["data:"+volume],
+               "restart":"unless-stopped", "environment":env}
+    data = {"services":{"main":primary}, "volumes":{"data":{}}}
+    if template == "redis":
+        primary["command"] = ["redis-server","/config/redis.conf"]
+        primary["volumes"].append("./redis.conf:/config/redis.conf:ro")
+    if template == "wordpress":
+        data["volumes"]["database"] = {}
+        data["services"]["db"] = {"image":"mysql:8.4", "restart":"unless-stopped", "volumes":["database:/var/lib/mysql"],
+          "environment":{"MYSQL_ROOT_PASSWORD":secrets.token_hex(32),"MYSQL_DATABASE":"wordpress","MYSQL_USER":"wordpress","MYSQL_PASSWORD":password}}
+        primary["depends_on"] = ["db"]
+    return data
+
+
+def install_template(payload):
+    name, port, template = payload.get("instance"), payload.get("port"), payload.get("template")
+    if not isinstance(name,str) or not re.fullmatch("[a-z][a-z0-9-]{0,23}", name):
+        raise ValueError("Invalid instance name.")
+    password = secrets.token_hex(32)
+    data = template_config(template, port, password)
+    project = "pad-market-" + name
+    root = ROOT / "marketplace"
+    root.mkdir(mode=0o700, exist_ok=True)
+    path = root / name
+    with open("/run/lock/vps-launchpad.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if path.exists() or subprocess.check_output(["docker","ps","-aq","--filter","label=com.docker.compose.project="+project],timeout=15):
+            return False
+        if subprocess.check_output(["docker","volume","ls","-q","--filter","name=^"+project+"_"],timeout=15):
+            return False
+        path.mkdir(mode=0o700)
+        if template == "redis":
+            write_private(path/"redis.conf", "appendonly yes\nrequirepass " + password + "\n")
+            # The host directory is root-only. Docker mounts just this file into Redis.
+            os.chmod(path/"redis.conf", 0o644)
+        write_private(path/"compose.json",json.dumps(data,indent=2))
+        result = subprocess.run(["docker","compose","-p",project,"-f","compose.json","up","-d","--wait","--wait-timeout","150"],
+                                cwd=path, stdin=subprocess.DEVNULL,capture_output=True, timeout=600)
+        return result.returncode == 0
+
+
 def stack_operation(job, config):
     approved = config.get("stacks", [])
     try:
+        if job["operation"] == "template-install" and not install_template(job["payload"]):
+            return False, "Existing instance, reserved storage or startup failure. Inspect the server before retrying."
         if job["operation"].startswith("service-") and not service_action(job):
             return False, "Service changed or is protected. Refresh the inventory."
         if job["operation"] == "stack-redeploy":
@@ -405,7 +461,7 @@ def build_events(path, stop):
 
 def execute(job, config):
     payload, operation = job["payload"], job["operation"]
-    if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart"):
+    if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install"):
         return stack_operation(job, config)
     if operation == "discover":
         return True, json.dumps(discover_projects())
@@ -594,7 +650,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "discover", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install", "discover", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

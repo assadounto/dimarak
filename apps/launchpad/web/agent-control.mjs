@@ -79,11 +79,11 @@ export function agentControl(db, serviceSecret) {
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
-  function stackJob(workspace,agentId,{operation,name,release,container}) {
+  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port}) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['stack-status','stack-redeploy','service-start','service-stop','service-restart'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['stack-status','stack-redeploy','service-start','service-stop','service-restart','template-install'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
     if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
@@ -92,7 +92,12 @@ export function agentControl(db, serviceSecret) {
     if(service&&!state.services?.some(s=>s.managed&&s.id===container&&
         (operation==='service-start'?['exited','created'].includes(s.state):s.state==='running')))
       throw new Error('Refresh the inventory and select a managed app container.');
-    const id=randomUUID(), payload=service?{container}:operation==='stack-status'?{}:{name,release};
+    const installing=operation==='template-install';
+    if(installing&&(!['wordpress','postgres','mysql','redis','n8n'].includes(template)||
+      typeof instance!=='string'||!/^[a-z][a-z0-9-]{0,23}$/.test(instance)||
+      !Number.isInteger(port)||port<1024||port>65535))
+      throw new Error('Enter a valid template, lowercase instance name and port between 1024 and 65535.');
+    const id=randomUUID(), payload=installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
     db.prepare("INSERT INTO agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at) VALUES(?,?,?,'stacks',?,?,'queued',?)")
       .run(id,workspace,agentId,operation,JSON.stringify(payload),now());
     return id;

@@ -21,10 +21,12 @@ const items = {
   overview: "Overview",
   projects: "Projects",
   agents: "VPS servers",
+  marketplace:"Marketplace",
   github: "GitHub",
   guide: "Setup guide",
 };
 
+import {Marketplace} from "./Marketplace";
 import { Servers, type Agent } from "./Servers";
 type Data = { observations?:{plan:string;env:string;app:string;summary:string;checked:number;mail:string}[]; workspace: Workspace & {platformOwner?:boolean}; plans: Plan[]; agents: Agent[] };
 
@@ -274,6 +276,8 @@ export default function Launchpad() {
                     />
                     <Guide />
                   </>
+                ) : page === "marketplace" ? (
+                  <Marketplace agents={data.agents} owner={owner} refresh={refresh}/>
                 ) : page === "agents" ? (
                   <Servers id={id} tab={tab} plans={data.plans} agents={data.agents} owner={owner} refresh={refresh} />
                 ) : page === "github" ? (

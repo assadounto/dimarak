@@ -48,7 +48,7 @@ function Inventory({agent,enabled,act}:{agent:Agent;enabled:boolean;act:(service
     {agent.truncated&&<p>Large inventory. Only the first services fit in this report.</p>}
   </div>
 }
-const jobLabel=(op:string)=>op==="stack-redeploy"?"Release rebuild":op==="stack-status"?"Service scan":op.replace("service-","Service ");
+const jobLabel=(op:string)=>op==="template-install"?"Template install":op==="stack-redeploy"?"Release rebuild":op==="stack-status"?"Service scan":op.replace("service-","Service ");
 function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;owner:boolean;refresh:()=>Promise<void>}){
   const [sending,setSending]=useState(false);
   const [error,setError]=useState("");

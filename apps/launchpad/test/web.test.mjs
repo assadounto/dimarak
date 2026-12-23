@@ -111,6 +111,10 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await agentCall('/agent/enroll', { token: registration.enrollment })).status, 401);
   assert.equal((await agentCall('/agent/poll', { id: enrolled.id }, 'wrong')).status, 401);
   const stackPath = '/api/agents/' + enrolled.id + '/stacks';
+  const instance={operation:'template-install',template:'postgres',instance:'lab',port:15432};
+  assert.equal((await call(stackPath,member,'POST',instance)).status,403);
+  for(const change of [{template:'raw'},{instance:'../bad'},{port:22}])
+    assert.equal((await call(stackPath,a,'POST',{...instance,...change})).status,400);
   const statusJob = {operation:'stack-status'};
   assert.equal((await call(stackPath,member,'POST',statusJob)).status,403);
   assert.equal((await call(stackPath,b,'POST',statusJob)).status,400);

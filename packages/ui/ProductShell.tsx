@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, type ReactNode, type MouseEventHandler } from "react";
 import {
+  Store,
   BookOpen,
   Building2,
   ChevronRight,
@@ -33,6 +34,7 @@ const icons: Record<string, LucideIcon> = {
   docs: BookOpen,
   projects: FolderGit2,
   agents: Server,
+  marketplace: Store,
   github: GitBranch,
   guide: BookOpen,
 };

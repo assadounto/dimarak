@@ -1,0 +1,49 @@
+"""Agent logic with no Docker, SSH, GitHub, or real service changes."""
+import importlib.util
+import json
+import sys
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch, MagicMock
+from pathlib import Path
+if sys.platform == "win32":
+    sys.modules["fcntl"] = MagicMock()
+    sys.modules["pwd"] = MagicMock()
+spec=importlib.util.spec_from_file_location('agent', Path(__file__).parents[1]/"server/vps-agent.py")
+agent=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(agent)
+for key in ("postgres","mysql","redis","n8n","wordpress"):
+    data=agent.template_config(key,14500,"test-password")
+    primary=data["services"]["main"]
+    assert primary["ports"][0].startswith("127.0.0.1:14500:")
+    assert primary["volumes"] and not primary.get("privileged")
+    assert "test-password" not in str(primary.get("command"))
+    if key=="wordpress":
+        assert "ports" not in data["services"]["db"]
+for key,port in (("shell",1024),("postgres",80),("redis",True)):
+    try:
+        agent.template_config(key,port,"fake")
+        raise AssertionError("Bad template allowed")
+    except ValueError:
+        pass
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    (root/"net").mkdir()
+    (root/"uptime").write_text("900.4 150.3")
+    (root/"meminfo").write_text("MemTotal: 100000 kB\nMemAvailable: 25000 kB")
+    (root/"stat").write_text("cpu  50 0 0 50 0 0 0 0")
+    (root/"net/dev").write_text("header\nheader\neth0: 10 0 0 0 0 0 0 0 15")
+    previous={}
+    with patch.object(agent.shutil,'disk_usage',return_value=SimpleNamespace(total=100,used=60)):
+        assert agent.host_sample(previous,root) is None
+        (root/"stat").write_text("cpu  75 0 0 125 0 0 0 0")
+        sample=agent.host_sample(previous,root)
+        assert sample["cpu"]==25 and sample["disk"]==60 and sample["memory"]==75
+    path=root/"log"
+    path.write_text("VPS_STAGE Building image\n#4 DONE 1s\nSECRET=private-value\n")
+    stop=MagicMock()
+    stop.wait.side_effect=[False,True]
+    with patch("builtins.print") as output:
+        agent.build_events(path,stop)
+        assert output.call_count==2 and "private-value" not in str(output.call_args_list)
+print("5 marketplace templates, host samples and filtered build logs passed")
