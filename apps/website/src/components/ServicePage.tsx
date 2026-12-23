@@ -68,7 +68,7 @@ export function ServicePage({ slug }: { slug: Service }) {
           <a href="#examples"><PencilLine size={18}/>{label} · Change example</a>
           <blockquote>{request}</blockquote>
           <a className="pill" href={example}>Edit this brief <ArrowUpRight size={18}/></a>
-          <p>You can change the wording before opening your email app.</p>
+          <p>You can change the wording before sending your enquiry.</p>
         </div>
       </section>
       <div className="wrap sv-more">

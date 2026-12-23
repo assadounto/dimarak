@@ -71,6 +71,7 @@ const groups = {
   ],
   Dimarak: [
     ["About us", "/about"],
+    ["Selected work", "/about#work"],
     ["Developer guides", "/developers"],
     ["Contact us", "/contact"],
     ["Common questions", "/#help"],

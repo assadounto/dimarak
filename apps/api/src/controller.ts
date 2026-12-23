@@ -134,6 +134,21 @@ export class PlatformController {
     res.setHeader("Set-Cookie", sessionCookie("", 0));
     return { redirect: mode === "oidc" ? await this.oidc.logoutUrl() : null };
   }
+  @Post("enquiries") async enquire(@Req() req: Request, @Body() body: unknown) {
+    const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
+    if (req.originalUrl !== "/api/enquiries" || req.headers.origin !== allowed ||
+        req.headers["content-type"]?.split(";")[0] !== "application/json")
+      throw new BadRequestException("Invalid website request.");
+    const source = req.headers["x-forwarded-for"]?.split(",").at(-1)?.trim() || "local";
+    return this.accounts.submitEnquiry(objectBody(body), source);
+  }
+  @Get("admin/enquiries") async enquiries(@Req() req: Request, @Query("status") status?:string, @Query("page") page?:string) {
+    return this.accounts.enquiries(await this.user(req), status, page);
+  }
+  @Post("admin/enquiries/:id") async triage(@Req() req: Request, @Param("id") id:string, @Body() body:unknown) {
+    if (req.headers.origin !== origin) throw new BadRequestException("Invalid request origin.");
+    return this.accounts.updateEnquiry(await this.user(req), id, objectBody(body).status);
+  }
   @Get("admin") async admin(@Req() req: Request, @Query("q") q?: string, @Query("page") page?: string, @Query("view") view?: string) {
     return this.accounts.adminDirectory(await this.user(req), q, page, view);
   }

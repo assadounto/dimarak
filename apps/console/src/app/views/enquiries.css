@@ -1,0 +1,10 @@
+.platform-inbox{display:grid;gap:16px;min-width:0}
+.enquiry-bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.platform-inbox article{border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:16px;padding:clamp(16px,3vw,28px);overflow-wrap:anywhere;min-width:0}
+.platform-inbox strong{margin-right:auto}
+.platform-inbox time,.platform-inbox span{font-size:13px;opacity:.8}
+.platform-inbox h3{margin:20px 0 3px}
+.platform-inbox p{white-space:pre-wrap;line-height:1.65;margin:18px 0}
+.platform-inbox label{margin-left:auto;display:flex;align-items:center;gap:8px}
+.platform-inbox select{padding:8px 12px;border:1px solid #8791a8;border-radius:9px;font:inherit;color:inherit;background:transparent}
+.platform-inbox option{color:#162440;background:white}

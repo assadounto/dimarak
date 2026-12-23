@@ -1,4 +1,5 @@
 import {
+  HttpException,
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -123,6 +124,57 @@ export class Accounts {
     });
   }
 
+  private readonly enquiriesBySource = new Map<string,number>();
+  private enquiryWindow = Date.now();
+  private submissions = 0;
+  async submitEnquiry(body:Record<string,unknown>, source:string) {
+    if (Date.now() - this.enquiryWindow >= 600000) {
+      this.enquiriesBySource.clear();
+      this.enquiryWindow = Date.now();
+      this.submissions = 0;
+    }
+    const count = this.enquiriesBySource.get(source) ?? 0;
+    if (count >= 6 || this.submissions >= 300) throw new HttpException("Please wait before trying again.",429);
+    const field = (key:string, max:number, min=1) => {
+      const value = body[key];
+      if (typeof value !== "string" || value.trim().length < min || value.length > max ||
+          value.includes("\u0000") || (key !== "description" && /[\r\n]/.test(value)))
+        throw new BadRequestException("Check the "+key+" field.");
+      return value.trim();
+    };
+    const id=field("id",36), name=field("name",100), email=field("email",254);
+    const company=field("company",100,0), topic=field("topic",60), description=field("description",900,10);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ||
+        !/^[a-z0-9._+'%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email) || body.website ||
+        !["Custom software","AI and workflow automation","Scaling business systems","Electronics",
+          "Equipment automation","Connected system","Other project","Product support","Partnerships"].includes(topic))
+      throw new BadRequestException("Check your email and enquiry details.");
+    this.enquiriesBySource.set(source,count+1);
+    this.submissions++;
+    const rows = await this.db.query(`INSERT INTO website_enquiries (id,name,email,company,topic,description)
+      VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING RETURNING id`,[id,name,email,company,topic,description]);
+    if (!rows.length) {
+      const existing=await this.db.query(`SELECT id FROM website_enquiries WHERE id=$1 AND name=$2 AND email=$3 AND company=$4 AND topic=$5 AND description=$6`,[id,name,email,company,topic,description]);
+      if (!existing.length) throw new ConflictException("Start a new enquiry.");
+    }
+    return {id};
+  }
+  async enquiries(actor:Account,status="All",page="1") {
+    if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
+    if (!["All","New","In progress","Closed"].includes(status) || typeof page!=="string" || !/^[1-9]\d{0,5}$/.test(page))
+      throw new BadRequestException("Invalid filter.");
+    const rows = await this.db.query(`SELECT * FROM website_enquiries WHERE ($1::text='All' OR status=$1)
+      ORDER BY created_at DESC,id LIMIT 21 OFFSET $2`,[status,(Number(page)-1)*20]);
+    return {items:rows.slice(0,20),more:rows.length>20};
+  }
+  async updateEnquiry(actor:Account,id:string,status:unknown) {
+    if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
+    if (typeof status!=="string" || !["New","In progress","Closed"].includes(status) ||
+        !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) throw new BadRequestException("Invalid update.");
+    const [row]=await this.db.query("UPDATE website_enquiries SET status=$2 WHERE id=$1 RETURNING id,status",[id,status]);
+    if (!row) throw new NotFoundException("Enquiry not found.");
+    return row;
+  }
   async adminDirectory(actor: Account, search = "", page = "1", view = "accounts") {
     if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
     if (typeof search !== "string" || search.length > 254 || typeof page !== "string" || !/^[1-9]\d{0,5}$/.test(page))

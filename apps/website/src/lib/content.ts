@@ -21,7 +21,7 @@ export const pages = {
   "/about": {
     title: "About",
     description:
-      "Learn how Dimarak develops software and electronics products and works with businesses.",
+      "Explore Dimarak’s work on Xonbay and Homeland.Fund, our engineering approach and our own developer products.",
   },
   "/contact": {
     title: "Contact",
@@ -66,7 +66,7 @@ export const intros = {
   "/about": [
     "About Dimarak",
     "From circuits<br>to software",
-    "We are a software and electronics company. We create our own products and work with companies to build technology for their teams and customers.",
+    "We build the software people use, the electronics behind it and the tools developers use to keep it running.",
     "engineering",
     [
       ["Our work", "#work"],
@@ -80,7 +80,7 @@ export const intros = {
     "Tell us what you want to build, ask about a product or get help with an existing setup.",
     "team",
     [
-      ["Write a brief", "#brief"],
+      ["Send an enquiry", "#brief"],
       ["Other enquiries", "#topics"],
       ["Product help", "#help"],
     ],

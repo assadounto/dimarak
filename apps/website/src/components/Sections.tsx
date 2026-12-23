@@ -107,35 +107,6 @@ export { EmailGuide } from "./Products";
 
 export { LaunchGuide } from "./Products";
 
-export function Story() {
-  return (
-    <section className="wrap block split" id="work">
-      <div>
-        <small>Our work</small>
-        <h2>Two ways to work with Dimarak</h2>
-        <p>
-          Use our own software when you need to deploy an app or send customer email. EmailPad and VPS
-          Launchpad share a Dimarak account so developers can move between them.
-        </p>
-        <a className="pill" href="/products">
-          Our products
-        </a>
-      </div>
-      <div>
-        <small>For organisations</small>
-        <h2>A project shaped around your team</h2>
-        <p>
-          When your equipment, processes or customers need something specific, we work with you on a
-          custom product. A project can start with a single circuit, a web application or both.
-        </p>
-        <a className="pill" href="/services">
-          Our services
-        </a>
-      </div>
-    </section>
-  );
-}
-
 export function Banner() {
   return (
     <div className="banner">
@@ -152,25 +123,25 @@ export function Topics() {
           <small>Contact us</small>
           <h2>How can we help?</h2>
           <p>
-            Choose a topic to open a draft in your email app, or write to{" "}
+            Choose a topic to start an enquiry, or write to{" "}
             <a href={"mailto:" + contact}>{contact}</a>.
           </p>
           <img loading="lazy" src="/assets/team.jpg" alt="A team gathered around a desk" />
         </div>
         <div>
-          <a className="topic" href={"mailto:" + contact + "?subject=Product%20support"}>
+          <a className="topic" href="/contact?project=support#brief">
             <h3>Product support ↗</h3>
             <p>Describe the issue and include a redacted error message.</p>
           </a>
-          <a className="topic" href={"mailto:" + contact + "?subject=Software%20project"}>
+          <a className="topic" href="/contact?project=software#brief">
             <h3>Software project ↗</h3>
             <p>Tell us who will use the app and what they need to do.</p>
           </a>
-          <a className="topic" href={"mailto:" + contact + "?subject=Electronics%20project"}>
+          <a className="topic" href="/contact?project=electronics#brief">
             <h3>Electronics project ↗</h3>
             <p>Share the device requirements, operating conditions and prototype stage.</p>
           </a>
-          <a className="topic" href={"mailto:" + contact + "?subject=Partnerships"}>
+          <a className="topic" href="/contact?project=partnership#brief">
             <h3>Partnerships ↗</h3>
             <p>Introduce your organisation and the collaboration you have in mind.</p>
           </a>

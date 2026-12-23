@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { services, type Service } from "../lib/services";
+import { consoleUrl } from "../lib/content";
 import { goals, scenarios, contact } from "../lib/content";
 
 const phases=["I’m exploring an idea.","I have a prototype to improve.","I want to update an existing system."];
@@ -16,7 +17,7 @@ export function Planner() {
           <small>Plan your project</small>
           <h2>What would you like to do?</h2>
           <p>
-            Choose a goal and a starting point. We’ll draft a short brief you can edit before opening your email app.
+            Choose a goal and a starting point. We’ll draft a short brief you can edit before sending it to Dimarak.
           </p>
           <a className="own-idea" href="/contact?project=Other%20project#brief">
             Describe my own idea →
@@ -47,6 +48,8 @@ export function Planner() {
   );
 }
 const topics = {
+  support: "Product support",
+  partnership: "Partnerships",
   software: "Custom software",
   ai: "AI and workflow automation",
   scale: "Scaling business systems",
@@ -58,6 +61,36 @@ const topics = {
 export function Brief() {
   const [topic, setTopic] = useState("software");
   const [description, edit] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, report] = useState("");
+  const [reference, confirm] = useState("");
+  const retry = useRef({signature:"",id:""});
+  async function send(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    const form = new FormData(e.currentTarget);
+    const payload = {
+      name:form.get("name"),email:form.get("email"),company:form.get("company"),website:form.get("website"),
+      topic:topics[topic as keyof typeof topics],description,
+    };
+    const signature = JSON.stringify(payload);
+    if (description.trim().length<10) { report("Please add a few more details about your request.");return; }
+    setPending(true); report("");
+    try {
+      if (signature!==retry.current.signature) retry.current={signature,id:crypto.randomUUID()};
+      const response=await fetch(new URL("/api/enquiries",consoleUrl),{
+        method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",
+        body:JSON.stringify({...payload,id:retry.current.id}),signal:AbortSignal.timeout(18000)
+      });
+      if(response.status===429){report("Too many attempts. Please wait ten minutes or use the email link.");return;}
+      if(response.status===400){report("Check your name, email address and message, then try again.");return;}
+      if(!response.ok || (await response.json()).id!==retry.current.id) throw new Error();
+      confirm(retry.current.id.slice(0,8));
+      retry.current={signature:"",id:""};
+      edit("");
+    } catch { report("We couldn’t confirm receipt. Retry this message or email us directly."); }
+    finally { setPending(false); }
+  }
   useEffect(() => {
     const params = new URLSearchParams(location.search),
       project = params.get("project");
@@ -74,35 +107,28 @@ export function Brief() {
   return (
     <section className="wrap block split">
       <div>
-        <small>Project enquiries</small>
-        <h2>What are you working on?</h2>
-        <p>
-          A short description is enough to start. Include who will use the product, what needs to change
-          and any existing equipment or software.
-        </p>
-        <p>
-          This opens a draft in your email app for you to review and send to{" "}
-          <a href={"mailto:" + contact}>{contact}</a>. Leave out passwords, private keys and confidential
-          data.
-        </p>
+        <small>Contact the team</small>
+        <h2>What can we help with?</h2>
+        <p>Tell us what you’re building or where you’re stuck. A short description of the goal, who it’s for and what you’ve tried will help us respond.</p>
+        <div className="ask-path">
+          <span>01</span><div><h3>Send your message</h3><p>Save the reference number that appears after submission.</p></div>
+          <span>02</span><div><h3>Look out for our reply</h3><p>Our team reviews the details and follows up by email.</p></div>
+        </div>
+        <p>Prefer email? <a href={"mailto:"+contact}>{contact}</a></p>
       </div>
-      <form
-        id="brief"
-        className="brief"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const company = new FormData(e.currentTarget).get("company");
-          location.href =
-            "mailto:" +
-            contact +
-            "?subject=" +
-            encodeURIComponent(topics[topic as keyof typeof topics] + " enquiry") +
-            "&body=" +
-            encodeURIComponent([company, description].filter(Boolean).join("\n\n"));
-        }}
-      >
+      {reference ? <div className="brief ask-done" role="status" id="brief">
+        <small>Received · #{reference}</small><h3>Thanks for getting in touch.</h3>
+        <p>Your message is in our inbox. Include this reference if you contact us about it again.</p>
+        <button className="pill" onClick={()=>confirm("")}>Send another enquiry</button>
+      </div> : <form id="brief" className="brief" method="post" onSubmit={send}>
+        <fieldset disabled={pending}>
+        <label hidden aria-hidden="true">Website<input name="website" autoComplete="off" tabIndex={-1}/></label>
+        <div className="ask-row">
+          <label>Your name<input name="name" required maxLength={100} autoComplete="name"/></label>
+          <label>Reply email<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>
+        </div>
         <label>
-          Project type
+          Enquiry type
           <select name="topic" value={topic} onChange={(e) => setTopic(e.target.value)}>
             {Object.entries(topics).map(([key, label]) => (
               <option key={key} value={key}>
@@ -116,19 +142,23 @@ export function Brief() {
           <input name="company" maxLength={100} />
         </label>
         <label>
-          Project description
+          Message
           <textarea
             required
             name="description"
             rows={5}
+            minLength={10}
             maxLength={900}
             placeholder="We want to…"
             value={description}
             onChange={(e) => edit(e.target.value)}
           />
         </label>
-        <button className="pill">Create email draft ↗</button>
-      </form>
+        <p className="ask-privacy">Dimarak stores your details so platform administrators can review and respond. Leave out passwords, API keys and confidential data.</p>
+        {error&&<p className="ask-error" role="alert">{error}</p>}
+        <button className="pill" type="submit">{pending?"Sending…":"Send enquiry →"}</button>
+        </fieldset>
+      </form>}
     </section>
   );
 }

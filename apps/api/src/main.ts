@@ -31,6 +31,23 @@ async function bootstrap() {
   app.use((req: Request, res: Response, next: () => void) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (req.originalUrl === "/api/enquiries" && ["POST","OPTIONS"].includes(req.method)) {
+      const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
+      res.setHeader("Vary", "Origin");
+      if (req.headers.origin !== allowed) {
+        res.status(403).json({message:"Invalid website origin."});
+        return;
+      }
+      res.setHeader("Access-Control-Allow-Origin", allowed);
+      res.setHeader("Access-Control-Allow-Methods", "POST");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      if (req.method === "OPTIONS") {
+        res.status(204).json(null);
+        return;
+      }
+      next();
+      return;
+    }
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
       req.headers.origin &&

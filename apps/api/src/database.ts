@@ -15,6 +15,12 @@ export interface Database extends Queryable {
 }
 
 const schema = `
+CREATE TABLE IF NOT EXISTS website_enquiries (
+  id uuid PRIMARY KEY, name text NOT NULL, email text NOT NULL, company text NOT NULL,
+  topic text NOT NULL, description text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+  status text NOT NULL DEFAULT 'New' CHECK(status IN ('New','In progress','Closed'))
+);
+CREATE INDEX IF NOT EXISTS website_enquiries_recent ON website_enquiries(created_at DESC);
 CREATE TABLE IF NOT EXISTS accounts (
   id text PRIMARY KEY, issuer text NOT NULL, subject text NOT NULL,
   email text NOT NULL, name text NOT NULL, password_hash text,
