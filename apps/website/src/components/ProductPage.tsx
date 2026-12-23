@@ -40,6 +40,7 @@ const serverQuestions = [
 
 function Activity({ email }: { email: boolean }) {
   const [selected, select] = useState(0);
+  const [stage, inspect] = useState(2);
   const examples = email ? delivery : releases;
   const [, title, detail, ...events] = examples[selected];
   const warning = email ? selected === 2 : selected === 1;
@@ -48,7 +49,7 @@ function Activity({ email }: { email: boolean }) {
     <div className="pd-bar"><i/><i/><i/><span>{email ? "Email activity" : "Project activity"}</span>Sample</div>
     <div className="pd-screen">
       <div className="pd-options" role="group" aria-label="Choose a sample scenario">
-        {examples.map(([name], i) => <button key={name} aria-pressed={selected === i} onClick={() => select(i)}>{name}</button>)}
+        {examples.map(([name], i) => <button key={name} aria-pressed={selected === i} onClick={() => { select(i); inspect(2); }}>{name}</button>)}
       </div>
       <div aria-live="polite" aria-atomic="true">
         <div key={selected} className="pd-event">
@@ -56,11 +57,18 @@ function Activity({ email }: { email: boolean }) {
           {events.slice(0,3).map((event, i) => {
             const problem = warning && i === 2;
             const Mark = problem ? CircleAlert : Check;
-            return <div className={"pd-row" + (problem ? " pd-error" : "")} key={event}>
+            return <button className={"pd-row" + (problem ? " pd-error" : "")} key={event}
+              aria-pressed={i===stage} onClick={()=>inspect(i)}>
               <Mark size={17}/>{event}<time>09:{12 + i}</time>
-            </div>;
+            </button>;
           })}
-          <p>{events[3]}</p>
+          <div className="event-notes">
+            {[
+              email?"The app created a message for this customer action. Check the recipient and sender before submitting.":selected===2?"Launchpad found an existing stack. Check the application service and its storage before linking code.":"The selected GitHub commit is available on the server. Compare the branch and revision with the intended change.",
+              email?"The provider accepted the message for processing. Use its ID to follow delivery events.":selected===2?"Repository access is ready. Confirm the project points to the intended branch.":"The build finished. The new app still needs to respond on the expected port before it passes the health check.",
+              events[3]
+            ].map((text,i)=><p key={i} style={{visibility:i===stage?"visible":"hidden"}}>{text}</p>)}
+          </div>
         </div>
       </div>
     </div>

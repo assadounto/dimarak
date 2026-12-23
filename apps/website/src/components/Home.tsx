@@ -2,16 +2,17 @@
 
 import {useState, type ReactNode} from "react";
 import {ArrowRight, ArrowUpRight, Check, CirclePlay, Mail, Server, RotateCcw, MessageCircle, PencilRuler, Rocket, Terminal, GitBranch, Globe, Send, X} from "lucide-react";
+import {RouteSteps} from "./Signals";
 import {consoleUrl} from "../lib/content";
 
 const mailSteps=[
-  ["Verify your domain","You’ve added the DNS records for shop.example. Your app can now send from orders@shop.example.","Domain verified"],
+  ["Verify your domain","DNS checks passed. Your app can send from orders@shop.example.","Domain verified"],
   ["Send a receipt","A customer places order #1042. Your checkout asks EmailPad to send a receipt.","Message accepted"],
-  ["Check delivery","The receiving mail server accepted the receipt. Look up this event if a customer needs help.","Delivered"]
+  ["Check delivery","The customer’s mail server accepted the receipt. Find it in Activity.","Delivered"]
 ];
 const deploySteps=[
-  ["Choose a revision","Select the main branch of studio/booking and review the latest change to the booking calendar.","Commit selected"],
-  ["Build on your VPS","VPS Launchpad builds the application on your server and starts the new release.","Build complete"],
+  ["Choose a revision","Review the calendar update on the main branch of studio/booking.","Commit selected"],
+  ["Build on your VPS","Launchpad builds the app on your server and starts the release.","Build complete"],
   ["Verify the release","The health check passed. The new calendar is ready at booking.example.","Healthy"]
 ];
 export function ProductDemo({email=false,children}:{email?:boolean;children:ReactNode}){
@@ -25,14 +26,15 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
      {step>=0&&<div className="sample">
        <div className="sample-head"><Icon/>{title} <span>Sample · {step+1} / 3</span>
          <button aria-label={"Close "+title+" preview"} onClick={()=>show(-1)}><X size={19}/></button></div>
-       <div aria-live="polite" key={step} className="sample-body">
+       <RouteSteps email={email} step={step} show={show}/>
+       <div aria-live="polite" aria-atomic="true" className="sample-body">
          <strong>{steps[step][0]}</strong><p>{steps[step][1]}</p>
-         <div className="sample-status"><Check size={16}/>{steps[step][2]}</div>
+         <div key={step} className="sample-status"><Check size={16}/>{steps[step][2]}</div>
        </div>
        <div className="sample-track">{steps.map(([name],i)=><i key={name} className={i<=step?"done":""}/>)}</div>
      </div>}
    </div>
-   <div className="tour-foot"><h3><a href={url}>{title} ↗</a></h3>
+   <div className="tour-foot"><h3><a href={url}>{title} <ArrowUpRight size={18}/></a></h3>
      <button className="try-demo" aria-label={(step===-1?"Try":step===2?"Replay":"Next step for")+" "+title+" demo"} onClick={()=>show((step+1)%3)}>
        {step<0?<CirclePlay/>:step===2?<RotateCcw/>:<ArrowRight/>}{step<0?"Try demo":step===2?"Replay":"Next step"}
      </button>

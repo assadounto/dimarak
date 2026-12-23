@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {ChevronDown,Menu,X} from "lucide-react";
+import {ArrowDown,ArrowUp,ArrowUpRight,Boxes,BriefcaseBusiness,ChevronDown,CodeXml,Contact,Info,Menu,MessagesSquare,Tag,X} from "lucide-react";
 import { pages, intros, consoleUrl, contact } from "../lib/content";
 
 type Path = keyof typeof pages;
@@ -46,7 +46,7 @@ function Cover({ path }: { path: Exclude<Path, "/"> }) {
         <div className="wrap">
           {links.map(([t, url]) => (
             <a key={url} href={url}>
-              {t} <span>{url.startsWith("#") ? "↓" : "↗"}</span>
+              {t} <span>{url.startsWith("#") ? <ArrowDown size={17}/> : <ArrowUpRight size={17}/>}</span>
             </a>
           ))}
         </div>
@@ -84,32 +84,43 @@ const shortcuts:Record<string,string[][]>={
   About:[["Portfolio","/portfolio"],["How we build","/about#process"]],
   Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Email API reference","/developers#email-api"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
 };
+const navIcons:Record<string,typeof Tag>={Products:Boxes,Services:BriefcaseBusiness,Developers:CodeXml,Pricing:Tag,About:Info,Contact};
 function Header({path}:{path:Path}){
   const [mobile,toggle]=useState(false),[open,expand]=useState("");
   const root=useRef<HTMLElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
+    const layout=matchMedia("(max-width:930px)");
+    const reset=()=>{toggle(false);expand("")};
+    layout.addEventListener("change",reset);
     const outside=(e:Event)=>{if(!root.current?.contains(e.target as Node)){toggle(false);expand("")}};
     document.addEventListener("pointerdown",outside);
     document.addEventListener("focusin",outside);
-    return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("focusin",outside)};
+    return ()=>{layout.removeEventListener("change",reset);document.removeEventListener("pointerdown",outside);document.removeEventListener("focusin",outside)};
   },[]);
+  useEffect(()=>{
+    if(mobile)root.current?.querySelector<HTMLAnchorElement>("nav a")?.focus({preventScroll:true});
+  },[mobile]);
   return <header ref={root} className="main-head" onKeyDown={e=>{
     if(e.key!=="Escape")return;
     if(open){root.current?.querySelector<HTMLButtonElement>(".more-links[aria-expanded=true]")?.focus();expand("")}
     else if(mobile){toggle(false);trigger.current?.focus()}
   }}>
     <Brand/>
+    {mobile&&<div className="nav-curtain" aria-hidden="true" onClick={()=>{toggle(false);expand("");trigger.current?.focus()}}/>}
     <nav id="primary-nav" aria-label="Main" className={mobile?"expanded":""} onClick={e=>{if((e.target as HTMLElement).closest("a")){toggle(false);expand("")}}}>
-      {Object.entries(pages).slice(1).filter(([url])=>url!=="/portfolio").map(([url,{title}])=><div className="nav-branch" key={url}>
-        <a href={url} aria-current={url===path?"page":undefined}>{title}</a>
+      {Object.entries(pages).slice(1).filter(([url])=>url!=="/portfolio").map(([url,{title}])=>{
+        const Icon=navIcons[title];
+        return <div className="nav-branch" key={url}>
+        <a href={url} aria-current={url===path?"page":undefined}>{Icon&&<Icon size={19}/>}{title}</a>
         {shortcuts[title]&&<>
           <button className="more-links" aria-label={title+" links"} aria-expanded={open===title} aria-controls={"links-"+title} onClick={()=>expand(open===title?"":title)}><ChevronDown size={15}/></button>
           <div hidden={open!==title} className="nav-drop" id={"links-"+title}>
             {shortcuts[title].map(([text,href])=><a key={href} href={href}>{text}</a>)}
           </div>
         </>}
-      </div>)}
+      </div>})}
+      <a className="quick-work" href="/portfolio"><BriefcaseBusiness size={19}/>Portfolio<ArrowUpRight size={17}/></a>
     </nav>
     <a className="pill" href={consoleUrl}>Open Console</a>
     <button ref={trigger} className="menu-trigger" aria-expanded={mobile} aria-controls="primary-nav" aria-label={mobile?"Close menu":"Open menu"} onClick={()=>{toggle(!mobile);expand("")}}>{mobile?<X/>:<Menu/>}</button>
@@ -124,10 +135,19 @@ export function Site({ path, children, cover = true }: { path: Path; cover?: boo
       { rootMargin: "0px 0px -90px" },
     );
     if (footer.current) watch.observe(footer.current);
+    const motion=matchMedia("(prefers-reduced-motion: reduce)");
+    const appear = new IntersectionObserver(entries=>{
+      for(const entry of entries)if(entry.isIntersecting){
+        if(!motion.matches)entry.target.classList.add("arrived");
+        appear.unobserve(entry.target);
+      }
+    },{rootMargin:"0px 0px -20px"});
+    document.querySelectorAll("main :is(.steps article,.sv-card,.offer,.service-cards>a,.road-line>div,.sv-feature,.pd-feature,.work-own>a,.signal-board,.guide-list a,.dev-console)").forEach(el=>appear.observe(el));
     const scroll = () => setUp(scrollY >= 500);
     scroll();
     window.addEventListener("scroll", scroll, { passive: true });
     return () => {
+      appear.disconnect();
       watch.disconnect();
       window.removeEventListener("scroll", scroll);
     };
@@ -156,7 +176,7 @@ export function Site({ path, children, cover = true }: { path: Path; cover?: boo
               <h2>{path === "/contact" ? "Tell us about your idea" : "Have a project in mind?"}</h2>
             </div>
             <a className="project-link" href={path==="/"?"#plan":"/contact#brief"}>
-              Start a project <span>↗</span>
+              Start a project <ArrowUpRight/>
             </a>
           </div>
           <div className="foot-grid">
@@ -178,24 +198,16 @@ export function Site({ path, children, cover = true }: { path: Path; cover?: boo
           </div>
           <div className="foot-base">
             <span>© {new Date().getFullYear()} Dimarak</span>
-            <a href="#top">Back to top ↑</a>
+            <a href="#top">Back to top <ArrowUp size={16}/></a>
           </div>
         </div>
       </footer>
       <aside>
         <a href={path === "/contact" ? "mailto:" + contact : "/contact"} aria-label="Contact Dimarak">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          >
-            <path d="M5 17C-1 10 5 3 12 3s10 4 10 9-6 10-13 8l-5 2z" />
-          </svg>
+          <MessagesSquare size={21}/>
         </a>
         <a href="#top" aria-label="Back to top" hidden={!up}>
-          ↑
+          <ArrowUp size={20}/>
         </a>
       </aside>
     </div>

@@ -1,4 +1,5 @@
-import { services, serviceKeys } from "../lib/services";
+import { ServiceTile } from "./Signals";
+import { serviceKeys } from "../lib/services";
 import { ServiceCards } from "./Home";
 import { consoleUrl } from "../lib/content";
 
@@ -172,13 +173,7 @@ export function Expertise() {
       <small>Services for companies</small>
       <h2>What we can build for you</h2>
       <div className="sv-list">
-          {serviceKeys.map(key=>{
-            const service=services[key];
-            return <a key={key} className="sv-card" href={"/services/"+key} id={"area-"+service.anchor}>
-              <div className={"service-art art-"+service.art} aria-hidden="true"/>
-              <div><h3>{service.name} ↗</h3><p>{service.description}</p></div>
-            </a>;
-          })}
+          {serviceKeys.map(key=><ServiceTile key={key} id={key}/>)}
         </div>
       </section>
   );

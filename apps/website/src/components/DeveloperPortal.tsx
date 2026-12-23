@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowUpRight, Check, Copy, GitBranch, Mail, Search, Server, Terminal } from "lucide-react";
+import { SearchX, ArrowUpRight, Check, Copy, GitBranch, Mail, Search, Server, Terminal } from "lucide-react";
 import { consoleUrl } from "../lib/content";
 import { requests } from "../lib/requests";
 
@@ -128,6 +128,7 @@ function Troubleshooting() {
     </div>
     <div>
       <div role="status">{matches.length ? matches.length+" matching "+(matches.length===1?"guide":"guides") : "No matches. Try a shorter keyword."}</div>
+      {!matches.length&&<div className="study-message"><SearchX/><h3>Try another search</h3><p>Search by product or a keyword like DNS.</p><button onClick={()=>search("")}>Show all guides</button></div>}
       {matches.map(([product,title,body])=><details key={title}><summary>{title}</summary><p><b>{product}</b> · {body}</p></details>)}
     </div>
   </section>;

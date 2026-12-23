@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft,ArrowRight,Pause,Play,X } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import { services, type Service } from "../lib/services";
 import { offers, type Offer } from "../lib/pricing";
@@ -224,7 +225,7 @@ export function Examples() {
             aria-label={paused ? "Play previews" : "Pause previews"}
             onClick={() => pause(!paused)}
           >
-            {paused ? "▶" : "Ⅱ"}
+            {paused ? <Play size={17}/> : <Pause size={17}/>}
           </button>
         </div>
       </div>
@@ -277,7 +278,7 @@ export function Examples() {
           aria-label="Close examples"
           onClick={() => dialog.current?.close()}
         >
-          ×
+          <X/>
         </button>
         <div className="case-layout">
           <div className="case-index">
@@ -313,10 +314,10 @@ export function Examples() {
           >
             <div className="case-nav">
               <button aria-label="Previous example" onClick={() => select(active - 1)}>
-                ←
+                <ArrowLeft/>
               </button>
               <button aria-label="Next example" onClick={() => select(active + 1)}>
-                →
+                <ArrowRight/>
               </button>
             </div>
             <div className="example" id="example">

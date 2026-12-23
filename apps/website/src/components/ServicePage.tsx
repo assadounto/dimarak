@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Check, PencilLine } from "lucide-react";
+import { DeviceSignal } from "./Signals";
 import { Site } from "./Site";
 import { services, serviceKeys, type Service } from "../lib/services";
 
@@ -52,6 +53,7 @@ export function ServicePage({ slug }: { slug: Service }) {
           </div>
         </div>
       </section>
+      {(slug==="connected"||slug==="electronics")&&<DeviceSignal water={slug==="connected"}/>}
       <section className="mist block" id="workflow">
         <div className="wrap">
           <small>How we work</small><h2>From idea to handover</h2>

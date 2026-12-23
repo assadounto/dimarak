@@ -1,3 +1,4 @@
+import { Dashboard } from "./Signals";
 import {ProductDemo} from "./Home";
 import type { CSSProperties } from "react";
 import { consoleUrl } from "../lib/content";
@@ -5,8 +6,8 @@ import { consoleUrl } from "../lib/content";
 export function Showcase() {
   return (
     <section className="wrap pair" id="products" aria-label="Explore Dimarak products">
-      <ProductDemo email><EmailPreview /></ProductDemo>
-      <ProductDemo><LaunchPreview /></ProductDemo>
+      <ProductDemo email><Dashboard email/></ProductDemo>
+      <ProductDemo><Dashboard/></ProductDemo>
     </section>
   );
 }

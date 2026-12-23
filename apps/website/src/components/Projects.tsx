@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Monitor, Smartphone } from "lucide-react";
+import { FolderOpen,CloudOff, ArrowLeft, ArrowUpRight, Monitor, Smartphone } from "lucide-react";
 import { consoleUrl } from "../lib/content";
 
 type Item={slug:string;content:{name:string;category:string;summary:string;challenge:string;solution:string;image:string;url:string}};
@@ -21,15 +21,19 @@ function usePortfolio(){
       .catch(()=>{if(live)fail(true)});
     return ()=>{live=false};
   },[attempt]);
-  const status=failed?<div role="alert">We couldn’t load the portfolio. <button className="pill" onClick={()=>{fail(false);refresh(n=>n+1)}}>Try again</button></div>
-    :<p role="status">Loading case studies…</p>;
+  const status=failed?<div className="study-message" role="alert">
+    <CloudOff/><h3>Case studies couldn’t load</h3><p>Check your connection and try again.</p>
+    <button className="pill" onClick={()=>{fail(false);refresh(n=>n+1)}}>Try again</button>
+  </div>:<div className="work-pair study-list study-loading" role="status" aria-label="Loading case studies">
+    {[0,1].map(i=><div key={i} aria-hidden="true"><div className="study-art"/><div><i/><i/><i/><i/></div></div>)}
+  </div>;
   return {items,status};
 }
 
 export function Projects({featured=false}:{featured?:boolean}){
   const {items,status}=usePortfolio();
   if(!items)return status;
-  if(!items.length)return <p>New case studies are coming soon.</p>;
+  if(!items.length)return <div className="study-message"><FolderOpen/><h3>More work is on the way</h3><p>Explore our project examples while we prepare the next case study.</p><a href="/#use-cases" className="pill">Browse examples</a></div>;
   return <div className="work-pair study-list">
     {(featured?items.slice(0,2):items).map(({slug,content:c})=>
       <a key={slug} href={link(slug)}>
@@ -54,7 +58,7 @@ export function CaseStudy({slug}:{slug:string}){
     <div className="study-head"><div className="wrap">
       <a href="/portfolio#work"><ArrowLeft size={18}/> All case studies</a>
       <h1>{c?.name || "Case study"}</h1>
-      {c?<><small>{c.category}</small><p>{c.summary}</p></>:items?<p>This case study is currently unavailable.</p>:status}
+      {c?<><small>{c.category}</small><p>{c.summary}</p></>:items?<p>This case study is currently unavailable.</p>:<div className="case-wait">{status}</div>}
     </div></div>
     {c&&<div className="wrap">
       {screenshot(c.image)&&<div role="group" aria-label="Website preview" className="study-switch">
@@ -62,7 +66,7 @@ export function CaseStudy({slug}:{slug:string}){
         <button aria-pressed={mobile} onClick={()=>toggle(true)}><Smartphone size={17}/>Mobile web</button>
       </div>}
       <figure className={"study-screen "+c.image+(mobile?" mobile":"")}>
-        <img src={asset(c.image,mobile)} alt={screenshot(c.image)?c.name+" website on "+(mobile?"mobile":"desktop"):""}/>
+        <img width={mobile?390:1280} height={mobile?844:820} style={{height:"auto"}} src={asset(c.image,mobile)} alt={screenshot(c.image)?c.name+" website on "+(mobile?"mobile":"desktop"):""}/>
         {screenshot(c.image)&&<figcaption>{c.name} · {mobile?"Mobile website":"Desktop website"} preview</figcaption>}
       </figure>
       <div className="work-intro block">
