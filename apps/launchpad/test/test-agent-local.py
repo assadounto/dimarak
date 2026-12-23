@@ -288,3 +288,21 @@ with patch.object(agent,"db_read_command") as command:
             pass
     command.assert_not_called()
 print("Read-only database restrictions passed")
+
+endpoint=dict(hostname="db.example.org",port=24033,sources=["8.8.8.8"])
+assert agent.endpoint_settings(endpoint)[1]=="DNS:db.example.org"
+assert agent.endpoint_settings(dict(endpoint,hostname="8.8.4.4"))[1]=="IP:8.8.4.4"
+for patch_data in [dict(sources=[]),dict(sources=["0.0.0.0"]),dict(sources=["192.168.1.2"]),dict(port=22),dict(port=27017),dict(hostname="bad;host")]:
+    try:
+        agent.endpoint_settings({**endpoint,**patch_data})
+        raise AssertionError("Unsafe endpoint accepted")
+    except ValueError:
+        pass
+with tempfile.TemporaryDirectory() as folder:
+    root=Path(folder)
+    with patch.object(agent,"database_info",side_effect=lambda name:dict(engine=name,password="1"*64)):
+        connections={**agent.database_connection("postgres",root),**agent.database_connection("redis",root,True)}
+        assert connections["LAUNCHPAD_CACHE_NAME"]=="redis" and connections["LAUNCHPAD_DB_NAME"]=="postgres"
+        assert (root/"cache.env").read_text().startswith("REDIS_URL=")
+        assert (root/"connection.env").read_text().startswith("DATABASE_URL=")
+print("Managed database, cache and TLS endpoint checks passed")

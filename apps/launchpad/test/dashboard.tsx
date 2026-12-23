@@ -92,3 +92,7 @@ const settings=render(<ImportEnv version={1} sources={[{id:"local",env:"producti
 }]}/>);
 for(const word of ["Value set","Empty","Matches","Missing","TOKEN","BLANK","Paste variables","Version history","Verify source","Check GitHub template","Verify saved settings","Change"])assert.ok(settings.includes(word),word);
 assert.ok(!settings.includes("never-show-me"));
+
+const serviceView=render(<Servers {...options} agents={[{...agent,host:{databases:[{name:"orders",engine:"postgres",port:15555,state:"running"}],volumes:[],backups:[],firewall:"Unknown"}}]} id="local" tab="databases:orders"/>);
+for(const word of ["Private only","Enable external TLS","Rotate service password","pad-db-orders","Load service details"])assert.ok(serviceView.includes(word),word);
+assert.ok(!serviceView.includes("Remove TLS gateway"));

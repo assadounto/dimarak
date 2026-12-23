@@ -1,3 +1,4 @@
+import {ServiceAccess} from "./ServiceAccess";
 import {DatabaseReader} from "./DatabaseReader";
 import {ProjectDatabases} from "./ProjectDatabases";
 import {useEffect,useState} from "react";
@@ -13,10 +14,10 @@ const engines={
   mongo:["MongoDB",27018,"mongodb"]
 } as const;
 type Engine=keyof typeof engines;
-export type DatabaseInfo={name:string;engine:Engine;port:number;state:string};
-type Props={agent:Agent;projects:Project[];detected:{id?:string;name:string;state:string;group?:string}[];online:boolean;refresh:()=>Promise<void>};
+export type DatabaseInfo={endpoint?:{hostname:string;port:number;sources:string[];active:boolean;expires:number};name:string;engine:Engine;port:number;state:string};
+type Props={serviceName?:string;agent:Agent;projects:Project[];detected:{id?:string;name:string;state:string;group?:string}[];online:boolean;refresh:()=>Promise<void>};
 
-export function Databases({agent,projects,detected,online,refresh}:Props){
+export function Databases({agent,projects,detected,online,refresh,serviceName}:Props){
   const [creating,create]=useState(false),[engine,select]=useState<Engine>("postgres");
   const [busy,wait]=useState(false),[message,note]=useState(""),[uri,save]=useState("");
   const rows=agent.host?.databases,job=agent.history?.[0];
@@ -30,7 +31,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
   },[pending,refresh]);
   async function run(operation:string,data:Record<string,unknown>={},url=""){
     if(disabled)return;
-    if(operation!=="stack-status"&&!confirm(operation==="template-install"?
+    if(!["stack-status","database-publish","database-unpublish","database-rotate"].includes(operation)&&!confirm(operation==="template-install"?
       "Provision "+engines[engine][0]+" on "+agent.address+" at 127.0.0.1:"+data.port+" with persistent storage?":
       operation.slice(9)+" "+data.instance+" on "+agent.address+"? "+(operation==="database-backup"?"An encrypted dump will be saved on this VPS.":"Connected applications may lose access.")))return;
     wait(true);note("");
@@ -49,13 +50,14 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
   }
   return <div className="px-stack">
     <section className="px-card">
-      <div className="px-bar"><h2><Database size={18}/>Marketplace databases</h2>
+      {serviceName&&<a className="px-link" href={"#agents/"+agent.id+"/databases"}>← All managed services</a>}
+      <div className="px-bar"><h2><Database size={18}/>{serviceName||"Managed services"}</h2>
         <div className="px-row">
           <button className="button secondary" disabled={disabled} onClick={()=>run("stack-status")}><RefreshCw size={15}/>Scan VPS</button>
-          <button className="button primary" disabled={disabled||!!uri||rows===undefined} onClick={()=>create(!creating)}><Plus size={15}/>{creating?"Cancel":"New database"}</button>
+          {!serviceName&&<button className="button primary" disabled={disabled||!!uri||rows===undefined} onClick={()=>create(!creating)}><Plus size={15}/>{creating?"Cancel":"New database"}</button>}
         </div>
       </div>
-      <p><ShieldCheck size={15}/> Local ports only. Connect projects in Settings or use an SSH tunnel.</p>
+      <p><ShieldCheck size={15}/> Private by default. Connect projects in Settings, use SSH forwarding or configure a dedicated TLS endpoint.</p>
       {rows===undefined&&<p>Scan this VPS with the updated agent to load managed databases.</p>}
       {rows?.length===0&&!creating&&<p>No standalone Marketplace instances. Existing project databases appear separately.</p>}
       {creating&&<form onSubmit={e=>{e.preventDefault();submit(new FormData(e.currentTarget))}}>
@@ -74,10 +76,14 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
       {message&&<p role="status">{message}</p>}
       {job&&<small>Latest server job · {job.operation} · {job.status} {job.error}</small>}
     </section>
-    <ProjectDatabases agent={agent} refresh={refresh}/>
-    {rows?.map(d=><section className="px-card" key={d.name}>
+    {!serviceName&&<ProjectDatabases agent={agent} refresh={refresh}/>}
+    {serviceName&&rows&&!rows.some(d=>d.name===serviceName)&&<p>Service not found. Scan the VPS to update the list.</p>}
+    {rows?.filter(d=>!serviceName||serviceName===d.name).map(d=><section className="px-card" key={d.name}>
       <div className="px-bar"><h2><Database size={18}/>{d.name}</h2><span className={"px-tag "+(d.state==="running"?"positive":"")}>{d.state}</span></div>
       <p>{engines[d.engine][0]} · 127.0.0.1:{d.port} · {d.engine==="redis"?"REDIS_URL":"DATABASE_URL"}</p>
+      {!serviceName&&<div className="px-bar"><span className="px-tag">{d.endpoint?(d.endpoint.active?"External TLS":"Endpoint offline"):"Private"}</span>
+        <a className="button primary" href={"#agents/"+agent.id+"/databases:"+d.name}>Manage service →</a></div>}
+      {serviceName&&<ServiceAccess service={d} agent={agent} disabled={disabled} run={run}/>}
       <div className="px-row">
         {d.state==="running"&&<DatabaseReader agent={agent.id} engine={d.engine} instance={d.name} label={d.name+" · "+agent.address} disabled={disabled}/>}
         {([["start",Play],["restart",RotateCw],["stop",Square]] as const).map(([action,Icon])=>
@@ -96,7 +102,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
     </section>)}
     {!!projects.length&&<section className="px-card"><h2>Project settings</h2><p>Built-in services stay attached. Open settings to view each environment.</p>
       {projects.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id+"/settings"}>{p.plan.app} settings →</a>)}</section>}
-    {!!others.length&&<section className="px-card"><h2>Other detected services</h2><p>Read-only · detected by service name</p>
+    {!serviceName&&!!others.length&&<section className="px-card"><h2>Other detected services</h2><p>Read-only · detected by service name</p>
       {others.map(s=><div className="px-bar" key={s.name}><strong>{s.name}</strong><span className="px-tag">{s.state}</span></div>)}</section>}
   </div>
 }

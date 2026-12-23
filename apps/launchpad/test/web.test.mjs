@@ -228,6 +228,26 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.ok(!JSON.stringify(installed).includes(secretDb));
   assert.equal(installed.agents[0].host.databases[0].name,'lab');
   assert.equal((await call(stackPath,a,'POST',{operation:'database-backup',instance:'lab',recipient:'invalid'})).status,400);
+  const managed=(payload)=>fetch(base+stackPath,{method:'POST',headers:{Cookie:a,Origin:'https://vps.example.com','Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const publish={operation:'database-publish',instance:'lab',confirm:'lab',port:24033,hostname:'db.example.org',sources:['8.8.8.8']};
+  assert.equal((await call(stackPath,a,'POST',publish)).status,403);
+  for(const patch of [{confirm:''},{sources:['0.0.0.0']},{sources:[]},{sources:['10.1.2.3']},{hostname:'bad hostname'},{port:5432},{instance:'unknown'}])
+    assert.equal((await managed({...publish,...patch})).status,400);
+  assert.equal((await call(stackPath,member,'POST',publish)).status,403);
+  assert.equal((await managed(publish)).status,202);
+  const gateway=await polling();
+  assert.equal(gateway.operation,'database-publish');
+  assert.deepEqual(gateway.payload.sources,publish.sources);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:gateway.id,success:true,result:JSON.stringify({stacks:[stack],databases:[{name:'lab',engine:'mongo',port:15432,state:'running',endpoint:{...publish,active:true,expires:2000000000,password:secretDb}}]})},enrolled.credential);
+  const withEndpoint=await (await call('/api/plans',a)).json();
+  assert.equal(withEndpoint.agents[0].host.databases[0].endpoint.port,24033);
+  assert.ok(!JSON.stringify(withEndpoint).includes(secretDb));
+  const rotate={instance:'lab',operation:'database-rotate',confirm:'lab',credential:secretDb};
+  assert.equal((await managed({...rotate,confirm:'wrong'})).status,400);
+  assert.equal((await managed(rotate)).status,202);
+  const changedPassword=await polling();
+  assert.equal(changedPassword.payload.value,secretDb);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:changedPassword.id,success:true,result:JSON.stringify({stacks:[stack],databases:[{name:'lab',engine:'mongo',port:15432,state:'running'}]})},enrolled.credential);
   assert.equal((await call(stackPath,a,'POST',{operation:'database-stop',instance:'lab'})).status,202);
   const stopped=await polling();
   assert.deepEqual(stopped.payload,{instance:"lab"});

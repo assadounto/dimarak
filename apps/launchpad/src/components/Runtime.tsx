@@ -2,14 +2,14 @@ import { Bell, CalendarClock, Cpu, ShieldCheck } from "lucide-react";
 import {useState,useEffect} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project} from "./PlanForm";
-type Policy={network?:string;autoscale?:boolean;minimum?:number;maximum?:number;threshold?:number;database?:string;databases?:{name:string;engine:string;state:string}[];root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
+type Policy={network?:string;autoscale?:boolean;minimum?:number;maximum?:number;threshold?:number;cache?:string;database?:string;databases?:{name:string;engine:string;state:string}[];root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
 export function Runtime({project,environment}:{project:Project;environment:string}){
  const [data,set]=useState<Policy>(),[message,note]=useState(""),[op,choose]=useState("off"),[busy,wait]=useState(false);
  const endpoint="/api/plans/"+project.id+"/policy";
  async function submit(form?:FormData){
   wait(true);note("");
   try{
-    const settings=form?{network:form.get("network"),autoscale:form.has("autoscale"),minimum:Number(form.get("minimum")),maximum:Number(form.get("maximum")),threshold:Number(form.get("threshold")),database:form.get("database"),root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
+    const settings=form?{network:form.get("network"),autoscale:form.has("autoscale"),minimum:Number(form.get("minimum")),maximum:Number(form.get("maximum")),threshold:Number(form.get("threshold")),database:form.get("database"),cache:form.get("cache"),root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
       cpu:Number(form.get("cpu")),memory:Number(form.get("memory")),hour:Number(form.get("hour")),minute:Number(form.get("minute"))}:undefined;
     if(settings?.autoscale&&!data?.autoscale&&!confirm("Allow VPS Pad to start and stop replicas for "+project.plan.app+" in "+environment+" automatically? This takes effect after saving."))return;
     const result=await request<Policy>(endpoint,{environment,settings,version:project.version});
@@ -20,12 +20,17 @@ export function Runtime({project,environment}:{project:Project;environment:strin
  useEffect(()=>{void submit()},[]);
  return <section className="px-card"><h2><Cpu size={18}/>Runtime and access</h2>
    {data&&<form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
-    <label>Additional Marketplace database<select name="database" defaultValue={data.database||""}>
+    <label>Managed database<select name="database" defaultValue={data.database||""}>
       <option value="">None · keep built-in services</option>
       {data.database&&!data.databases?.some(d=>d.name===data.database)&&<option value={data.database}>{data.database} · scan required</option>}
-      {data.databases?.map(d=><option key={d.name} value={d.name}>{d.name} · {d.engine} · {d.state}</option>)}
+      {data.databases?.filter(d=>d.engine!=="redis"||d.name===data.database).map(d=><option key={d.name} value={d.name}>{d.name} · {d.engine} · {d.state}</option>)}
     </select></label>
-    <p>Project PostgreSQL and Redis are detected separately. Adding a Marketplace instance supplies DATABASE_URL or REDIS_URL over a private Docker network. Remove any conflicting variable first. Only connect trusted code.</p>
+    <label>Managed Redis<select name="cache" defaultValue={data.cache||""}>
+      <option value="">None · keep current project settings</option>
+      {data.cache&&!data.databases?.some(d=>d.name===data.cache)&&<option value={data.cache}>{data.cache} · scan required</option>}
+      {data.databases?.filter(d=>d.engine==="redis").map(d=><option key={d.name} value={d.name}>{d.name} · {d.state}</option>)}
+    </select></label>
+    <p>Save and deploy to attach private networks and inject DATABASE_URL and REDIS_URL. Only attach trusted projects. Remove conflicting environment keys first. If Redis is selected in the first menu, move it to the second before attaching a database.</p>
     <label>Private app network<input name="network" placeholder="e.g. storefront" maxLength={24} defaultValue={data.network}/></label>
     <p>Give trusted apps on this VPS the same network name and redeploy each. Peers can reach all listening ports. This app’s internal address is <code>{project.plan.app}-{environment}:{project.plan.appPort}</code>. Leave blank to detach on redeploy.</p>
     <h2>Build settings</h2>

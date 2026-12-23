@@ -4,7 +4,8 @@ export function validatePolicy(input){
     throw new Error('Choose a lowercase private network name, up to 24 characters.');
   if(![minimum,maximum,threshold].every(Number.isInteger)||minimum<1||maximum>8||minimum>maximum||threshold<30||threshold>95)
     throw new Error('Use 1–8 replicas, minimum at most maximum and a CPU target of 30–95%.');
-  const {root='',script='',database=''}=input;
+  const {root='',script='',database='',cache=''}=input;
+  if(typeof cache!=='string'||cache&&(!/^[a-z][a-z0-9-]{0,23}$/.test(cache)||cache===database))throw new Error('Invalid Redis instance.');
   if(typeof database!=='string'||database&&!/^[a-z][a-z0-9-]{0,23}$/.test(database))throw new Error('Invalid database name.');
   if(typeof root!=='string'||root.length>180||root&&!root.split('/').every(p=>/^[a-zA-Z0-9_@-][a-zA-Z0-9_@.-]*$/.test(p)))
     throw new Error('Use a relative directory such as apps/web.');
@@ -17,7 +18,7 @@ export function validatePolicy(input){
      !Number.isInteger(hour)||hour< -1||hour>23)throw new Error('Choose a valid UTC schedule.');
   if(operation==='backup'&&!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient||''))throw new Error('A public age backup recipient is required.');
   if(operation==='cleanup'&&hour===-1)throw new Error('Choose a daily hour for image cleanup.');
-  return {network,autoscale:input.autoscale===true,minimum,maximum,threshold,root,script,database,monitor:input.monitor===true,email:input.email||'',cpu,memory,operation,minute,hour,recipient:operation==='backup'?recipient:'',privateProject:privateProject===true};
+  return {network,autoscale:input.autoscale===true,minimum,maximum,threshold,root,script,database,...(cache?{cache}:{}),monitor:input.monitor===true,email:input.email||'',cpu,memory,operation,minute,hour,recipient:operation==='backup'?recipient:'',privateProject:privateProject===true};
 }
 
 export function policies(db,agents){

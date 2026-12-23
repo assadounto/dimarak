@@ -118,7 +118,19 @@ Monitoring checks the primary HTTPS endpoint on a verified public IPv4 VPS every
 
 ### Marketplace
 
-The fixed WordPress, MySQL, PostgreSQL, Redis and n8n templates bind to loopback. Use an SSH tunnel and finish initial setup privately. Installation requires the agent, Docker Compose and free disk space. Definitions and generated credentials remain under /opt/dimarak-vps-agent/marketplace/<instance> on the VPS. Redis uses a separate redis.conf. Database containers are read-only in the dashboard. Review storage and Compose state before retrying a failed installation. Next.js opens the existing repository flow.
+The fixed WordPress, MySQL, MongoDB, PostgreSQL, Redis and n8n templates bind to loopback. Use an SSH tunnel and finish initial setup privately. Installation requires the agent, Docker Compose and free disk space. Definitions and generated credentials remain under /opt/dimarak-vps-agent/marketplace/<instance> on the VPS. Redis uses a separate redis.conf. The PostgreSQL and Redis data browsers are read-only. Owners can start, stop, restart and back up managed services. Review storage and Compose state before retrying a failed installation. Next.js opens the existing repository flow.
+
+### Managed services
+
+Under **VPS servers → Databases**, create a managed instance and save the one-time URL in your password manager. The local port listens on the VPS loopback interface. Use **Manage service** for the private address, resource usage, attached app containers and access controls.
+
+For each trusted project on the same VPS, open **Settings → Runtime and access**. Select one database and optionally one Redis instance. Save and deploy to join the two service networks and supply `DATABASE_URL` and `REDIS_URL`. Remove any conflicting file assignments first. Attached projects share network access and the service credential. To isolate development data, create separate development instances.
+
+For a remote client, use SSH forwarding or explicitly enable an external TLS gateway. The latter starts a separate Python 3.12 Alpine container, publishes a TCP port on all IPv4 interfaces and accepts requests for the database from the listed public IPv4 addresses only. It requires OpenSSL, Docker image access and a free high port. The provider firewall and DNS are managed separately. Restrict inbound traffic at the provider too. [Docker firewall guidance](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+
+Load the certificate from the service detail page. Use certificate and hostname verification. The gateway accepts TLS from the first byte, including [PostgreSQL direct negotiation](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-CONNECT-SSLNEGOTIATION). For MySQL or clients without direct TLS, save the certificate and downloaded [stunnel configuration](https://www.stunnel.org/static/stunnel.html) together, start stunnel in that directory and connect to its loopback port. Adjust the local listening port if occupied. The final hop on the VPS uses the service’s Docker network.
+
+Disable the gateway to revoke external access. Enabling it again generates a new certificate. Update clients before the displayed expiry. After a password rotation, update remote clients and redeploy attached apps. An old session can stay connected. Recovery from a database backup still uses the encrypted download and local restore workflow.
 
 ### Local checks
 

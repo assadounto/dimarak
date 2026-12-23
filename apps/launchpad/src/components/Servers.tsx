@@ -12,7 +12,7 @@ import type {Project} from "./PlanForm";
 type Sample={tick:number;cpu:number;disk:number;memory:number;memoryGiB:number;diskGiB:number;uptime:number;rx:number;tx:number};
 type Service={id?:string;kind:"Docker"|"System";group?:string;name:string;state:string;detail?:string;ports?:string;managed:boolean};
 type Stack = { name:string; release:string; services:{ name:string; state:string; health:string }[] };
-type Job = {operation:string;status:string;created_at:string;error:string};
+type Job = {instance?:string;operation:string;status:string;created_at:string;error:string};
 export type StackLink={id:string; name:string; release:string; linked:string};
 export type Agent = {links?:StackLink[];id:string; address:string; lastSeen:string|null; pending:boolean;
   samples?:Sample[];host?:{projectDatabases?:import("./ProjectDatabases").ProjectDatabase[];databaseScanFailed?:boolean;ageAvailable?:boolean;grants?:Grant[];updates?:number;security?:number;databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
@@ -209,7 +209,8 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
   if(id&&!agent)return <a href="#agents">Return to VPS servers</a>;
   if(agent){
     const path="#agents/"+agent.id,items=plans.filter(p=>p.plan.vps===agent.address);
-    const page=sections.find(s=>s.toLowerCase()===tab)||"Overview";
+    const serviceName=tab?.startsWith("databases:")?tab.slice(10):undefined;
+    const page=sections.find(s=>s.toLowerCase()===(serviceName?"databases":tab))||"Overview";
     const databases=agent.services?.filter(s=>/postgres|mysql|mariadb|redis|mongo|[-_]db[-_]/i.test(s.name))||[];
     return <article className="project-page px-stack">
       <div className="px-crumb"><a href="#agents">VPS servers</a><ChevronRight size={15}/>{page}</div>
@@ -234,7 +235,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
             {owner&&<button className="button secondary" data-action="import" data-id={agent.id}>Import from this VPS</button>}
             {agent.links?.map(s=><a className="px-link" key={s.id} href={"#projects/"+s.id}>{s.name} · CLI stack →</a>)}
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
-          {owner&&page==="Databases"&&<Databases key={agent.id} agent={agent} projects={items} detected={databases} refresh={refresh} online={serverState(agent)==="Online"}/>}
+          {owner&&page==="Databases"&&<Databases serviceName={serviceName} key={agent.id+tab} agent={agent} projects={items} detected={databases} refresh={refresh} online={serverState(agent)==="Online"}/>}
           {owner&&page==="Backups"&&<Recovery agent={agent} items={items} refresh={refresh} online={serverState(agent)==="Online"}/>}
           {owner&&page==="Storage"&&<section className="px-card"><h2><Box size={19}/>Docker volumes</h2>
             {agent.host?.volumes.map(name=><code key={name}>{name}</code>)}

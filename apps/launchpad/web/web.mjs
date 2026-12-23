@@ -259,6 +259,11 @@ const server = createServer(async (req, res) => {
         if(settings){
           if(settings.autoscale===true&&project.environments.find(e=>e.name===environment).domain.endsWith('.internal.invalid'))
             throw new Error('Automatic scaling requires a public deployment.');
+          if(settings.cache){
+            const cache=databases.find(d=>d.name===settings.cache);
+            if(cache?.engine!=='redis'||project.environments.find(e=>e.name===environment).redis||
+              databases.some(d=>d.name===settings.database&&d.engine==='redis'))throw Error('Choose one Redis service and avoid built-in Redis conflicts.');
+          }
           if(settings.database){
             const database=databases.find(d=>d.name===settings.database);
             if(!database)throw new Error('Refresh database inventory on this VPS first.');
@@ -391,7 +396,7 @@ const server = createServer(async (req, res) => {
       if (workspace.role !== 'owner') return json(res,403,{error:'Only workspace owners may manage stacks.'});
       try {
         const input = await readBody(req);
-        if(input.operation==='access-change'&&(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json')))
+        if(['access-change','database-publish','database-rotate','database-unpublish'].includes(input.operation)&&(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json')))
           return json(res,403,{error:'Use the VPS Pad dashboard.'});
         return json(res,202,{id:agents.stackJob(workspace.workspaceId,stackJob[1],input)});
       } catch (error) { return json(res,400,{error:error.message}); }

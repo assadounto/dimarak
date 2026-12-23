@@ -519,6 +519,18 @@ if [[ -n $db_name ]]; then
   if [[ -z $release_env ]]; then release_env=$(mktemp "$directory/.app-release.XXXXXX.env"); fi
   cat "$LAUNCHPAD_DB_ENV" >> "$release_env"
 fi
+cache_name=${LAUNCHPAD_CACHE_NAME:-}
+if [[ -n $cache_name ]]; then
+  [[ $cache_name =~ ^[a-z][a-z0-9-]{0,23}$ && -f $LAUNCHPAD_CACHE_ENV && ! -L $LAUNCHPAD_CACHE_ENV && $redis == 0 ]] || exit 1
+  [[ $(cut -d= -f1 "$LAUNCHPAD_CACHE_ENV") == REDIS_URL ]] || exit 1
+  if [[ -n $release_env ]] && grep -Eq '^REDIS_URL[:=]' "$release_env"; then
+    echo "Remove the conflicting REDIS_URL or detach Redis." >&2
+    rm -f -- "$release_env"
+    exit 1
+  fi
+  if [[ -z $release_env ]]; then release_env=$(mktemp "$directory/.app-release.XXXXXX.env"); fi
+  cat "$LAUNCHPAD_CACHE_ENV" >> "$release_env"
+fi
 if [[ -n $release_env ]]; then
   prepare_multiline_env "$release_env" "$work/compose.yml"
   cat >> "$work/compose.yml" <<COMPOSE
@@ -532,9 +544,10 @@ if (( postgres || redis )); then
   if (( postgres )); then printf '      db:\n        condition: service_healthy\n' >> "$work/compose.yml"; fi
   if (( redis )); then printf '      redis:\n        condition: service_healthy\n' >> "$work/compose.yml"; fi
 fi
-if [[ -n $proxy_network || -n $db_name || -n $private_net ]]; then
+if [[ -n $proxy_network || -n $db_name || -n $cache_name || -n $private_net ]]; then
   printf '    networks:\n      default: {}\n' >> "$work/compose.yml"
   if [[ -n $private_net ]]; then printf '      private_apps:\n        aliases: ["%s"]\n' "$project" >> "$work/compose.yml"; fi
+  if [[ -n $cache_name ]]; then printf '      managed_cache: {}\n' >> "$work/compose.yml"; fi
   if [[ -n $db_name ]]; then printf '      managed_db: {}\n' >> "$work/compose.yml"; fi
 fi
 if [[ -n $proxy_network ]]; then
@@ -545,10 +558,13 @@ if [[ -n $proxy_network ]]; then
 COMPOSE
 fi
 append_services >> "$work/compose.yml"
-if [[ -n $proxy_network || -n $db_name || -n $private_net ]]; then
+if [[ -n $proxy_network || -n $db_name || -n $cache_name || -n $private_net ]]; then
   printf 'networks:\n' >> "$work/compose.yml"
   if [[ -n $private_net ]]; then
     printf '  private_apps:\n    external: true\n    name: "%s"\n' "$private_net" >> "$work/compose.yml"
+  fi
+  if [[ -n $cache_name ]]; then
+    printf '  managed_cache:\n    external: true\n    name: "pad-market-%s_default"\n' "$cache_name" >> "$work/compose.yml"
   fi
   if [[ -n $db_name ]]; then
     printf '  managed_db:\n    external: true\n    name: "pad-market-%s_default"\n' "$db_name" >> "$work/compose.yml"

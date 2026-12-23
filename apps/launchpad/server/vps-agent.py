@@ -438,6 +438,146 @@ def database_info(name):
     return data
 
 
+# This code runs unprivileged in a separate container. It has no Docker socket or DB passwords.
+TLS_GATEWAY = r"""
+import asyncio,ssl,json
+config=json.load(open("/tls/endpoint.json"))
+ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+ctx.load_cert_chain("/tls/server.pem","/tls/server.key")
+if config["engine"]=="postgres":
+    ctx.set_alpn_protocols(["postgresql"])
+
+async def pipe(src,dst):
+    while True:
+        data=await asyncio.wait_for(src.read(32768),3600)
+        if not data: return
+        dst.write(data)
+        await asyncio.wait_for(dst.drain(),30)
+
+async def client(reader,writer):
+    upstream=None
+    jobs=[]
+    try:
+        if writer.get_extra_info("peername")[0] not in config["sources"]: return
+        remote,upstream=await asyncio.wait_for(asyncio.open_connection(
+            config["target"],config["targetPort"]),8)
+        jobs=[asyncio.create_task(pipe(reader,upstream)),asyncio.create_task(pipe(remote,writer))]
+        await asyncio.wait(jobs,return_when=asyncio.FIRST_COMPLETED)
+    except (OSError,TimeoutError):
+        pass
+    finally:
+        for job in jobs: job.cancel()
+        if jobs: await asyncio.gather(*jobs,return_exceptions=True)
+        if upstream: upstream.close()
+        writer.close()
+
+async def main():
+    server=await asyncio.start_server(client,"0.0.0.0",8443,ssl=ctx,ssl_handshake_timeout=5,backlog=64)
+    async with server: await server.serve_forever()
+asyncio.run(main())
+"""
+
+
+def endpoint_settings(payload):
+    host,port,sources=payload["hostname"],payload["port"],payload["sources"]
+    if type(port) is not int or not 10000<=port<=65535 or port in (11211,27017):
+        raise ValueError("Use a dedicated high port.")
+    if not isinstance(sources,list) or not 1<=len(sources)<=8:
+        raise ValueError("Specify one to eight client IPs.")
+    for addr in sources:
+        ip=ipaddress.IPv4Address(addr)
+        if str(ip)!=addr or not ip.is_global or ip.is_multicast:
+            raise ValueError("Use public client IPv4 addresses.")
+    if not isinstance(host,str) or len(host)>253:
+        raise ValueError("Invalid hostname.")
+    if re.fullmatch("[0-9.]+",host):
+        if str(ipaddress.IPv4Address(host))!=host:
+            raise ValueError("Invalid IP.")
+        san="IP:"+host
+    else:
+        if "." not in host or not all(re.fullmatch("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",part) for part in host.split(".")):
+            raise ValueError("Invalid hostname.")
+        san="DNS:"+host
+    return dict(hostname=host,port=port,sources=sorted(set(sources))),san
+
+
+def gateway_id(name):
+    rows=subprocess.check_output(["docker","ps","-aq","--no-trunc","--filter","name=^/pad-tls-"+name+"$",
+        "--filter","label=dimarak.gateway="+name],text=True,timeout=12).strip()
+    if rows and not re.fullmatch("[a-f0-9]{64}",rows):
+        raise ValueError("Ambiguous gateway.")
+    return rows
+
+
+def gateway_change(payload,enable):
+    name=payload["instance"]
+    info=database_info(name)
+    parent=database_path(name)
+    directory=parent/"tls"
+    if directory.is_symlink() or payload.get("confirm")!=name:
+        raise ValueError("Confirm the managed service.")
+    cid=gateway_id(name)
+    if not enable:
+        if cid:
+            subprocess.run(["docker","rm","-f",cid],check=True,timeout=30,capture_output=True)
+        if directory.exists():
+            for file in ("server.key","server.pem","endpoint.json","gateway.py"):
+                (directory/file).unlink(missing_ok=True)
+            directory.rmdir()
+        return
+    if cid or directory.exists():
+        raise ValueError("Disable the current endpoint first.")
+    cfg,san=endpoint_settings(payload)
+    engine=info["engine"]
+    db_read_target(dict(instance=name,engine=engine))
+    cfg.update(engine=engine,target="pad-db-"+name,targetPort=DATABASES[engine][1],
+               expires=int(time.time())+365*86400)
+    if cfg["port"]==info["port"]:
+        raise ValueError("Choose a separate port.")
+    directory.mkdir(mode=0o700)
+    try:
+        subprocess.run(["openssl","req","-x509","-newkey","rsa:3072","-nodes","-days","365","-sha256",
+            "-subj","/CN="+name,"-addext","subjectAltName="+san,"-addext","extendedKeyUsage=serverAuth",
+            "-addext","basicConstraints=critical,CA:FALSE","-keyout","server.key","-out","server.pem"],
+            cwd=directory,check=True,capture_output=True,timeout=45)
+        write_private(directory/"gateway.py",TLS_GATEWAY)
+        write_private(directory/"endpoint.json",json.dumps(cfg))
+        # Only this subdirectory is mounted. Its parent is root-only.
+        for path in directory.iterdir():
+            os.chmod(path,0o444)
+        os.chmod(directory,0o555)
+        subprocess.run(["docker","run","-d","--name","pad-tls-"+name,"--label","dimarak.gateway="+name,
+            "--network","pad-market-"+name+"_default","--restart","unless-stopped","--read-only",
+            "--cap-drop=ALL","--security-opt","no-new-privileges","--user","65534:65534",
+            "--memory","96m","--cpus","0.5","--pids-limit","24","--log-opt","max-size=1m",
+            "--mount","type=bind,src="+str(directory)+",dst=/tls,readonly",
+            "-p","0.0.0.0:"+str(cfg["port"])+":8443/tcp","python:3.12-alpine","python","-IB","/tls/gateway.py"],
+            capture_output=True,check=True,timeout=180)
+        time.sleep(2)
+        cid=gateway_id(name)
+        if not cid:
+            raise ValueError("Missing gateway.")
+        probe="import ssl,socket;ctx=ssl.create_default_context(cafile='/tls/server.pem');ctx.wrap_socket(socket.create_connection(('127.0.0.1',8443),4),server_hostname="+repr(cfg["hostname"])+").close()"
+        subprocess.run(["docker","exec",cid,"python","-IB","-c",probe],timeout=10,capture_output=True,check=True)
+    except Exception:
+        gateway_change(payload,False)
+        raise
+
+
+def service_details(name,cid):
+    path=database_path(name)
+    stats=json.loads(subprocess.check_output(["docker","stats","--no-stream","--format","{{json .}}",cid],text=True,timeout=15))
+    peers=subprocess.check_output(["docker","network","inspect","pad-market-"+name+"_default","--format",
+        "{{range .Containers}}{{println .Name}}{{end}}"],text=True,timeout=10).splitlines()
+    result=dict(cpu=stats.get("CPUPerc"),memory=stats.get("MemUsage"),network=stats.get("NetIO"),
+                peers=[p for p in peers if re.fullmatch(r"[a-z0-9-]+-(?:development|production)-app(?:_[2-8])?-[0-9]+",p)][:40])
+    tls=path/"tls"
+    if tls.is_dir() and not tls.is_symlink() and (tls/"server.pem").is_file():
+        result["certificate"]=(tls/"server.pem").read_text()
+    return result
+
+
 def database_inventory(items):
     result = []
     for file in sorted((ROOT / "marketplace").glob("*/database.json")):
@@ -446,7 +586,13 @@ def database_inventory(items):
             info = database_info(name)
             group = "pad-market-" + name
             service = next((s for s in items if s.get("group") == group), {})
-            result.append(dict(name=name, engine=info["engine"], port=info["port"], state=service.get("state","missing")))
+            row=dict(name=name,engine=info["engine"],port=info["port"],state=service.get("state","missing"))
+            tls=file.parent/"tls"/"endpoint.json"
+            if tls.is_file() and not tls.is_symlink() and not tls.parent.is_symlink():
+                cfg=json.loads(tls.read_text())
+                row["endpoint"]={k:cfg[k] for k in ("hostname","port","sources","expires")}
+                row["endpoint"]["active"]=any(s.get("name")=="pad-tls-"+name and s.get("state")=="running" for s in items)
+            result.append(row)
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return result[:80]
@@ -475,11 +621,16 @@ def configure_database(path, engine, port, password, data):
     write_private(path / "database.json", json.dumps(dict(engine=engine,port=port,password=password)))
 
 
-def database_connection(name, directory):
+def database_connection(name, directory, cache=False):
     data = database_info(name)
     scheme, port, key = DATABASES[data["engine"]]
     user, db = ("", "0") if scheme == "redis" else ("app", "app")
     url = f"{scheme}://{user}:{data['password']}@pad-db-{name}:{port}/{db}"
+    if cache:
+        if data["engine"]!="redis":
+            raise ValueError("Expected Redis.")
+        write_private(directory/"cache.env",key+"="+url+"\n")
+        return dict(LAUNCHPAD_CACHE_NAME=name,LAUNCHPAD_CACHE_ENV=str(directory/"cache.env"))
     write_private(directory / "connection.env", key + "=" + url + "\n")
     return dict(LAUNCHPAD_DB_NAME=name, LAUNCHPAD_DB_ENV=str(directory / "connection.env"))
 
@@ -653,12 +804,15 @@ def redis_read(cid,req,market):
 def database_read(payload):
     try:
         req=json.loads(payload["value"])
-        if payload["engine"] not in ("postgres","redis"):
+        if payload["engine"] not in DATABASES or (payload["engine"] not in ("postgres","redis") and req.get("action")!="details"):
             raise ValueError("Invalid engine.")
         with open("/run/lock/vps-launchpad.lock","a") as lock:
             fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
             cid=db_read_target(payload)
-            data=postgres_read(cid,req) if payload["engine"]=="postgres" else redis_read(cid,req,"instance" in payload)
+            if req["action"]=="details":
+                data=service_details(payload["instance"],cid)
+            else:
+                data=postgres_read(cid,req) if payload["engine"]=="postgres" else redis_read(cid,req,"instance" in payload)
         while len(json.dumps(data).encode())>18000 and len(data.get("rows",[]))>1:
             data["rows"].pop()
             data["more"]=True
@@ -692,6 +846,55 @@ def project_database_action(job):
             raise ValueError("Unknown project database action.")
 
 
+def rotate_database(name,cid,credential):
+    if not isinstance(credential,str) or not re.fullmatch("[a-f0-9]{64}",credential):
+        raise ValueError("Invalid replacement credential.")
+    info=database_info(name)
+    engine=info["engine"]
+    path=database_path(name)
+    staged=path/"database.next"
+    if staged.exists() or staged.is_symlink():
+        raise ValueError("Incomplete previous rotation. Check credentials first.")
+    def apply(value):
+        if engine=="postgres":
+            args=["psql","-X","-U","postgres","-d","app","-v","ON_ERROR_STOP=1"]
+            command="ALTER ROLE app PASSWORD '"+value+"';\n"
+        elif engine=="mysql":
+            args=["sh","-ec",'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot app']
+            command="ALTER USER 'app'@'%' IDENTIFIED BY '"+value+"';\n"
+        elif engine=="mongo":
+            args=["sh","-ec",'exec mongosh app -u admin -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --quiet --file /dev/stdin']
+            command='db.updateUser("app",{pwd:"'+value+'"})\n'
+        elif engine=="redis":
+            args=["sh","-ec",'''export REDISCLI_AUTH=$(awk '/^requirepass / {print $2}' /config/redis.conf); exec redis-cli --raw -x CONFIG SET requirepass''']
+            command=value
+        result=subprocess.run(["docker","exec","-i",cid,*args],input=command.encode(),timeout=25,
+                              capture_output=True,check=True)
+        if engine=="redis":
+            if result.stdout.strip()!=b"OK":
+                raise ValueError("Rotation rejected.")
+            # Redis uses a single-file bind mount, so keep the inode and file length.
+            with (path/"redis.conf").open("r+b") as config:
+                content=config.read()
+                match=re.fullmatch(rb"appendonly yes\nrequirepass ([a-f0-9]{64})\n",content)
+                if not match:
+                    raise ValueError("Invalid Redis configuration.")
+                config.seek(match.start(1))
+                config.write(value.encode())
+                config.flush()
+                os.fsync(config.fileno())
+    if engine=="redis" and (path/"redis.conf").read_text()!="appendonly yes\nrequirepass "+info["password"]+"\n":
+        raise ValueError("Redis configuration modified.")
+    write_private(staged,json.dumps({**info,"password":credential}))
+    try:
+        apply(credential)
+        staged.replace(path/"database.json")
+    except Exception:
+        apply(info["password"])
+        staged.unlink(missing_ok=True)
+        raise
+
+
 def database_action(job):
     payload = job["payload"]
     name = payload["instance"]
@@ -699,6 +902,14 @@ def database_action(job):
     with open("/run/lock/vps-launchpad.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         engine = database_info(name)["engine"]
+        if action in ("publish","unpublish"):
+            gateway_change(payload,action=="publish")
+            return
+        if action=="rotate":
+            if payload.get("confirm")!=name:
+                raise ValueError("Confirm service name.")
+            rotate_database(name,db_read_target(dict(instance=name,engine=engine)),payload["value"])
+            return
         project = "pad-market-" + name
         ids = subprocess.check_output(["docker","ps","-aq","--no-trunc","--filter",
               "label=com.docker.compose.project="+project,"--filter","label=com.docker.compose.service=main"],
@@ -966,6 +1177,10 @@ def stack_operation(job, config):
             snapshot["unavailable"] = True
         return True, json.dumps(snapshot, separators=(",",":"))
     except (OSError, ValueError, subprocess.SubprocessError):
+        if job["operation"]=="database-publish":
+            return False,"TLS gateway failed. Check public client IPs, an unused port, Docker image access and OpenSSL. Scan for current status."
+        if job["operation"]=="database-rotate":
+            return False,"Password change failed. Verify credentials before retrying."
         return False, "Stack operation failed. Check the active release and local agent logs."
 
 
@@ -1271,7 +1486,7 @@ def execute(job, config):
         return database_read(payload)
     if operation == "console-run":
         return console_run(payload)
-    if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
+    if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
         app, repo, env, _ = checked_payload(payload)
@@ -1375,6 +1590,10 @@ def execute(job, config):
                 runtime["LAUNCHPAD_PRIVATE_NETWORK"] = network
             if payload.get("database"):
                 runtime.update(database_connection(payload["database"], directory))
+            if payload.get("cache"):
+                if env.get("redis") or (payload.get("database") and database_info(payload["database"])["engine"]=="redis"):
+                    raise ValueError("Redis already configured.")
+                runtime.update(database_connection(payload["cache"],directory,True))
             runtime.update(build_options(payload.get("build", {})))
             runtime["LAUNCHPAD_CANCEL_FILE"] = str(STATE / ("cancel-" + job["id"]))
             limits = payload.get("limits", {})
@@ -1526,7 +1745,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

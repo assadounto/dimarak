@@ -106,7 +106,8 @@ export function agentControl(db, serviceSecret) {
     if(rows?.length!==1||rows[0].state!=='running'||!!container===!!instance)throw Error('Select one verified running database.');
     const {id,app,repository,environment,engine,volume}=rows[0];
     let data;
-    if(engine==='postgres'&&action==='tables')data={action};
+    if(instance&&action==='details')data={action};
+    else if(engine==='postgres'&&action==='tables')data={action};
     else if(engine==='postgres'&&action==='select'&&typeof query==='string'&&query.length<=1024&&/^\s*select\s/i.test(query)&&!/[\\\0]|;\s*\S/.test(query))data={action,query};
     else if(engine==='redis'&&action==='scan'&&typeof prefix==='string'&&/^[A-Za-z0-9:_.@/-]{0,100}$/.test(prefix)&&typeof cursor==='string'&&/^\d{1,20}$/.test(cursor))data={action,prefix,cursor};
     else throw Error('Choose a supported read-only query or Redis prefix.');
@@ -153,7 +154,7 @@ export function agentControl(db, serviceSecret) {
     return {status:row.status,output:row.result?unseal(row.result):''};
   }
   function stackState(workspace, agentId) {
-    const history = db.prepare("SELECT operation,status,created_at,result FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' ORDER BY created_at DESC,rowid DESC LIMIT 8").all(workspace,agentId);
+    const history = db.prepare("SELECT operation,status,created_at,result,json_extract(payload,'$.instance') AS instance FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' ORDER BY created_at DESC,rowid DESC LIMIT 8").all(workspace,agentId);
     const last = db.prepare("SELECT result,finished_at FROM agent_jobs WHERE workspace_id=? AND agent_id=? AND plan_id='stacks' AND status='succeeded' ORDER BY finished_at DESC LIMIT 1").get(workspace,agentId);
     let stacks = [], services, truncated=false, host;
     if (last) {
@@ -165,7 +166,9 @@ export function agentControl(db, serviceSecret) {
         const databases=Array.isArray(report.databases)?report.databases.filter(d=>d&&
           typeof d.name==='string'&&/^[a-z][a-z0-9-]{0,23}$/.test(d.name)&&['postgres','mysql','redis','mongo'].includes(d.engine)&&
           Number.isInteger(d.port)&&d.port>=1024&&d.port<=65535&&typeof d.state==='string')
-          .slice(0,80).map(({name,engine,port,state})=>({name,engine,port,state})):undefined;
+          .slice(0,80).map(({name,engine,port,state,endpoint:e})=>({name,engine,port,state,
+            ...(e&&typeof e.hostname==='string'&&Number.isInteger(e.port)&&Array.isArray(e.sources)&&e.sources.every(s=>typeof s==='string'&&isIPv4(s))?
+              {endpoint:{hostname:e.hostname,port:e.port,sources:e.sources,active:e.active===true,expires:Number(e.expires)}}:{})})):undefined;
         const projectDatabases=Array.isArray(report.projectDatabases)?report.projectDatabases.filter(d=>
           d&&typeof d.id==='string'&&/^[a-f0-9]{64}$/.test(d.id)&&typeof d.app==='string'&&/^[a-z0-9][a-z0-9-]{0,39}$/.test(d.app)&&
           typeof d.repository==='string'&&/^[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100}$/i.test(d.repository)&&
@@ -199,11 +202,11 @@ export function agentControl(db, serviceSecret) {
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
-  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient,kind,source,publicKey,remove}) {
+  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient,kind,source,publicKey,remove,hostname,sources,confirm}) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['access-change','stack-status','stack-redeploy','project-db-start','project-db-stop','project-db-restart','project-db-backup','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','template-install'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['access-change','stack-status','stack-redeploy','project-db-start','project-db-stop','project-db-restart','project-db-backup','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','database-publish','database-unpublish','database-rotate','template-install'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
     if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
@@ -232,8 +235,27 @@ export function agentControl(db, serviceSecret) {
     }
     const dbAction=operation.startsWith('database-');
     if(dbAction&&!state.host?.databases?.some(d=>d.name===instance&&
-      (operation==='database-start'?['exited','created'].includes(d.state):d.state==='running')))
+      (operation==='database-unpublish'||(operation==='database-start'?['exited','created'].includes(d.state):d.state==='running'))))
       throw new Error('Scan the VPS and select an eligible managed database.');
+    if(['database-publish','database-unpublish','database-rotate'].includes(operation)){
+      if(confirm!==instance||!instance)throw Error('Type the service name to confirm.');
+      target={instance,confirm};
+      if(operation==='database-publish'){
+        if(!Number.isInteger(port)||port<10000||port>65535||[11211,27017].includes(port)||
+          state.host.databases.some(d=>d.port===port||d.endpoint?.port===port||d.name===instance&&d.endpoint))
+          throw Error('Choose an unused port. Disable existing external access first.');
+        if(typeof hostname!=='string'||hostname.length>253||!hostname.includes('.')||
+          !hostname.split('.').every(v=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v)))throw Error('Use the VPS IPv4 address or a DNS hostname.');
+        if(!Array.isArray(sources)||!sources.length||sources.length>8||!sources.every(s=>typeof s==='string'&&isIPv4(s)&&
+          !/^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(s)&&Number(s.split('.')[0])<224))
+          throw Error('Allow one to eight public client IPv4 addresses.');
+        Object.assign(target,{port,sources,hostname});
+      }
+      if(operation==='database-rotate'){
+        if(typeof credential!=='string'||!/^[a-f0-9]{64}$/.test(credential))throw Error('Generate a new password first.');
+        target.sealedValue=seal(credential);
+      }
+    }
     if((operation==='database-backup'||operation==='project-db-backup')&&(typeof recipient!=='string'||!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient)))
       throw new Error('Enter a public age recipient.');
     if(installing&&state.host?.databases?.some(d=>d.port===port||d.name===instance))
@@ -409,9 +431,10 @@ export function agentControl(db, serviceSecret) {
     if(['deploy','build-check'].includes(operation)&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
       const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
       if(row){
-        const {cpu,memory,root,script,database,network}=JSON.parse(row.settings);
+        const {cpu,memory,root,script,database,cache,network}=JSON.parse(row.settings);
         if(network)payload.network='pad-private-'+hash(workspace).slice(0,16)+'-'+network;
         if(database&&operation==='deploy')payload.database=database;
+        if(cache&&operation==='deploy')payload.cache=cache;
         payload.build={root,script};
         payload.limits={cpu,memory};
       }

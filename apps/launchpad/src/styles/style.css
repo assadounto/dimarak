@@ -781,3 +781,10 @@ dialog.db-reader { width:min(980px,calc(100% - 28px)); }
 .db-results th { position:sticky; top:0; color:#233552; background:#edf3fb; }
 .db-results td { white-space:pre-wrap; font-family:monospace; }
 .db-results tbody tr:nth-child(even) { background:#7390ad0c; }
+
+.service-access { margin:18px 0; min-width:0; overflow-wrap:anywhere; }
+.service-access > section,.service-access > details { padding:18px; border:1px solid var(--line); border-radius:12px; }
+.service-access summary { font-weight:600; cursor:pointer; }
+.service-access form { display:grid; gap:14px; margin-top:14px; }
+.service-access code { white-space:normal; overflow-wrap:anywhere; }
+.service-access button { justify-self:start; }
