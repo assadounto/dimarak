@@ -72,31 +72,31 @@ export function Admin() {
     <a className="button secondary" href="/">Back to dashboard</a><button onClick={logout}>Sign out</button>{error}</div>;
   const [,label,,title,description]=sections.find(([id])=>id===section)!;
   return <div className="console admin-shell">
-    {open && <button className="ad-backdrop" aria-label="Close navigation" onClick={()=>setOpen(false)}/>}
-    <aside id="admin-rail" className={"ad-rail"+(open?" is-open":"")}>
-      <div className="ad-brand"><a href="#overview" onClick={()=>setOpen(false)}><Logo small/></a>
-        <button className="ad-mobile" aria-label="Close menu" onClick={()=>setOpen(false)}><X/></button></div>
+    {open && <button className="platform-ui-backdrop" aria-label="Close navigation" onClick={()=>setOpen(false)}/>}
+    <aside id="admin-rail" className={"platform-ui-rail"+(open?" is-open":"")}>
+      <div className="platform-ui-brand"><a href="#overview" onClick={()=>setOpen(false)}><Logo small/></a>
+        <button className="platform-ui-mobile" aria-label="Close menu" onClick={()=>setOpen(false)}><X/></button></div>
       <nav aria-label="Administration">
         {sections.map(([id,text,Icon],i)=><div key={id}>
-          {(i===0||i===4)&&<p className="ad-label">{i===0?"Platform":"Access & security"}</p>}
+          {(i===0||i===4)&&<p className="platform-ui-label">{i===0?"Platform":"Access & security"}</p>}
           <a href={"#"+id} aria-current={section===id?"page":undefined} onClick={()=>setOpen(false)}>
             <Icon size={18}/>{text}{section===id&&<ChevronRight size={15}/>}</a>
         </div>)}
       </nav>
-      <div className="ad-bottom"><a href="/"><ArrowLeft size={17}/>Back to apps</a>
-        <div className="ad-profile"><IdentityCell person={account} subtitle={account.platformRole==="owner"?"Platform owner":"Administrator"}/>
+      <div className="platform-ui-bottom"><a href="/"><ArrowLeft size={17}/>Back to apps</a>
+        <div className="platform-ui-profile"><IdentityCell person={account} subtitle={account.platformRole==="owner"?"Platform owner":"Administrator"}/>
           <button title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button></div>
       </div>
     </aside>
-    <main className="ad-main">
-      <header className="ad-top"><button aria-label="Open admin navigation" className="ad-mobile" aria-expanded={open}
+    <main className="platform-ui-main">
+      <header className="platform-ui-top"><button aria-label="Open admin navigation" className="platform-ui-mobile" aria-expanded={open}
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
         <ShieldCheck size={18}/><strong>Admin</strong><ChevronRight size={14}/><span>{label}</span>
-        <div className="ad-tools"><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
+        <div className="platform-ui-tools"><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
           <RefreshCw size={17}/></button><ThemeSwitch/></div>
       </header>
-      <div className="ad-content">
-        <div className="ad-title"><h1>{title}</h1><p>{description}</p></div>
+      <div className="platform-ui-content">
+        <div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>
         {error && <p className="alert" role="alert">{error}</p>}
         <SectionContent key={section} section={section} account={account} refresh={refresh}/>
       </div>
@@ -105,7 +105,7 @@ export function Admin() {
 }
 
 function IdentityCell({person,subtitle}:{person:Pick<Identity,"name"|"email">;subtitle?:string}){
-  return <div className="ad-identity"><span>{initials(person.name)}</span><div><b>{person.name}</b>
+  return <div className="platform-ui-identity"><span>{initials(person.name)}</span><div><b>{person.name}</b>
     <small>{subtitle||person.email}</small></div></div>;
 }
 function SectionContent({section,account,refresh}:{section:Section;account:Account;refresh:number}){
@@ -149,14 +149,14 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
   const placeholder=section==="workspaces"?"Search workspace or owner email":section==="audit"?"Search action or email":"Search name or email";
   const sessions=section==="sessions";
   return <>
-    {directory&&<div className="ad-filter"><label><Search size={17}/><input aria-label={placeholder} placeholder={placeholder} type="search"
+    {directory&&<div className="platform-ui-filter"><label><Search size={17}/><input aria-label={placeholder} placeholder={placeholder} type="search"
       maxLength={254} value={query} onChange={e=>{setPage(1);setQuery(e.target.value);}}/></label>
       {section==="admins"&&account.platformRole==="owner"&&<a className="button secondary" href="#accounts">Manage roles <ArrowUpRight size={15}/></a>}</div>}
-    {message&&<p className="ad-message" role="status">{message}</p>}
+    {message&&<p className="platform-ui-message" role="status">{message}</p>}
     {error&&<div className="alert" role="alert">{error}</div>}
     {loading&&!report&&<p role="status">Loading data…</p>}
     {report&&("growth" in report?<Dashboard data={report}/>: "apps" in report?<Applications data={report}/>:
-      <div className="panel ad-table" aria-busy={loading}>
+      <div className="panel platform-ui-table" aria-busy={loading}>
         {"users" in report?<DataTable columns={sessions?["Account","Sessions","Latest sign-in","Last expiry","Actions"]:["Account","Platform role","Workspaces","Joined","Actions"]}>
           {report.users.map(person=><tr key={person.id}><td><IdentityCell person={person}/></td>
             {sessions?<><td>{person.sessions}</td><td>{stamp(person.latest)}</td><td>{stamp(person.expires)}</td></>:
@@ -174,8 +174,8 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
         </DataTable>:<DataTable columns={["Action","Account","Changed by","Time"]}>
           {(report.items as Event[]).map(e=><tr key={e.id}><td>{e.action}</td><td>{e.target}</td><td>{e.actor}</td><td>{stamp(e.created_at)}</td></tr>)}
         </DataTable>}
-        {!("users" in report?report.users:report.items).length&&<p className="ad-empty">{query?"No matches. Try a different search.":"No records yet."}</p>}
-        <div className="ad-pages"><button className="button compact secondary" disabled={busy||loading||page===1} onClick={()=>setPage(page-1)}>Previous</button>
+        {!("users" in report?report.users:report.items).length&&<p className="platform-ui-empty">{query?"No matches. Try a different search.":"No records yet."}</p>}
+        <div className="platform-ui-pages"><button className="button compact secondary" disabled={busy||loading||page===1} onClick={()=>setPage(page-1)}>Previous</button>
           <span aria-live="polite">{loading?"Updating…":"Page "+page}</span>
           <button className="button compact secondary" disabled={busy||loading||!report.more} onClick={()=>setPage(page+1)}>Next</button></div>
       </div>)}
@@ -194,30 +194,30 @@ export function Dashboard({data}:{data:Overview}){
   });
   const peak=Math.max(1,...days.map(d=>d.count));
   return <>
-    <div className="ad-metrics">{metrics.map(([key,label,Icon,id])=>
+    <div className="platform-ui-metrics">{metrics.map(([key,label,Icon,id])=>
       <a href={"#"+id} key={key}><span><Icon size={18}/></span><ArrowUpRight size={16}/>
         <b>{data.totals[key].toLocaleString()}</b><small>{label}</small></a>)}</div>
-    <div className="ad-grid">
+    <div className="platform-ui-grid">
       <Panel title="New users" meta={<select aria-label="Registration period" value={period} onChange={e=>setPeriod(Number(e.target.value))}>
         {[7,14,30].map(n=><option key={n} value={n}>Last {n} days</option>)}</select>}>
-        <div className="ad-growth"><strong>{days.reduce((sum,d)=>sum+d.count,0)}</strong> registrations · UTC</div>
-        <div className="ad-bars" aria-label="Daily registrations">{days.map(({key,count},i)=>
+        <div className="platform-ui-growth"><strong>{days.reduce((sum,d)=>sum+d.count,0)}</strong> registrations · UTC</div>
+        <div className="platform-ui-bars" aria-label="Daily registrations">{days.map(({key,count},i)=>
           <div key={key} title={key+" · "+count+" new users"} aria-label={key+" · "+count+" new users"}>
             <div style={{height:(count/peak*100)+"%"}}>{count>0&&period!==30&&<small>{count}</small>}</div>
             {(i===0||i===period-1||i===Math.floor(period/2))&&<time>{key.slice(5).replace("-","/")}</time>}
           </div>)}</div>
       </Panel>
       <Panel title="App adoption" meta={<a href="#applications">View apps</a>}>
-        <p className="ad-caption">Workspaces with each app enabled</p>
+        <p className="platform-ui-caption">Workspaces with each app enabled</p>
         {data.apps.filter(app=>app.available).map(app=><Adoption key={app.slug} app={app} total={data.totals.workspaces}/>)}
       </Panel>
       <Panel title="Latest users" meta={<a href="#accounts">All users</a>}>
-        {data.recent.map(p=><div className="ad-row" key={p.id}><IdentityCell person={p}/><time>{date(p.created_at)}</time></div>)}
-        {!data.recent.length&&<p className="ad-empty">No registrations yet.</p>}
+        {data.recent.map(p=><div className="platform-ui-row" key={p.id}><IdentityCell person={p}/><time>{date(p.created_at)}</time></div>)}
+        {!data.recent.length&&<p className="platform-ui-empty">No registrations yet.</p>}
       </Panel>
       <Panel title="Recent admin activity" meta={<a href="#audit">Audit log</a>}>
-        {data.events.map(e=><div className="ad-row" key={e.id}><div><b>{e.action}</b><small>{e.target}</small></div><time title={stamp(e.created_at)}>{date(e.created_at)}</time></div>)}
-        {!data.events.length&&<p className="ad-empty">No admin activity yet.</p>}
+        {data.events.map(e=><div className="platform-ui-row" key={e.id}><div><b>{e.action}</b><small>{e.target}</small></div><time title={stamp(e.created_at)}>{date(e.created_at)}</time></div>)}
+        {!data.events.length&&<p className="platform-ui-empty">No admin activity yet.</p>}
       </Panel>
     </div>
   </>;
@@ -225,13 +225,13 @@ export function Dashboard({data}:{data:Overview}){
 
 function Adoption({app,total}:{app:App;total:number}){
   const Icon=iconMap[app.icon]||Grid2X2;
-  return <div className="ad-app"><div><Icon size={18}/><b>{app.name}</b><span>{app.count} / {total}</span></div>
+  return <div className="platform-ui-app"><div><Icon size={18}/><b>{app.name}</b><span>{app.count} / {total}</span></div>
     <progress value={app.count} max={total||1} aria-label={app.name+" adoption"}/></div>;
 }
 function Applications({data}:{data:Summary}){
-  return <div className="ad-grid ad-catalog">{data.apps.map(app=><section className="panel" key={app.slug}>
-    <div className="ad-row"><span>{app.category}</span><Status tone={app.connected?"green":"neutral"}>{app.connected?"Connected":app.available?"Not configured":app.stage}</Status></div>
+  return <div className="platform-ui-grid platform-ui-catalog">{data.apps.map(app=><section className="panel" key={app.slug}>
+    <div className="platform-ui-row"><span>{app.category}</span><Status tone={app.connected?"green":"neutral"}>{app.connected?"Connected":app.available?"Not configured":app.stage}</Status></div>
     <Adoption app={app} total={data.totals.workspaces}/>
-    <p className="ad-caption">{app.latest?"Last enabled "+date(app.latest):"No workspaces have enabled this app."}</p>
+    <p className="platform-ui-caption">{app.latest?"Last enabled "+date(app.latest):"No workspaces have enabled this app."}</p>
   </section>)}</div>;
 }
