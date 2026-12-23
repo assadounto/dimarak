@@ -56,8 +56,8 @@ function Cover({ path }: { path: Exclude<Path, "/"> }) {
 }
 const groups = {
   Products: [
-    ["EmailPad", "/products#emailpad"],
-    ["VPS Launchpad", "/products#vpspad"],
+    ["EmailPad", "/products/emailpad"],
+    ["VPS Launchpad", "/products/vpspad"],
     ["Dimarak Apps ↗", consoleUrl],
     ["Try the demos", "/#products"],
   ],
@@ -111,7 +111,7 @@ function Header({path}:{path:Path}){
     <button ref={trigger} className="menu-trigger" aria-expanded={mobile} aria-controls="primary-nav" aria-label={mobile?"Close menu":"Open menu"} onClick={()=>{toggle(!mobile);expand("")}}>{mobile?<X/>:<Menu/>}</button>
   </header>
 }
-export function Site({ path, children }: { path: Path; children: ReactNode }) {
+export function Site({ path, children, cover = true }: { path: Path; cover?: boolean; children: ReactNode }) {
   const footer = useRef<HTMLElement>(null);
   const [up, setUp] = useState(false);
   useEffect(() => {
@@ -133,7 +133,7 @@ export function Site({ path, children }: { path: Path; children: ReactNode }) {
       <a className="skip-content" href="#content">Skip to content</a>
       <Header path={path}/>
       <main id="content">
-        {path !== "/" && <Cover path={path} />}
+        {cover && path !== "/" && <Cover path={path} />}
         {children}
       </main>
       <footer ref={footer} id="footer">

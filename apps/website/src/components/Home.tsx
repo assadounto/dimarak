@@ -18,7 +18,7 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
  const [step,show]=useState(-1);
  const steps=email?mailSteps:deploySteps;
  const title=email?"EmailPad":"VPS Launchpad",Icon=email?Mail:Server;
- const url="/products#"+(email?"emailpad":"vpspad");
+ const url="/products/"+(email?"emailpad":"vpspad");
  return <article className={"tour "+(email?"delivery":"release")}>
    <div className="demo-window">
      <a href={url} aria-label={"Explore "+title} inert={step>=0} style={{visibility:step>=0?"hidden":"visible"}}><div className="frame">{children}</div></a>
@@ -82,7 +82,7 @@ export function DeveloperLinks(){
   <div className="guide-list">{[
    {Icon:GitBranch,text:"Deploy a GitHub repository",url:"/developers#guide-vpspad"},
    {Icon:Globe,text:"Verify a sending domain",url:"/developers#guide-emailpad"},
-   {Icon:Send,text:"Send transactional email",url:"/products#emailpad"},
+   {Icon:Send,text:"Send transactional email",url:"/products/emailpad"},
    {Icon:Terminal,text:"Troubleshoot a deployment",url:"/developers#help"}
   ].map(({Icon,text,url})=><a key={text} href={url}><Icon/>{text}<ArrowUpRight/></a>)}</div>
  </div></section>

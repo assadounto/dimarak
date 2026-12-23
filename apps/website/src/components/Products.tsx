@@ -30,8 +30,8 @@ export function EmailProduct() {
           <li>Complaint events</li>
           <li>Suppression list</li>
         </ul>
-        <a className="pill" href={consoleUrl + "?open=emailpad"}>
-          Open EmailPad
+        <a className="pill" href="/products/emailpad">
+          Explore EmailPad →
         </a>
       </div>
       <div className="stack">
@@ -73,8 +73,8 @@ export function LaunchProduct() {
             <li>Project import</li>
             <li>Manual deploys</li>
           </ul>
-          <a className="pill" href={consoleUrl + "?open=vpspad"}>
-            Open VPS Launchpad
+          <a className="pill" href="/products/vpspad">
+          Explore VPS Launchpad →
           </a>
         </div>
         <div className="stack">
@@ -111,8 +111,8 @@ export function Devices() {
           Look up an email on your phone or review a deployment from your laptop. Your Dimarak account
           brings both tools into the same workspace.
         </p>
-        <a className="pill" href="/products">
-          Explore Products
+        <a className="pill" href={consoleUrl}>
+          Open Dimarak Apps
         </a>
       </div>
       <div className="phones" aria-hidden="true">

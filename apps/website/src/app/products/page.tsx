@@ -10,8 +10,8 @@ export default function Page() {
     <Site path="/products">
       <EmailProduct />
       <LaunchProduct />
-      <Planner />
       <Devices />
+      <Planner />
       <Faq />
     </Site>
   );
