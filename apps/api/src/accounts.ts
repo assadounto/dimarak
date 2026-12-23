@@ -124,6 +124,47 @@ export class Accounts {
     });
   }
 
+  async publicPortfolio() {
+    return this.db.query("SELECT slug,published AS content FROM portfolio_projects WHERE published IS NOT NULL ORDER BY slug='xonbay' DESC,slug");
+  }
+
+  async portfolioDrafts(actor:Account) {
+    if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
+    return this.db.query("SELECT slug,draft,revision,published IS NOT NULL AS live, draft IS DISTINCT FROM published AS changed FROM portfolio_projects ORDER BY slug");
+  }
+
+  async editPortfolio(actor:Account, body:Record<string,unknown>) {
+    if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
+    const {slug,revision,action}=body;
+    if(typeof slug!=="string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length>60 ||
+       typeof revision!=="number" || !Number.isSafeInteger(revision) || revision<0 ||
+       (action!=="save" && action!=="publish" && action!=="unpublish"))
+      throw new BadRequestException("Invalid project, action or revision.");
+    let result;
+    if(action==="save"){
+      const field=(key:string,max:number)=>{
+        const value=body[key];
+        if(typeof value!=="string"||!value.trim()||value.length>max||value.includes("\u0000"))
+          throw new BadRequestException("Check the "+key+" field.");
+        return value.trim();
+      };
+      const content={name:field("name",80),category:field("category",80),url:field("url",360),
+        summary:field("summary",400),challenge:field("challenge",1200),solution:field("solution",1200),image:field("image",20)};
+      let url;
+      try { url=new URL(content.url); } catch {throw new BadRequestException("Use a valid project URL.");}
+      if(url.protocol!=="https:" || url.username || url.password ||
+          !["xonbay","homeland","engineering","data","board","team","studio"].includes(content.image))
+        throw new BadRequestException("Use a public HTTPS link and a supported image.");
+      result=revision===0
+        ? await this.db.query("INSERT INTO portfolio_projects(slug,draft) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING RETURNING revision",[slug,JSON.stringify(content)])
+        : await this.db.query("UPDATE portfolio_projects SET draft=$2::jsonb,revision=revision+1,updated_at=now() WHERE slug=$1 AND revision=$3 RETURNING revision",[slug,JSON.stringify(content),revision]);
+    } else {
+      result=await this.db.query("UPDATE portfolio_projects SET published=CASE WHEN $3::boolean THEN draft ELSE NULL END,revision=revision+1,updated_at=now() WHERE slug=$1 AND revision=$2 RETURNING revision",[slug,revision,action==="publish"]);
+    }
+    if(!result.length) throw new ConflictException("That address is taken or the project changed. Reload and check the latest version.");
+    return result[0];
+  }
+
   private readonly enquiriesBySource = new Map<string,number>();
   private enquiryWindow = Date.now();
   private submissions = 0;
@@ -147,7 +188,8 @@ export class Accounts {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) ||
         !/^[a-z0-9._+'%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email) || body.website ||
         !["Custom software","AI and workflow automation","Scaling business systems","Electronics",
-          "Equipment automation","Connected system","Other project","Product support","Partnerships"].includes(topic))
+          "Equipment automation","Connected system","Other project","Product support","Partnerships",
+          "EmailPad pricing","VPS Launchpad pricing","Software quote","Electronics quote","Enterprise requirements"].includes(topic))
       throw new BadRequestException("Check your email and enquiry details.");
     this.enquiriesBySource.set(source,count+1);
     this.submissions++;

@@ -134,6 +134,14 @@ export class PlatformController {
     res.setHeader("Set-Cookie", sessionCookie("", 0));
     return { redirect: mode === "oidc" ? await this.oidc.logoutUrl() : null };
   }
+  @Get("portfolio") portfolio() { return this.accounts.publicPortfolio(); }
+  @Get("admin/portfolio") async drafts(@Req() req:Request) {
+    return this.accounts.portfolioDrafts(await this.user(req));
+  }
+  @Post("admin/portfolio") async portfolioEdit(@Req() req:Request,@Body() body:unknown) {
+    if(req.headers.origin!==origin) throw new BadRequestException("Invalid request origin.");
+    return this.accounts.editPortfolio(await this.user(req),objectBody(body));
+  }
   @Post("enquiries") async enquire(@Req() req: Request, @Body() body: unknown) {
     const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
     if (req.originalUrl !== "/api/enquiries" || req.headers.origin !== allowed ||

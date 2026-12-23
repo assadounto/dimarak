@@ -18,6 +18,12 @@ export const pages = {
     title: "Developers",
     description: "Try EmailPad API examples in cURL, Node.js and Python. Follow VPS Launchpad deployment guides and troubleshoot common errors.",
   },
+  "/pricing": {
+    title:"Pricing", description:"Discuss EmailPad and VPS Launchpad pricing or request a quote for custom software, electronics and enterprise projects.",
+  },
+  "/portfolio": {
+    title:"Portfolio", description:"Explore Dimarak’s selected projects, design challenges and solutions.",
+  },
   "/about": {
     title: "About",
     description:
@@ -62,6 +68,16 @@ export const intros = {
       ["VPS setup", "#guide-vpspad"],
       ["Troubleshooting", "#help"],
     ],
+  ],
+  "/pricing": [
+    "Pricing & enquiries","Find the right<br>starting point",
+    "We haven’t published fixed rates yet. Choose a product or service and tell us what you need so we can discuss pricing with you.",
+    "studio",[["Products","#tools"],["Projects","#projects"],["Enterprise","#enterprise"]],
+  ],
+  "/portfolio": [
+    "Selected work","Our portfolio",
+    "See how we’ve approached different challenges, from everyday shopping to connecting communities across borders.",
+    "work",[["Case studies","#work"],["Our services","/services"],["Discuss a project","/contact#brief"]],
   ],
   "/about": [
     "About Dimarak",

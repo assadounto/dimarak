@@ -7,22 +7,6 @@
 .work-show a>div:last-child{padding:clamp(22px,2.9vw,60px)}
 .work-show h3{font-size:clamp(28px,2.3vw,56px);display:flex;justify-content:space-between;align-items:center}
 .work-show b{display:block;color:#3042be;margin-top:1.6em}
-.work-art{position:relative;overflow:hidden;aspect-ratio:1.6;container-type:inline-size;display:grid;place-items:center}
-.work-shop{background:radial-gradient(circle at 20% 10%,#ffdc7d,transparent 44%),linear-gradient(135deg,#ff9d6b,#fd6e67)}
-.work-store{background:#fffaf6;padding:4cqw;border-radius:4cqw;box-shadow:0 5cqw 10cqw #84270d36;width:72%;transform:rotate(-5deg);color:#392447}
-.work-store>div,.work-badge{display:flex;align-items:center;gap:1.5cqw;font-size:4cqw;letter-spacing:-.04em}
-.work-store svg,.work-badge svg{width:4cqw;height:4cqw}
-.work-store>div>svg{color:#e44c25}
-.work-store>div>svg:last-child{margin-left:auto}
-.work-store strong{display:block;margin:2cqw 0;font-size:2.6cqw}
-.work-items span{flex:1;display:grid;place-items:center;background:#e6d8ff;border-radius:2cqw;aspect-ratio:1}
-.work-items span:nth-child(2){background:#ffdc8e}
-.work-items span:last-child{background:#b6e6f1}
-.work-items svg{height:11cqw;width:11cqw}
-.work-art .work-badge{position:absolute;right:6%;bottom:10%;background:white;padding:1em 1.35em;border-radius:4em;font-size:3cqw;box-shadow:0 2cqw 4cqw #1319451c;transform:rotate(4deg)}
-.work-land{background:linear-gradient(#9bdad1,#e9f6d1)}
-.work-land>svg{width:100%;height:100%;position:absolute;inset:0}
-.work-land strong{position:absolute;left:8%;top:43%;font-size:7.6cqw;letter-spacing:-.055em;color:white;text-shadow:0 2px 12px #00383277}
 .work-own a{display:flex;gap:1.2em;padding:2em}
 .work-own svg{flex:none;color:#3546c5}
 .work-own p,.ask-path p{margin:.4em 0 0}
@@ -35,14 +19,9 @@
 .ask-done p{margin-bottom:1.8em}
 .ask-done small{color:#087054}
 .brief :disabled{cursor:wait}
-@media(prefers-reduced-motion:no-preference){
- .work-store,.work-land>svg{transition:transform .4s}
- .work-show a:hover .work-store{transform:rotate(-2deg) scale(1.03)}
- .work-show a:hover .work-land>svg{transform:scale(1.05)}
-}
 @media(max-width:1050px){.ask-row{grid-template-columns:1fr;gap:0}}
 @media(max-width:800px){
  .work-intro,.work-pair{grid-template-columns:1fr}
  .work-own a{padding:1.4em}
- .work-art .work-badge{font-size:3.5cqw}
+
 }

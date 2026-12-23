@@ -8,3 +8,10 @@
 .platform-inbox label{margin-left:auto;display:flex;align-items:center;gap:8px}
 .platform-inbox select{padding:8px 12px;border:1px solid #8791a8;border-radius:9px;font:inherit;color:inherit;background:transparent}
 .platform-inbox option{color:#162440;background:white}
+
+.portfolio-admin fieldset{border:none;padding:0;display:grid;gap:18px;min-width:0}
+.portfolio-admin form{max-width:780px;margin-top:24px}
+.portfolio-admin .button{white-space:normal;height:auto;overflow-wrap:anywhere;max-width:100%}
+.portfolio-admin :is(input,textarea,select){display:block;width:100%;margin-top:7px;padding:12px;border:1px solid #97a6ba;border-radius:10px;color:inherit;background:transparent;font:inherit}
+.portfolio-admin option{background:white;color:#142943}
+.portfolio-admin p{padding-block:12px}

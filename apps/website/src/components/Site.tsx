@@ -71,7 +71,8 @@ const groups = {
   ],
   Dimarak: [
     ["About us", "/about"],
-    ["Selected work", "/about#work"],
+    ["Portfolio", "/portfolio"],
+    ["Pricing", "/pricing"],
     ["Developer guides", "/developers"],
     ["Contact us", "/contact"],
     ["Common questions", "/#help"],
@@ -80,6 +81,7 @@ const groups = {
 };
 const shortcuts:Record<string,string[][]>={
   Products:groups.Products,Services:groups.Services,
+  About:[["Portfolio","/portfolio"],["How we build","/about#process"]],
   Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Email API reference","/developers#email-api"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
 };
 function Header({path}:{path:Path}){
@@ -99,7 +101,7 @@ function Header({path}:{path:Path}){
   }}>
     <Brand/>
     <nav id="primary-nav" aria-label="Main" className={mobile?"expanded":""} onClick={e=>{if((e.target as HTMLElement).closest("a")){toggle(false);expand("")}}}>
-      {Object.entries(pages).slice(1).map(([url,{title}])=><div className="nav-branch" key={url}>
+      {Object.entries(pages).slice(1).filter(([url])=>url!=="/portfolio").map(([url,{title}])=><div className="nav-branch" key={url}>
         <a href={url} aria-current={url===path?"page":undefined}>{title}</a>
         {shortcuts[title]&&<>
           <button className="more-links" aria-label={title+" links"} aria-expanded={open===title} aria-controls={"links-"+title} onClick={()=>expand(open===title?"":title)}><ChevronDown size={15}/></button>

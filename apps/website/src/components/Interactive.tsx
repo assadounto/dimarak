@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { services, type Service } from "../lib/services";
+import { offers, type Offer } from "../lib/pricing";
 import { consoleUrl } from "../lib/content";
 import { goals, scenarios, contact } from "../lib/content";
 
@@ -48,6 +49,7 @@ export function Planner() {
   );
 }
 const topics = {
+  email:offers.email.topic, vps:offers.vps.topic, custom:offers.custom.topic, hardware:offers.hardware.topic, enterprise:offers.enterprise.topic,
   support: "Product support",
   partnership: "Partnerships",
   software: "Custom software",
@@ -95,6 +97,7 @@ export function Brief() {
     const params = new URLSearchParams(location.search),
       project = params.get("project");
     if (project && Object.hasOwn(topics, project)) setTopic(project);
+    if(project && Object.hasOwn(offers,project)) edit(offers[project as Offer].brief);
     const service = params.get("service");
     const selected = params.get("case");
     if (service && Object.hasOwn(services, service) && selected && /^[0-2]$/.test(selected)) {

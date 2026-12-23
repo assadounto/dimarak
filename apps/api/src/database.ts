@@ -15,6 +15,31 @@ export interface Database extends Queryable {
 }
 
 const schema = `
+CREATE TABLE IF NOT EXISTS portfolio_projects (
+  slug text PRIMARY KEY, draft jsonb NOT NULL, published jsonb,
+  revision integer NOT NULL DEFAULT 1, updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO portfolio_projects(slug,draft,published)
+SELECT slug, content, content FROM (VALUES
+  ('xonbay', '{
+  "name": "Xonbay",
+  "category": "Commerce · Web & app",
+  "url": "https://xonbay.com/",
+  "summary": "We built Xonbay’s website and app for the Ghanaian marketplace. Shoppers can discover local shops and products, and businesses can put their catalogue online.",
+  "challenge": "A shopper might start with a product, a category or a seller they already know. How can each route lead to the right listing while keeping the seller visible?",
+  "solution": "Search and categories lead to a product page with photography, options and a link to the seller’s shop. On a phone, the product image comes first and the details follow in a single column.",
+  "image": "xonbay"
+}'::jsonb),
+  ('homeland-fund', '{
+  "name": "Homeland.Fund",
+  "category": "Diaspora · Platform concept",
+  "url": "https://homeland.fund/",
+  "summary": "We built Homeland.Fund to explore how people living abroad could participate in local development back home.",
+  "challenge": "Visitors from different countries need a clear way to understand the idea, find their homeland and explore information in a language they use.",
+  "solution": "The homepage introduces the mission, then invites visitors to choose a country. Language choices and a guide to how the platform works help people explore the concept before signing up.",
+  "image": "homeland"
+}'::jsonb)
+) AS initial(slug,content) ON CONFLICT(slug) DO NOTHING;
 CREATE TABLE IF NOT EXISTS website_enquiries (
   id uuid PRIMARY KEY, name text NOT NULL, email text NOT NULL, company text NOT NULL,
   topic text NOT NULL, description text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),

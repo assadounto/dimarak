@@ -31,6 +31,9 @@ async function bootstrap() {
   app.use((req: Request, res: Response, next: () => void) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (req.originalUrl === "/api/portfolio" && req.method === "GET") {
+      res.setHeader("Access-Control-Allow-Origin",mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com");
+    }
     if (req.originalUrl === "/api/enquiries" && ["POST","OPTIONS"].includes(req.method)) {
       const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
       res.setHeader("Vary", "Origin");
