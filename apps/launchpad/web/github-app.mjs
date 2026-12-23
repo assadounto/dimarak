@@ -85,7 +85,7 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     db.prepare('INSERT INTO github_platform_app(id,credentials) VALUES(1,?)').run(seal(value));
     return start(workspace,session);
   }
-  const headers = token => ({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token,
+  const headers = token => ({ Accept: 'application/vnd.github+json', ...(token?{Authorization:'Bearer '+token}:{}),
     'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Dimarak-VPS-Launchpad' });
   async function api(path, token, body) {
     const res = await fetcher('https://api.github.com' + path, { method: body ? 'POST' : 'GET',
@@ -111,10 +111,10 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     return { platformReady: Boolean(platformApp()), legacy: enabled && config.clientId !== platformApp()?.clientId, configured: enabled, connected: Boolean(row), login: row?.login,
       installUrl: enabled ? 'https://github.com/apps/' + encodeURIComponent(config.slug) + '/installations/new' : null };
   }
-  function start(workspace,session) {
+  function start(workspace,session,purpose='connect:') {
     const config = platformApp();
     if (!config) throw new Error('Set up the GitHub App first.');
-    const state = issue(workspace,session,'connect:'+config.clientId);
+    const state = issue(workspace,session,purpose+config.clientId);
     const url = new URL('https://github.com/login/oauth/authorize');
     url.searchParams.set('client_id', config.clientId);
     url.searchParams.set('redirect_uri', callback);
@@ -247,5 +247,54 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if(result.number!==pr||result.base?.repo?.id!==repoId)throw new Error('Unexpected pull request.');
     return result.state;
   }
-  return { commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
+  // Dedicated stack grants use the App installation. Never save a contributor's
+  // personal OAuth token or replace the workspace's normal GitHub connection.
+  async function grantStack(workspace,session,state,code,name,purpose='stack:'){
+    const config=platformApp();
+    consume(workspace,session,purpose+config.clientId,state,code);
+    const token=await exchange(config,{code,redirect_uri:callback});
+    const repo=await api('/repos/'+name,token.access);
+    if(repo.full_name.toLowerCase()!==name.toLowerCase()||!repo.permissions?.admin)
+      throw Error('A repository administrator must approve access.');
+    const installation=await api('/repos/'+name+'/installation',appJwt(config));
+    return {kind:'grant',app:config.appId,id:repo.id,installation:installation.id,repository:repo.full_name};
+  }
+  async function stackToken(workspace,source){
+    if(source.kind==='workspace')return deploymentToken(source.installation,source.id,workspace,source.repository);
+    if(source.kind==='public')return null;
+    const app=platformApp();
+    if(source.kind!=='grant'||!app||app.appId!==source.app)throw Error('Authorize this repository again.');
+    const response=await api('/app/installations/'+source.installation+'/access_tokens',appJwt(app),
+      {repository_ids:[source.id],permissions:{contents:'read'}});
+    if(!response.token)throw Error('GitHub grant unavailable.');
+    return response.token;
+  }
+  async function stackSource(workspace,repository,branch,source){
+    if(!source){
+      try{
+        const r=await api('/repos/'+repository,null);
+        if(r.private===false)source={kind:'public',id:r.id,repository:r.full_name};
+      }catch{}
+      if(!source){
+        const r=(await repositories(workspace)).find(r=>r.fullName.toLowerCase()===repository.toLowerCase());
+        if(!r)throw Error('Install the GitHub App for this repository and authorize access.');
+        source={kind:'workspace',id:r.id,installation:r.installationId,repository:r.fullName};
+      }
+    }
+    const token=await stackToken(workspace,source);
+    const path='/repos/'+repository;
+    const info=await api(path,token);
+    if(!Number.isSafeInteger(source.id)||info.id!==source.id||info.full_name.toLowerCase()!==repository.toLowerCase()||
+        source.repository.toLowerCase()!==repository.toLowerCase()||(!token&&info.private!==false))
+      throw Error('Repository identity or access changed.');
+    branch=branch||info.default_branch;
+    if(!/^[A-Za-z0-9_./-]{1,200}$/.test(branch)||branch.includes('..'))throw Error('Invalid branch.');
+    const ref=await api(path+'/branches/'+encodeURIComponent(branch),token);
+    if(ref.name!==branch||!/^([a-f0-9]{40})$/.test(ref.commit.sha))throw Error('Branch unavailable.');
+    const rows=await api(path+'/commits?per_page=20&sha='+ref.commit.sha,token);
+    const commits=rows.filter(r=>/^[a-f0-9]{40}$/.test(r.sha)).map(r=>({sha:r.sha,title:String(r.commit.message).split('\n')[0].slice(0,120),date:r.commit.committer?.date}));
+    if(commits[0]?.sha!==ref.commit.sha)throw Error('Refresh the branch.');
+    return {source:{...source,branch},commits,token};
+  }
+  return { stackSource,grantStack, commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
 }

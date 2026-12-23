@@ -37,14 +37,14 @@ export function promotionCandidates(projects,id,plan,environment,history){
   return candidates;
 }
 
-export function automation(db,github,queue){
+export function automation(db,github,queue,access){
   db.exec(`CREATE TABLE IF NOT EXISTS watches(plan TEXT,env TEXT,repo INTEGER,branch TEXT,sha TEXT,checked TEXT,error TEXT,
     PRIMARY KEY(plan,env),FOREIGN KEY(plan) REFERENCES plans(id) ON DELETE CASCADE)`);
   const get=(id,name)=>db.prepare('SELECT * FROM watches WHERE plan=? AND env=?').get(id,name);
   const disable=(id,name)=>db.prepare('DELETE FROM watches WHERE plan=? AND env=?').run(id,name);
   async function enable(row,env){
     const plan=JSON.parse(row.config);
-    const source=await github.source(row.workspace_id,plan.repository,env.branch);
+    const source=access?.get(row)?await access.inspect(row,env.branch):await github.source(row.workspace_id,plan.repository,env.branch);
     if(!db.prepare('SELECT id FROM plans WHERE id=? AND version=?').get(row.id,row.version))throw new Error('Project changed. Refresh first.');
     db.prepare('INSERT OR REPLACE INTO watches VALUES(?,?,?,?,?,?,?)').run(row.id,env.name,source.repo.id,env.branch,source.sha,new Date().toISOString(),'');
   }
@@ -53,13 +53,14 @@ export function automation(db,github,queue){
     if(running)return;
     running=true;
     try{
-      for(const row of db.prepare('SELECT p.*,w.env,w.repo,w.branch,w.sha FROM watches w JOIN plans p ON p.id=w.plan').all()){
+      for(const row of db.prepare('SELECT p.*,w.env,w.repo,w.branch,w.sha,w.checked FROM watches w JOIN plans p ON p.id=w.plan').all()){
         const plan=JSON.parse(row.config);
         const env=plan.environments.find(e=>e.name===row.env);
         let sha=row.sha,error='';
         try{
+          if(access?.get(row)?.source.kind==='public'&&Date.now()-Date.parse(row.checked)<360000)continue;
           if(!env||env.branch!==row.branch)throw new Error('Branch changed. Re-enable automatic deployment.');
-          const source=await github.source(row.workspace_id,plan.repository,env.branch);
+          const source=access?.get(row)?await access.inspect(row,env.branch):await github.source(row.workspace_id,plan.repository,env.branch);
           if(source.repo.id!==row.repo)throw new Error('Repository changed. Re-enable automatic deployment.');
           if(source.sha!==sha){
             await queue(row,plan,env,source,()=>get(row.id,row.env)?.sha===row.sha);

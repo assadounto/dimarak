@@ -17,6 +17,10 @@ test('GitHub App authorization, repository access and scoped deployment token', 
         { id: 13, account: { login: 'example-org', type: 'Organization' } }, { id: 14, suspended_at: '2026-01-01' }] } :
       path === '/user/installations/12/repositories' ? { repositories: [{ id: 34, full_name: 'developer/app', default_branch: 'main', private: true }] } :
       path === '/user/installations/13/repositories' ? { repositories: [] } :
+      path === '/repos/developer/app' ? {id:34,full_name:'developer/app',permissions:{admin:true},private:true,default_branch:'main'} :
+      path === '/repos/developer/app/installation' ? {id:12} :
+      path === '/repos/developer/app/branches/main' ? {name:'main',commit:{sha:'a'.repeat(40)}} :
+      path === '/repos/developer/app/commits' ? [{sha:'a'.repeat(40),commit:{message:'test'}}] :
       path === '/repos/developer/app/branches' ? [{ name: 'main' }] :
       path === '/app/installations/12/access_tokens' ? { token: 'scoped-token' } : null;
     assert.ok(data, path);
@@ -46,6 +50,14 @@ test('GitHub App authorization, repository access and scoped deployment token', 
   assert.equal(JSON.stringify(db.prepare('SELECT token FROM github_connections').get()).includes('user-token'), false);
   app.disconnect('workspace-a');
   assert.equal(app.status('workspace-a').connected, false);
+  const projectState=new URL(app.start('workspace-b','session','project:')).searchParams.get('state');
+  await assert.rejects(app.complete('workspace-b',projectState,'code','session'));
+  const grant=await app.grantStack('workspace-b','session',projectState,'code','developer/app','project:');
+  assert.equal(app.status('workspace-b').connected,false);
+  const scoped=await app.stackSource('workspace-b','developer/app','main',grant);
+  assert.equal(scoped.token,'scoped-token');
+  assert.equal(scoped.source.id,34);
+  await assert.rejects(app.grantStack('workspace-b','session',projectState,'code','developer/app','project:'));
   db.close();
 });
 

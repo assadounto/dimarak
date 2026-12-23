@@ -52,3 +52,53 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(agent,"service_inventory
     assert agent.service_action({"operation":"service-restart","payload":{"container":cid}})
     assert run.call_args.args[0]==["docker","restart",cid]
 print("Service selection and protected infrastructure checks passed")
+
+# Exercise a service-only replacement and failed health check without Docker.
+import io, tarfile
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    base=root/"shop"
+    dest=base/"release.old"
+    dest.mkdir(parents=True)
+    dockerfile=dest/"Dockerfile"
+    dockerfile.write_text("FROM scratch")
+    (base/".env").write_text("PRESERVE=1")
+    svc={"name":"web","health":"healthy","state":"running","eligible":True,"container":"a"*64}
+    previous="sha256:"+"b"*64
+    candidate="sha256:"+"c"*64
+    payload={"service":"web","container":svc["container"],"repository":"chris/shop","sha":"a"*40,"branch":"main"}
+    def fetch(repo,sha,cfg,archive):
+        assert not cfg.get("github")
+        with tarfile.open(archive,"w:gz") as tar:
+            for name in ("app.js",".env","stack-override.json"):
+                entry=tarfile.TarInfo("source/"+name)
+                entry.size=1
+                tar.addfile(entry,io.BytesIO(b"x"))
+        return sha
+    def output(args,**kw):
+        if "ps" in args:return svc["container"]
+        if "{{json .Config.Volumes}}" in args:return "null"
+        if "{{.Image}} {{.State.Health.Status}}" in args:return active[0]+" healthy"
+        if ":pad-" in args[-1]:return candidate
+        return previous
+    def command(args,**kw):
+        if args[1]=="build":
+            tree=Path(args[-1])
+            assert sorted(i.name for i in tree.iterdir())==["app.js"]
+            assert kw["stdin"].read()==dockerfile.read_bytes()
+        if args[1]=="tag" and args[-1]=="shop-web":active[0]=args[2]
+        if "up" in args:
+            assert args[-1]=="web" and "--no-deps" in args and "--no-build" in args
+            if fail and active[0]==candidate:raise ValueError("startup")
+        assert not set(args)&{"down","--volumes","--remove-orphans"}
+    with patch.object(agent,"stack_report",return_value={"services":[svc]}),patch.object(agent,"current_release",return_value=(base,dest)),patch.object(agent,"stack_builds",return_value={"web":(dest,dockerfile,{},"shop-web")}),patch.object(agent,"github_source",side_effect=fetch),patch.object(agent.subprocess,"check_output",side_effect=output),patch.object(agent.subprocess,"run",side_effect=command):
+        for fail in (True,False):
+            active=[previous]
+            try:
+                agent.stack_switch(base,dest,payload,None)
+                assert not fail
+            except ValueError as err:
+                assert fail and str(err)=="startup"
+            assert active[0]==(previous if fail else candidate)
+            assert (base/".env").read_text()=="PRESERVE=1"
+    print("Isolated app builds, protected files and automatic image recovery passed")

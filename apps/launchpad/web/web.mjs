@@ -11,6 +11,8 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dnsRecords } from '../cli/dns.mjs';
 import { exportWebPlan, normalizeWebPlan } from '../cli/web-plan.mjs';
+import {projectAccess} from './project-access.mjs';
+import {stackReleases} from './stack-releases.mjs';
 import { agentControl } from './agent-control.mjs';
 import { githubApp } from './github-app.mjs';
 import { discoveredPlans, discoveredStacks } from './discovery.mjs';
@@ -46,6 +48,10 @@ const schedule=setInterval(()=>{
 },20000);
 schedule.unref();
 const github = githubApp(db, secret, origin);
+const projectGit=projectAccess(db,github);
+const stackGit=stackReleases(db,agents,github);
+const stackTimer=setInterval(()=>stackGit.tick().catch(()=>console.error('Stack watch unavailable')),360000);
+stackTimer.unref();
 // A redeploy of the console itself must not discard a valid central session.
 // Store only a hash of the random cookie and an encrypted grant on the data volume.
 db.exec('CREATE TABLE IF NOT EXISTS web_sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, data BLOB NOT NULL)');
@@ -130,8 +136,8 @@ const watches=automation(db,github,async(row,plan,target,{repo,sha},stillEnabled
   if(!stillEnabled()||getPlan(row.workspace_id,row.id)?.version!==row.version||pendingRoute(row.id))
     throw new Error('Settings changed while checking GitHub.');
   agents.queue(row.workspace_id,row.id,plan,'deploy',target.name,'',{},{
-    installationId:repo.installationId,repositoryId:repo.id,sha,trigger:'Push'});
-});
+    ...repo.project?repo:{installationId:repo.installationId,repositoryId:repo.id},sha,trigger:'Push'});
+},projectGit);
 const watchTimer=setInterval(()=>watches.tick().catch(()=>console.error('Branch check failed')),90000);
 watchTimer.unref();
 db.exec(`CREATE TABLE IF NOT EXISTS preview_expiry(
@@ -184,7 +190,10 @@ const server = createServer(async (req, res) => {
           if (workspace.platformOwner !== true) throw new Error('Platform owner required.');
           location = await github.registered(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'));
         } else {
-          await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
+          const project=await projectGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'))||
+            await stackGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'));
+          if(project)location=project;
+          else await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
         }
       } catch {
         location = '/?github=' + (path === '/github/registered' ? 'registration' : 'authorization') + '#github';
@@ -203,10 +212,15 @@ const server = createServer(async (req, res) => {
       if (path === '/agent/poll') {
         agents.sample(agent,input.sample);
         const job = agents.poll(agent);
+        if(job?.operation==='stack-release'){
+          try{await stackGit.prepare(agent.workspace_id,job);}
+          catch{agents.finish(agent,job.id,false,'Repository access or revision changed. Refresh the project.');return json(res,200,{job:null});}
+        }
         if (job?.payload.github) {
           try {
             const { installationId, repositoryId } = job.payload.github;
-            job.payload.githubToken = await github.deploymentToken(installationId, repositoryId, agent.workspace_id, job.payload.repository);
+            if(job.payload.github.project)await projectGit.prepare(agent,job);
+            else job.payload.githubToken = await github.deploymentToken(installationId, repositoryId, agent.workspace_id, job.payload.repository);
             delete job.payload.github;
           } catch {
             agents.finish(agent, job.id, false, 'GitHub access failed. Check the app installation and retry.');
@@ -392,6 +406,13 @@ const server = createServer(async (req, res) => {
         return json(res,202,{id:agents.consoleJob(wid,terminal[1],key,input)});
       }catch(error){return json(res,400,{error:error.message})}
     }
+    const sourceRoute=path.match(/^\/api\/stack-links\/([a-f0-9-]{36})\/source$/);
+    if(sourceRoute&&req.method==='POST'){
+      if(workspace.role!=='owner'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))
+        return json(res,403,{error:'Only workspace owners can manage repository access.'});
+      try{return json(res,200,await stackGit.action(workspace.workspaceId,sourceRoute[1],await readBody(req),sessionKey(req)));}
+      catch(e){return json(res,400,{error:e.message});}
+    }
     const stackJob = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/stacks$/);
     if (stackJob && req.method === 'POST') {
       if (workspace.role !== 'owner') return json(res,403,{error:'Only workspace owners may manage stacks.'});
@@ -476,6 +497,14 @@ const server = createServer(async (req, res) => {
         const {environment,action,pr,version,expire,branch}=await readBody(req);
         const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===environment);
         if(!target||row.version!==version)throw new Error('Refresh your project and try again.');
+        if(['access','authorize-source','link-source','unlink-source'].includes(action)){
+          if(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))throw Error('Use the dashboard.');
+          const result=await projectGit.action(row,target,action,sessionKey(req));
+          const agent=agents.list(wid,true).find(a=>a.address===plan.vps);
+          const apps=agent?.services?.filter(s=>s.managed&&s.state==='running'&&s.group===plan.app+'-'+target.name)||[];
+          const running=apps.length&&apps.every(s=>s.revision===apps[0].revision)?apps[0].revision:undefined;
+          return json(res,200,{...result,running,checked:agent?.checked});
+        }
         if(action==='pipeline'){
           const projects=listPlans(wid);
           const staging=projects.find(p=>p.plan.app===plan.app+'-staging'&&p.plan.repository===plan.repository&&p.plan.vps===plan.vps);
@@ -499,7 +528,7 @@ const server = createServer(async (req, res) => {
           }catch(e){db.exec('ROLLBACK');throw e}
           return json(res,201,{id});
         }
-        if(action==='commits')return json(res,200,{commits:await github.commits(wid,plan.repository,branch)});
+        if(action==='commits')return json(res,200,{commits:projectGit.get(row)?(await projectGit.inspect(row,branch)).commits:await github.commits(wid,plan.repository,branch)});
         if(action==='env-template'){
           const result=await github.source(wid,plan.repository,target.branch,'env-template',policy.read(row.id,environment).root);
           return json(res,200,result);
@@ -612,17 +641,19 @@ const server = createServer(async (req, res) => {
           if (!status.ready) throw new Error('Verify ownership and routing in Domains before deploying.');
         }
         if(input.operation==='build-check'&&!input.selectedCommit)throw Error('Choose a commit first.');
+        const linked=projectGit.get(row);
         if(input.selectedCommit&&(!['build-check','deploy'].includes(input.operation)||input.promote||input.rollback||
-          input.version!==row.version||input.approval!==plan.app||!github.status(workspace.workspaceId).configured))
+          input.version!==row.version||input.approval!==plan.app||(!linked&&!github.status(workspace.workspaceId).configured)))
           throw Error('Refresh the project and confirm a GitHub revision.');
-        if (['deploy','build-check'].includes(input.operation) && github.status(workspace.workspaceId).configured) {
-          const repository = (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
+        if (['deploy','build-check'].includes(input.operation) && (linked||github.status(workspace.workspaceId).configured)) {
+          const revision=linked?await projectGit.inspect(row,input.selectedCommit?input.selectedBranch:plan.environments.find(e=>e.name===input.environment)?.branch):null;
+          const repository=revision?.repo|| (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
-          githubSource = { installationId: repository.installationId, repositoryId: repository.id };
+          githubSource = revision?{...revision.repo,sha:revision.sha,trigger:'Manual'}:{ installationId: repository.installationId, repositoryId: repository.id };
           if(input.selectedCommit){
             if(input.operation==='deploy'&&watches.get(row.id,input.environment))throw Error('Disable automatic deployments before deploying a selected commit.');
-            const commits=await github.commits(workspace.workspaceId,plan.repository,input.selectedBranch);
-            if(!commits.some(c=>c.sha===input.selectedCommit))throw Error('Refresh the recent commits and select again.');
+            const commits=revision?.commits||await github.commits(workspace.workspaceId,plan.repository,input.selectedBranch);
+            if((input.latest&&commits[0]?.sha!==input.selectedCommit)||!commits.some(c=>c.sha===input.selectedCommit))throw Error('Refresh the recent commits and select again.');
             githubSource.sha=input.selectedCommit;
             githubSource.trigger=input.operation==='deploy'?'Manual commit':'Test build';
           }
@@ -723,6 +754,7 @@ const server = createServer(async (req, res) => {
       const changed = db.prepare('UPDATE plans SET config=?,updated_at=?,version=version+1 WHERE workspace_id=? AND id=? AND version=?').run(JSON.stringify(plan), timestamp(), workspace.workspaceId, match[1], Number(input.version));
       if (!changed.changes) return json(res, 409, { error: 'This plan changed. Refresh and try again.' });
       db.prepare('DELETE FROM runtime_policy WHERE plan=? AND env NOT IN (SELECT value FROM json_each(?))').run(match[1],JSON.stringify(plan.environments.map(e=>e.name)));
+      db.prepare("DELETE FROM project_sources WHERE plan=? AND lower(json_extract(source,'$.repository'))<>lower(?)").run(match[1],plan.repository);
       db.prepare('DELETE FROM watches WHERE plan=?').run(match[1]);
       db.prepare("DELETE FROM agent_jobs WHERE plan_id=? AND operation='autoscale' AND status='queued'").run(match[1]);
       db.prepare("UPDATE runtime_policy SET settings=json_set(settings,'$.autoscale',json('false')) WHERE plan=?").run(match[1]);
@@ -736,6 +768,6 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(port, host, () => console.log(`VPS Launchpad at http://${host}:${server.address().port}`));
-function stop() { clearInterval(capacityTimer); clearInterval(watchTimer); clearInterval(schedule);clearInterval(healthTimer); server.close(() => { db.close(); process.exit(0); }); }
+function stop() { clearInterval(stackTimer); clearInterval(capacityTimer); clearInterval(watchTimer); clearInterval(schedule);clearInterval(healthTimer); server.close(() => { db.close(); process.exit(0); }); }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

@@ -193,14 +193,15 @@ export function agentControl(db, serviceSecret) {
           firewall:['Active','Inactive'].includes(report.firewall)?report.firewall:'Unknown'};
         if(Array.isArray(report.services)&&!report.unavailable)
           services=report.services.filter(s=>s&&['System','Docker'].includes(s.kind)&&typeof s.name==='string'&&typeof s.state==='string')
-            .map(({kind,name,state,id,group,detail,ports,managed})=>({
-              kind,name,state,id,group,detail,ports,managed:kind==='Docker'&&managed===true&&/^[a-f0-9]{64}$/.test(id)
+            .map(({kind,name,state,id,group,detail,ports,managed,revision})=>({
+              kind,name,state,id,group,detail,ports,revision:/^[a-f0-9]{40}$/.test(revision)?revision:undefined,managed:kind==='Docker'&&managed===true&&/^[a-f0-9]{64}$/.test(id)
             }));
         if (Array.isArray(data)) stacks = data.filter(s=>s && /^[a-z][a-z0-9-]{0,40}$/.test(s.name)
           && /^release\.[a-zA-Z0-9_-]+$/.test(s.release) && Array.isArray(s.services))
           .map(s=>({name:String(s.name),release:String(s.release),services:s.services.slice(0,80)
             .filter(v=>v && typeof v.name==='string' && typeof v.state==='string' && typeof v.health==='string')
-            .map(({name,state,health})=>({name,state,health}))}));
+            .map(({name,state,health,eligible,container,repository,branch,sha,rollback,suggestion})=>({name,state,health,
+              ...(eligible===true&&/^[a-f0-9]{64}$/.test(container)?{eligible,container,repository,branch,sha,rollback,suggestion}:{})}))}));
       } catch { /* No usable snapshot. */ }
     }
     const samples=db.prepare('SELECT tick,data FROM samples WHERE agent=? ORDER BY tick DESC LIMIT 60').all(agentId)
@@ -209,14 +210,14 @@ export function agentControl(db, serviceSecret) {
       ...job,error:['failed','unknown'].includes(job.status)?result.slice(0,250):''
     }))};
   }
-  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient,kind,source,publicKey,remove,hostname,sources,confirm}) {
+  function stackJob(workspace,agentId,{operation,name,release,container,template,instance,port,credential,recipient,kind,source,publicKey,remove,hostname,sources,confirm},revision) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['access-change','stack-status','stack-redeploy','project-db-start','project-db-stop','project-db-restart','project-db-backup','project-db-publish','project-db-unpublish','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','database-publish','database-unpublish','database-rotate','template-install'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!(revision && operation==='stack-release') && !['access-change','stack-status','stack-redeploy','project-db-start','project-db-stop','project-db-restart','project-db-backup','project-db-publish','project-db-unpublish','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','database-publish','database-unpublish','database-rotate','template-install'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
-    if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
+    if (['stack-release','stack-redeploy'].includes(operation) && !state.stacks.some(s=>s.name===name && s.release===release))
       throw new Error('Refresh the server before selecting a release.');
     const service=operation.startsWith('service-');
     if(service&&!state.services?.some(s=>s.managed&&s.id===container&&
@@ -291,6 +292,7 @@ export function agentControl(db, serviceSecret) {
       }
     }
     const id=randomUUID(), payload=target?target:grant?grant:dbAction?{instance,...(operation==='database-backup'?{recipient}:{})}:installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
+    if(operation==='stack-release')Object.assign(payload,revision);
     if(installing&&credential!==undefined){
       if(!['postgres','mysql','redis','mongo'].includes(template)||typeof credential!=='string'||!/^[a-f0-9]{64}$/.test(credential))
         throw new Error('Invalid generated database credential.');
@@ -544,5 +546,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { installation,metrics,databaseRead,databaseResult,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { stackState,installation,metrics,databaseRead,databaseResult,consoleJob,consoleResult,cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }

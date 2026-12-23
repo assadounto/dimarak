@@ -1,3 +1,4 @@
+import {StackSource} from "./StackSource";
 import {useState} from "react";
 import {Boxes, RefreshCw} from "lucide-react";
 import {request} from "../../../../packages/ui/Dashboard";
@@ -13,7 +14,7 @@ export function StackProject({agent,link,refresh}:{agent:Agent;link:StackLink;re
   const path="#agents/"+agent.id;
   async function run(action:"scan"|"unlink"|"rebuild"){
     if(action==="unlink"&&!confirm("Remove "+link.name+" from Projects? All VPS services and files will stay in place."))return;
-    if(action==="rebuild"&&(!stack||!confirm("Rebuild "+link.name+" from "+stack.release+" on "+agent.address+"? Services including the dashboard may briefly restart.")))return;
+    if(action==="rebuild"&&(!stack||!confirm("Replace all service images, including GitHub updates? Rebuild "+link.name+" from "+stack.release+" on "+agent.address+"? Services including the dashboard may briefly restart.")))return;
     setBusy(true);fail("");
     try{
       if(action==="unlink"){
@@ -34,9 +35,10 @@ export function StackProject({agent,link,refresh}:{agent:Agent;link:StackLink;re
     </div>
     {error&&<p role="alert">{error}</p>}
     {latest?.status==="failed"&&<p role="alert">Last server job failed. Check the server’s Services page.</p>}
+    <StackSource key={link.id} {...{link,stack,refresh,pending}}/>
     <section className="px-card"><h2>{stack?"Last verified release":"Release at import"}</h2>
       <strong>{stack?.release??link.release}</strong>
-      <p>Deploy new source and change domains with the Launchpad CLI. This project uses the existing Compose configuration.</p>
+      <p>Rebuilding the entire CLI snapshot can replace newer service images. Use the GitHub panel above for individual releases.</p>
       {stack?<button className="button secondary" disabled={busy||pending} onClick={()=>run("rebuild")}>Rebuild this release</button>:
         <p>Refresh services to check whether this VPS allows rebuilds.</p>}
     </section>

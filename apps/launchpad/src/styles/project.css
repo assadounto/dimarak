@@ -239,3 +239,8 @@
   overflow-wrap:anywhere;padding:16px;font:13px/1.65 monospace;background:#101928;color:#e2ecff;border-radius:10px;
 }
 .build-actions {height:86px;overflow:auto;display:grid;align-items:center;justify-items:start}
+
+.stack-commits {max-height:340px;overflow:auto;scrollbar-gutter:stable}
+.stack-commits .px-bar {border-top:var(--px-line);padding:12px 0;flex-wrap:nowrap}
+.stack-commits .px-bar>div {min-width:0;overflow-wrap:anywhere}
+.stack-commits button {flex:none}

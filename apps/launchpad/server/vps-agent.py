@@ -180,6 +180,16 @@ def checked_payload(payload):
     return app, repo, env, email
 
 
+def copy_github_archive(response,output):
+    for _ in range(256):
+        block=response.read(1024*1024)
+        if not block:
+            return
+        output.write(block)
+    if response.read(1):
+        raise ValueError("Source archive too large.")
+
+
 def github_source(repo, branch, config, archive):
     if config.get("scopedToken"):
         headers = {"User-Agent": "Dimarak-VPS-Agent", "Accept": "application/vnd.github+json",
@@ -192,7 +202,7 @@ def github_source(repo, branch, config, archive):
             raise ValueError("GitHub returned an invalid commit.")
         request = urllib.request.Request("https://api.github.com/repos/" + repo + "/tarball/" + commit, headers=headers)
         with opener.open(request, timeout=120) as response, archive.open("wb") as output:
-            shutil.copyfileobj(response, output)
+            copy_github_archive(response,output)
         return commit
     # GitHub CLI handles authenticated API requests for private repositories.
     if config.get("github"):
@@ -215,7 +225,7 @@ def github_source(repo, branch, config, archive):
         raise ValueError("GitHub returned an invalid commit.")
     request = urllib.request.Request("https://api.github.com/repos/" + repo + "/tarball/" + commit, headers=headers)
     with urllib.request.urlopen(request, timeout=120) as response, archive.open("wb") as output:
-        shutil.copyfileobj(response, output)
+        copy_github_archive(response,output)
     return commit
 
 
@@ -289,6 +299,183 @@ def current_release(name):
     return base, dest
 
 
+
+# Source changes use the installed Compose definition and Dockerfile, never a
+# checkout's Compose hooks, volumes, secrets or build privileges.
+def stack_dc(base, dest):
+    cmd = ["docker", "compose", "--env-file", str(base / ".env"), "-p", base.name, "-f", str(dest / "compose.yaml")]
+    if (dest / "stack-override.json").exists():
+        cmd.extend(["-f", str(dest / "stack-override.json")])
+    return cmd
+
+
+def stack_builds(base, dest):
+    spec = json.loads(subprocess.check_output(stack_dc(base, dest)+["config","--format","json"],
+                                              cwd=dest, timeout=45))
+    result = {}
+    for service, item in spec["services"].items():
+        build = item.get("build")
+        if not isinstance(build, dict) or not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}",service):
+            continue
+        if re.search(r"(^|[-_.])(db|database|postgres(ql)?|mysql|redis|mongo(db)?|mariadb|caddy|proxy|traefik|nginx|keycloak|worker-db)([-_.]|$)",service,re.I):
+            continue
+        if base.name=="dimarak" and service not in ("website","emailpad","console","api"):
+            continue
+        if any(item.get(k) for k in ("privileged","devices","cap_add","volumes","volumes_from","configs","secrets",
+                                      "post_start","pre_stop","use_api_socket","pid","ipc","network_mode","container_name")):
+            continue
+        if build.get("args"):
+            continue
+        if set(build)-{"context","dockerfile","target","args","tags"} or build.get("tags"):
+            continue
+        context = Path(build["context"]).resolve()
+        dockerfile = (context/build.get("dockerfile","Dockerfile")).resolve()
+        if not context.is_relative_to(dest) or not dockerfile.is_relative_to(dest) or not dockerfile.is_file():
+            continue
+        if dockerfile.stat().st_uid or dockerfile.stat().st_mode & 0o022:
+            continue
+        image = item.get("image") or base.name+"-"+service
+        if image not in (base.name+"-"+service,base.name+"-"+service+":latest"):
+            continue
+        result[service] = (context, dockerfile, build, image)
+    return result
+
+
+def stack_sources(base,dest,services):
+    builds=stack_builds(base,dest)
+    for row in services:
+        name=row["name"]
+        if name not in builds or row["health"]!="healthy" or row["state"]!="running":
+            continue
+        cid=subprocess.check_output(stack_dc(base,dest)+["ps","-q",name],cwd=dest,text=True,timeout=20).strip()
+        if not re.fullmatch("[a-f0-9]{64}",cid):
+            continue
+        container=json.loads(subprocess.check_output(["docker","inspect",cid],timeout=20))[0]
+        if container.get("Mounts") or container["Config"]["Image"].removesuffix(":latest")!=builds[name][3].removesuffix(":latest"):
+            continue
+        row.update({"eligible":True,"container":cid})
+        labels=container["Config"].get("Labels") or {}
+        repo=labels.get("com.dimarak.repository") or labels.get("org.opencontainers.image.source","")
+        repo=repo.removeprefix("https://github.com/").removesuffix(".git")
+        if base.name=="dimarak":
+            repo="assadounto/dimarak"
+        if not repo:
+            pkg=builds[name][0]/"package.json"
+            if pkg.is_file() and not pkg.is_symlink() and pkg.stat().st_size<512000:
+                with contextlib.suppress(ValueError,AttributeError):
+                    value=json.loads(pkg.read_text()).get("repository","")
+                    if isinstance(value,dict):
+                        value=value.get("url","")
+                    if isinstance(value,str) and re.match(r"^(?:git\+)?https://github\.com/",value):
+                        repo=value.split("github.com/",1)[1].removesuffix(".git")
+                        row["suggestion"]=True
+        if re.fullmatch(r"[\w-]+/[\w.-]+",repo,re.ASCII):
+            row["repository"]=repo
+        sha=labels.get("com.dimarak.commit") or labels.get("org.opencontainers.image.revision","")
+        if re.fullmatch("[a-f0-9]{40}",sha):
+            row["sha"]=sha
+        branch=labels.get("com.dimarak.branch","")
+        if re.fullmatch("[a-zA-Z0-9_./-]{1,200}",branch):
+            row["branch"]=branch
+        record=base/("pad-backup-"+name+".json")
+        if record.is_file():
+            saved=json.loads(record.read_text())
+            if saved["release"]==dest.name and saved["current"]==container["Image"]:
+                row["rollback"]=saved["previous"]
+
+
+def extract_stack(archive, root):
+    import tarfile
+    total=0
+    with tarfile.open(archive,"r:gz") as tar:
+        for count,entry in enumerate(tar):
+            parts=entry.name.split("/")
+            if entry.isdir():
+                continue
+            total+=entry.size
+            if (len(parts)<2 or not entry.isreg() or count>50000 or total>512*1024**2
+                    or any(p in ("",".","..",".git") for p in parts) or "\\" in entry.name):
+                raise ValueError("Unsupported source archive.")
+            if parts[-1] in (".env","app.env",".dockerignore","stack-override.json"):
+                continue
+            target=root.joinpath(*parts[1:])
+            target.parent.mkdir(parents=True,exist_ok=True)
+            with target.open("xb") as out:
+                shutil.copyfileobj(tar.extractfile(entry),out)
+            target.chmod(0o755 if entry.mode&0o111 else 0o644)
+
+
+def stack_switch(base,dest,payload,log):
+    service=payload["service"]
+    rows=stack_report(base.name)["services"]
+    current=next((s for s in rows if s["name"]==service and s.get("eligible")),None)
+    if not current or current["container"]!=payload["container"]:
+        raise ValueError("Service changed.")
+    context,dockerfile,build,image=stack_builds(base,dest)[service]
+    dc=stack_dc(base,dest)
+    def get(*args):
+        return subprocess.check_output(["docker",*args],cwd=dest,timeout=45,text=True).strip()
+    def run(args,timeout=60,**kwargs):
+        subprocess.run(args,cwd=dest,stdout=log,stderr=subprocess.STDOUT,timeout=timeout,check=True,**kwargs)
+    previous=get("inspect","-f","{{.Image}}",current["container"])
+    if previous!=get("image","inspect","-f","{{.Id}}",image):
+        raise ValueError("The active image is not available for recovery.")
+    record=base/("pad-backup-"+service+".json")
+    if payload.get("rollback"):
+        if payload["rollback"]!=current.get("rollback") or not re.fullmatch("sha256:[0-9a-f]{64}",payload["rollback"]):
+            raise ValueError("Invalid rollback.")
+        candidate=payload["rollback"]
+        if get("image","inspect","-f","{{.Id}}",candidate)!=candidate:
+            raise ValueError("Recovery image unavailable.")
+    else:
+        repo,branch,sha=payload["repository"],payload["branch"],payload["sha"]
+        if (not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+",repo) or repo.split("/")[1] in (".","..")
+                or not re.fullmatch("[a-zA-Z0-9_./-]{1,200}",branch) or not re.fullmatch("[a-f0-9]{40}",sha)
+                or (not current.get("suggestion") and current.get("repository",repo).lower()!=repo.lower())):
+            raise ValueError("Invalid or conflicting repository.")
+        with tempfile.TemporaryDirectory(dir=base) as folder:
+            archive=Path(folder)/"source.tar.gz"
+            source=Path(folder)/"tree"
+            if github_source(repo,sha,{"scopedToken":payload.get("githubToken")},archive)!=sha:
+                raise ValueError("Source mismatch.")
+            extract_stack(archive,source)
+            ctx=source/context.relative_to(dest)
+            if not ctx.is_dir() and (source/"Dockerfile").is_file():
+                ctx=source
+            if not ctx.is_dir():
+                raise ValueError("Build context missing.")
+            if (context/".dockerignore").is_file():
+                shutil.copyfile(context/".dockerignore",ctx/".dockerignore")
+            tag=base.name+"-"+service+":pad-"+secrets.token_hex(8)
+            cmd=["docker","build","-f","-","-t",tag]
+            if build.get("target"):
+                cmd.extend(["--target",build["target"]])
+            for key,value in (("repository",repo),("branch",branch),("commit",sha)):
+                cmd.extend(["--label","com.dimarak."+key+"="+value])
+            with dockerfile.open("rb") as df:
+                run(cmd+[str(ctx)],3000,stdin=df)
+            candidate=get("image","inspect","-f","{{.Id}}",tag)
+            if get("image","inspect","-f","{{json .Config.Volumes}}",tag) not in ("null","{}"):
+                raise ValueError("Image declares volumes.")
+    if current_release(base.name)[1]!=dest or get(*dc[1:],"ps","-q",service)!=current["container"]:
+        raise ValueError("Service changed during build.")
+    run(["docker","tag",previous,base.name+"-"+service+":recovery-"+secrets.token_hex(8)])
+    def activate(target):
+        run(["docker","tag",target,image])
+        run(dc+["up","-d","--no-deps","--no-build","--pull","never","--wait","--wait-timeout","240",service],320)
+        cid=get(*dc[1:],"ps","-q",service)
+        if get("inspect","-f","{{.Image}} {{.State.Health.Status}}",cid)!=target+" healthy":
+            raise ValueError("Service unhealthy.")
+    try:
+        activate(candidate)
+        temp=record.with_suffix(".tmp")
+        temp.write_text(json.dumps({"release":dest.name,"previous":previous,"current":candidate}))
+        temp.replace(record)
+    except Exception:
+        activate(previous)
+        raise
+
+
 def stack_report(name):
     _, dest = current_release(name)
     result = subprocess.run(["docker", "ps", "-a", "--filter", "label=com.docker.compose.project=" + name,
@@ -302,6 +489,9 @@ def stack_report(name):
         service, state, status = fields
         health = next((v for v in ("healthy", "unhealthy", "health: starting") if "(" + v + ")" in status), "")
         services.append({"name": service, "state": state, "health": health})
+    if services and (dest/"compose.yaml").stat().st_size:
+        with contextlib.suppress(OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+            stack_sources(dest.parent,dest,services)
     return {"name": name, "release": dest.name, "services": sorted(services, key=lambda s: s["name"])}
 
 
@@ -347,20 +537,24 @@ def discovery_report(root=Path("/opt/apps"), registry=Path("/var/lib/vps-launchp
 
 def service_inventory():
     # Select specific fields only. Docker inspect, arguments and environment can contain secrets.
-    fmt = '{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Ports}}'
+    fmt = '{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Ports}}|{{.Image}}'
     containers = subprocess.check_output(["docker", "ps", "-a", "--no-trunc", "--format", fmt], text=True, timeout=20)
     projects = {p["app"] + "-" + e["name"] for p in discover_projects() for e in p["environments"]}
     items = []
     for line in containers.splitlines():
         fields = line.split("|")
-        if len(fields) != 7:
+        if len(fields) not in (7,8):
             continue
-        cid, name, state, status, project, service, ports = fields
+        cid, name, state, status, project, service, ports = fields[:7]
         if not re.fullmatch("[0-9a-f]{64}", cid):
             continue
         allowed = project in projects and bool(re.fullmatch(r"app(_[2-8])?", service))
         items.append(dict(kind="Docker", id=cid, name=name[:128], state=state, group=project[:80],
                           detail=status[:80], ports=ports[:160], managed=allowed))
+        if allowed and state=="running" and len(fields)==8:
+            match=re.fullmatch(re.escape(project)+r":([0-9a-f]{40})(?:-[A-Za-z0-9._-]+)?",fields[7])
+            if match:
+                items[-1]["revision"]=match.group(1)
     units = subprocess.check_output(["systemctl", "list-units", "--type=service", "--state=running,failed",
                                      "--plain", "--no-legend", "--no-pager", "--full"], timeout=20, text=True)
     for line in units.splitlines():
@@ -1206,7 +1400,7 @@ def stack_operation(job, config):
             return False, "Existing instance, reserved storage or startup failure. Inspect the server before retrying."
         if job["operation"].startswith("service-") and not service_action(job):
             return False, "Service changed or is protected. Refresh the inventory."
-        if job["operation"] == "stack-redeploy":
+        if job["operation"] in ("stack-redeploy","stack-release"):
             name = job["payload"].get("name")
             if name not in approved:
                 return False, "Stack not approved on this server."
@@ -1219,15 +1413,25 @@ def stack_operation(job, config):
                 _, dest = current_release(name)
                 if dest.name != job["payload"].get("release"):
                     return False, "The active release changed. Refresh before redeploying."
-                dc = ["docker", "compose", "--env-file", str(base / ".env"), "-p", name, "-f", "compose.yaml"]
-                if (dest / "stack-override.json").exists():
-                    dc.extend(["-f", "stack-override.json"])
-                with (ROOT / ("job-" + job["id"] + ".log")).open("xb") as log:
-                    for args, limit in [(["config","-q"],60), (["build"],3000),
-                                        (["up","-d","--no-build","--wait","--wait-timeout","300"],400)]:
-                        subprocess.run(dc + args, cwd=dest, check=True, timeout=limit, stdin=subprocess.DEVNULL,
-                                       stdout=log, stderr=subprocess.STDOUT)
-        snapshot = {"stacks": [stack_report(name) for name in approved], "services": []}
+                if job["operation"]=="stack-release":
+                    try:
+                        with (ROOT / ("job-" + job["id"] + ".log")).open("xb") as log:
+                            stack_switch(base,dest,job["payload"],log)
+                    except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
+                        return False,"Release failed. Refresh services and verify health, GitHub access and local image availability before retrying."
+                else:
+                    dc = ["docker", "compose", "--env-file", str(base / ".env"), "-p", name, "-f", "compose.yaml"]
+                    if (dest / "stack-override.json").exists():
+                        dc.extend(["-f", "stack-override.json"])
+                    with (ROOT / ("job-" + job["id"] + ".log")).open("xb") as log:
+                        for args, limit in [(["config","-q"],60), (["build"],3000),
+                                            (["up","-d","--no-build","--wait","--wait-timeout","300"],400)]:
+                            subprocess.run(dc + args, cwd=dest, check=True, timeout=limit, stdin=subprocess.DEVNULL,
+                                           stdout=log, stderr=subprocess.STDOUT)
+        snapshot = {"stacks": [], "services": []}
+        for name in approved:
+            with contextlib.suppress(OSError,ValueError,subprocess.SubprocessError):
+                snapshot["stacks"].append(stack_report(name))
         try:
             items = service_inventory()
             volumes = subprocess.check_output(["docker","volume","ls","--format","{{.Name}}"], timeout=15, text=True)
@@ -1580,7 +1784,7 @@ def execute(job, config):
         return database_read(payload)
     if operation == "console-run":
         return console_run(payload)
-    if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
+    if operation in ("access-change", "stack-status", "stack-redeploy", "stack-release", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
         app, repo, env, _ = checked_payload(payload)
@@ -1697,7 +1901,7 @@ def execute(job, config):
             runtime.update(LAUNCHPAD_CPU=str(cpu), LAUNCHPAD_MEMORY=str(memory))
             archive = directory / "source.tar.gz"
             scoped_token = payload.get("githubToken")
-            source_config = {**config, "scopedToken": scoped_token} if scoped_token else config
+            source_config = {"scopedToken": scoped_token} if scoped_token else ({} if payload.get("publicSource") else config)
             commit = github_source(repo, env["branch"], source_config, archive)
             if payload.get("revision") and payload["revision"] != commit:
                 return False, "The requested Git revision was not returned."
@@ -1839,7 +2043,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "stack-release", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)
