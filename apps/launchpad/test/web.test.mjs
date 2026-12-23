@@ -34,7 +34,7 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   });
   await new Promise(resolve => central.listen(0, '127.0.0.1', resolve));
   t.after(() => central.close());
-  const child = spawn(process.execPath, ['web.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_PATH: ':memory:', DIMARAK_API_URL: `http://127.0.0.1:${central.address().port}`, DIMARAK_SERVICE_SECRET: secret }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['web.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '0', PUBLIC_ORIGIN: 'https://vps.example.com', DATA_PATH: ':memory:', DIMARAK_API_URL: `http://127.0.0.1:${central.address().port}`, DIMARAK_SERVICE_SECRET: secret }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => child.kill());
   const base = await new Promise((resolve, reject) => {
     child.stdout.on('data', chunk => { const url = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]; if (url) resolve(url); });
@@ -55,7 +55,10 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await call('/api/github/register',undefined,'POST',{})).status,401);
   const setup=await call('/api/github/register',a,'POST',{});
   assert.equal(setup.status,200);
-  assert.equal((await setup.json()).manifest.public,false);
+  const {manifest}=await setup.json();
+  assert.equal(manifest.public,false);
+  assert.equal(manifest.url,'https://vps.example.com/');
+  assert.deepEqual(manifest.hook_attributes,{url:'https://vps.example.com/github/events',active:false});
   assert.match((await call('/',a)).headers.get('content-security-policy'),/form-action 'self' https:\/\/github\.com/);
   assert.equal((await call('/api/agents', member, 'POST', { address: '203.0.113.20' })).status, 403);
   assert.equal((await call('/api/agents', a, 'POST', { address: 'invalid address' })).status, 400);

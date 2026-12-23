@@ -49,7 +49,9 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
       manifest: {
         name: 'VPS Pad ' + randomBytes(5).toString('hex'),
         description: 'Allow VPS Pad to read selected repositories and deploy them to your connected server.',
-        url: origin + '/', public: false, hook_attributes: { active: false },
+        url: origin + '/', public: false,
+        // GitHub validates the webhook URL even when delivery is disabled.
+        hook_attributes: { url: origin + '/github/events', active: false },
         redirect_url: origin + '/github/registered', callback_urls: [callback],
         setup_url: origin + '/github/installed', setup_on_update: true,
         default_permissions: { contents: 'read', metadata: 'read' }, default_events: []

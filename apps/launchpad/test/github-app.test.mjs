@@ -75,6 +75,10 @@ test('workspace GitHub App onboarding binds callbacks to the initiating owner se
   const load=()=>githubApp(db,'test-secret',origin,{configuration:null,fetcher});
   const app=load();
   const {state,manifest}=app.register('A','session1');
+  assert.equal(manifest.url,origin+'/');
+  assert.deepEqual(manifest.hook_attributes,{url:origin+'/github/events',active:false});
+  assert.equal(manifest.redirect_url,origin+'/github/registered');
+  assert.equal(manifest.setup_url,origin+'/github/installed');
   assert.deepEqual(manifest.callback_urls,[origin+'/github/callback']);
   assert.deepEqual(manifest.default_permissions,{contents:'read',metadata:'read'});
   assert.equal(manifest.public,false);
