@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
+import { Grid2X2, ChevronDown } from "lucide-react";
 import type { Workspace, Navigation, Session, Product } from "../types/dashboard";
 export type { Workspace } from "../types/dashboard";
-const names = { emailpad: "EmailPad", vpspad: "VPS Launchpad" };
+export const names = { emailpad: "EmailPad", vpspad: "VPS Launchpad" };
 export async function request<T>(url: string, input?: object): Promise<T> {
   const response = await fetch(
     url,
     input
-      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        }
       : undefined,
   );
   const result = await response.json();
@@ -101,7 +106,9 @@ export function Gate({
             </>
           )}
         </div>
-        <h1>{admin ? "Welcome back" : email ? "Connect your workspace" : "Sign in to VPS Launchpad"}</h1>
+        <h1>
+          {admin ? "Welcome back" : email ? "Connect your workspace" : "Sign in to VPS Launchpad"}
+        </h1>
         {admin ? (
           <form
             onSubmit={async (e) => {
@@ -158,33 +165,6 @@ export function usePage(labels: Record<string, string>) {
   }, [labels]);
   return page;
 }
-export function Sidebar({
-  items,
-  page,
-  label,
-}: {
-  items: Record<string, string>;
-  page: string;
-  label: string;
-}) {
-  return (
-    <nav aria-label={label}>
-      <div className="nav-label">{label}</div>
-      {Object.entries(items).map(([key, text]) => (
-        <a
-          key={key}
-          data-page={key}
-          aria-current={key === page ? "page" : undefined}
-          className={key === page ? "active" : ""}
-          href={"#" + key}
-        >
-          <span aria-hidden="true">{text.split(" ")[0]}</span>
-          {text.slice(text.indexOf(" ") + 1)}
-        </a>
-      ))}
-    </nav>
-  );
-}
 export function Heading({
   title,
   description,
@@ -226,7 +206,7 @@ export function AppBar({ product }: { product: Product }) {
   const [data, setData] = useState<Navigation>(),
     [menu, open] = useState<"apps" | "account" | null>(null),
     [status, notify] = useState("");
-  const bar = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const abort = new AbortController();
     fetch("/api/navigation", { signal: abort.signal })
@@ -268,21 +248,16 @@ export function AppBar({ product }: { product: Product }) {
     }
   }
   return (
-    <header id="dimarak-shell" data-app={product} className="dimarak-bar" ref={bar}>
-      <a className="ds-brand" href={link("overview")}>
-        <span className="ds-mark">D</span>
-        <span className="ds-word">dimarak.</span>
-      </a>
-      <span className="ds-divider" />
+    <div id="dimarak-shell" data-app={product} className="dimarak-bar" ref={bar}>
       <div className="ds-switcher">
         <button
+          aria-label="Switch applications"
           className="ds-trigger transition-colors motion-reduce:transition-none"
           aria-expanded={menu === "apps"}
           onClick={() => open(menu === "apps" ? null : "apps")}
         >
-          <span className="ds-grid">▦</span>
-          <span>{names[product]}</span>
-          <span className="ds-chevron">⌄</span>
+          <Grid2X2 size={16} />
+          <ChevronDown size={14} />
         </button>
         <div className="ds-menu" hidden={menu !== "apps"}>
           <strong className="ds-menu-title">Switch application</strong>
@@ -310,8 +285,6 @@ export function AppBar({ product }: { product: Product }) {
           )}
         </div>
       </div>
-      <span className="ds-spacer" />
-      <span className="ds-workspace">{workspace.workspaceName}</span>
       <div className="ds-account">
         <button
           className="ds-avatar"
@@ -337,6 +310,6 @@ export function AppBar({ product }: { product: Product }) {
           </a>
         </div>
       </div>
-    </header>
+    </div>
   );
 }

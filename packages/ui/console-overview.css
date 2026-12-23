@@ -4,7 +4,7 @@
 .summary,
 .space-row,
 .app-tile > span:last-child,
-.guide span,
+.overview-grid .guide span,
 .series {
   display: flex;
   align-items: center;
@@ -197,7 +197,7 @@
   background: linear-gradient(120deg, #15594f, #1a7058);
 }
 .app-tile:before,
-.guide:before {
+.overview-grid .guide:before {
   content: "";
   position: absolute;
   inset: -90% -80% -60% 20%;
@@ -312,7 +312,7 @@
   border-radius: 40px;
   padding: 4px 9px;
 }
-.guide {
+.overview-grid .guide {
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -324,7 +324,7 @@
     linear-gradient(125deg, #142957, #37529b);
   padding: 17px 21px;
 }
-.guide:after {
+.overview-grid .guide:after {
   content: "";
   position: absolute;
   right: 5%;
@@ -335,12 +335,12 @@
   transform: rotate(12deg);
   z-index: -1;
 }
-.guide strong {
+.overview-grid .guide strong {
   font-size: 18px;
   letter-spacing: -0.04em;
   font-weight: 500;
 }
-.guide span {
+.overview-grid .guide span {
   gap: 5px;
   border-radius: 30px;
   background: #0a1633;

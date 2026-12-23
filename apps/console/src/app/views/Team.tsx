@@ -1,4 +1,4 @@
-import { Panel, DataTable } from "../components/Panel";
+import { Panel, DataTable } from "../../../../../packages/ui/Panel";
 import { Mail, Plus } from "lucide-react";
 import type { ConsoleProps } from "../types";
 import { request } from "../request";

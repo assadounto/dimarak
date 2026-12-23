@@ -1,7 +1,7 @@
 import { ArrowUpRight, Plus, UserPlus, Settings2, Layers3 } from "lucide-react";
 import type { ConsoleProps } from "../types";
 import { ProductGrid } from "./ProductCard";
-import { Panel } from "./Panel";
+import { Panel } from "../../../../../packages/ui/Panel";
 import { initials } from "./ui";
 
 type Props = Pick<

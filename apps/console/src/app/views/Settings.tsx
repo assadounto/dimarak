@@ -1,4 +1,4 @@
-import { Panel } from "../components/Panel";
+import { Panel } from "../../../../../packages/ui/Panel";
 import { LogOut, ShieldCheck } from "lucide-react";
 import type { ConsoleProps } from "../types";
 import { request } from "../request";

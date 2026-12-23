@@ -12,7 +12,7 @@ USER node
 CMD ["node","dist/main.js"]
 
 FROM dependencies AS console
-COPY packages/config ./packages/config
+COPY packages ./packages
 COPY apps/console ./apps/console
 ENV NEXT_PUBLIC_SITE_URL=https://dimarak.com/ API_INTERNAL_URL=http://api:4100
 RUN npm run build:console && chown -R node:node apps/console/.next

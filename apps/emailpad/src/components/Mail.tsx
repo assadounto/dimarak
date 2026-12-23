@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Heading, Table, type Workspace } from "../../../../packages/ui/Dashboard";
+import { MailOverview } from "./MailOverview";
 import { Guide } from "./Guide";
 export type Mail = {
   id: string;
@@ -30,7 +31,7 @@ export type Dashboard = {
   incoming: Incoming[];
   inboxes: { id: string; address: string }[];
   counts: Record<string, number>;
-  days: { day: string; count: number }[];
+  days: { day: string; count: number; delivered: number; issues: number }[];
   domains: {
     domain: string;
     dkim: string;
@@ -109,122 +110,6 @@ function MailTable({ rows, open }: { rows: Mail[]; open: Open }) {
     </Table>
   );
 }
-function Activity({ rows }: { rows: Dashboard["days"] }) {
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(Date.now() - (6 - i) * 86400000);
-    return {
-      label: d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
-      count: rows.find((row) => row.day === d.toISOString().slice(0, 10))?.count || 0,
-    };
-  });
-  const max = Math.max(4, ...days.map((d) => d.count));
-  return (
-    <svg
-      viewBox="0 0 620 190"
-      role="img"
-      aria-label="Messages submitted over the last seven days"
-      width="100%"
-      height="190"
-    >
-      {[0, 1, 2, 3, 4].map((i) => (
-        <g key={i}>
-          <line x1="38" y1={15 + i * 35} x2="610" y2={15 + i * 35} stroke="#edf1ed" />
-          <text x="30" y={19 + i * 35} fill="#879388" fontSize="10" textAnchor="end">
-            {Math.round((max * (4 - i)) / 4)}
-          </text>
-        </g>
-      ))}
-      {days.map(({ count, label }, i) => {
-        const x = 58 + i * 80,
-          h = count ? (140 * count) / max : 2;
-        return (
-          <g key={label}>
-            <rect x={x} y={155 - h} width="40" height={h} rx="4" fill="#71a981">
-              <title>{count} messages</title>
-            </rect>
-            <text x={x + 20} y="177" textAnchor="middle" fontSize="11" fill="#748078">
-              {label}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-function Overview({ data, open }: { data: Dashboard; open: Open }) {
-  const count = (status: string) => data.counts[status] || 0;
-  const metrics = [
-    ["Emails submitted", Object.values(data.counts).reduce((a, b) => a + b, 0), "↗", "All time"],
-    ["Delivered", count("delivered"), "✓", "Confirmed delivery"],
-    ["Bounced", count("bounced"), "↶", "Delivery failures"],
-    ["Complaints", count("complained"), "!", "Spam feedback"],
-  ] as const;
-  return (
-    <>
-      {data.mode === "demo" && (
-        <div className="banner">
-          <div>
-            <strong>You’re in a demo workspace</strong>
-            <p>Emails and delivery events are simulated locally. No messages leave this application.</p>
-          </div>
-          <a href="#docs" className="link">
-            Integration guide ↗
-          </a>
-        </div>
-      )}
-      <div className="stats">
-        {metrics.map(([title, value, icon, caption]) => (
-          <article key={title} className="stat">
-            <div className="stat-label">
-              {title}
-              <span className="stat-icon">{icon}</span>
-            </div>
-            <div className="stat-number">{value.toLocaleString()}</div>
-            <small>{caption}</small>
-          </article>
-        ))}
-      </div>
-      <div className="overview-grid">
-        <Panel title="Sending activity" note="Messages submitted in the last 7 days">
-          <Activity rows={data.days} />
-        </Panel>
-        <Panel title="Delivery breakdown" note="Current message status">
-          {[
-            ["Delivered", "delivered"],
-            ["Accepted", "accepted"],
-            ["Delayed", "delayed"],
-            ["Bounced", "bounced"],
-            ["Complaints", "complained"],
-            ["Other", "other"],
-          ].map(([label, status]) => (
-            <div className="status-row" key={status}>
-              <span>
-                <i className={status} />
-                {label}
-              </span>
-              <strong>
-                {status === "other"
-                  ? count("unknown") + count("failed") + count("submitting")
-                  : count(status)}
-              </strong>
-            </div>
-          ))}
-        </Panel>
-      </div>
-      <Panel
-        title="Recent emails"
-        note="Track the latest messages sent through EmailPad."
-        action={
-          <a href="#emails" className="link">
-            View all →
-          </a>
-        }
-      >
-        <MailTable rows={data.messages.slice(0, 5)} open={open} />
-      </Panel>
-    </>
-  );
-}
 export const pages = {
   overview: ["Overview", "Monitor email activity and delivery health.", "send", "Send email"],
   emails: ["Emails", "Inspect transactional emails and their delivery events.", "send", "Send email"],
@@ -259,6 +144,7 @@ export function MailView({
   const [title, description, action, label] = pages[page];
   const owner = !data.integrated || data.workspace?.role === "owner";
   const refresh = <button onClick={() => run("refresh")}>Refresh</button>;
+  if (page === "overview") return <MailOverview data={data} open={open} />;
   return (
     <>
       <Heading title={title} description={description}>
@@ -268,7 +154,6 @@ export function MailView({
           </button>
         )}
       </Heading>
-      {page === "overview" && <Overview data={data} open={open} />}
       {page === "emails" && (
         <article className="panel">
           <div className="filter">

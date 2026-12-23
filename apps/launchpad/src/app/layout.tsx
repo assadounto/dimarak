@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "../styles/globals.css";
 import "../styles/style.css";
+import "../../../../packages/ui/console-shell.css";
+import "../../../../packages/ui/console-overview.css";
 import "../../../../packages/ui/shell.css";
 
 export const metadata: Metadata = { title: "VPS Launchpad | Dimarak" };

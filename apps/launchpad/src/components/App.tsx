@@ -1,11 +1,10 @@
 "use client";
+import { ProductShell } from "../../../../packages/ui/ProductShell";
 
 import { useEffect, useReducer, useState } from "react";
 import {
-  AppBar,
   Gate,
   Heading,
-  Sidebar,
   Table,
   request,
   useDashboard,
@@ -14,14 +13,15 @@ import {
 } from "../../../../packages/ui/Dashboard";
 import { useWorkflows } from "./Workflows";
 import type { Project as Plan } from "./PlanForm";
+import { DeploymentOverview } from "./DeploymentOverview";
 import { Guide } from "./Guide";
 
 const items = {
-  overview: "◫ Overview",
-  projects: "▤ Projects",
-  agents: "▥ VPS servers",
-  github: "⑂ GitHub",
-  guide: "⌘ Setup guide",
+  overview: "Overview",
+  projects: "Projects",
+  agents: "VPS servers",
+  github: "GitHub",
+  guide: "Setup guide",
 };
 
 type Data = { workspace: Workspace; plans: Plan[] };
@@ -73,111 +73,38 @@ function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
     </Table>
   );
 }
-function Projects({ plans, owner, overview }: { plans: Plan[]; owner: boolean; overview: boolean }) {
-  const metrics = [
-    ["▣", "Project plans", plans.length, ""],
-    ["▥", "VPS addresses", new Set(plans.map(({ plan }) => plan.vps + ":" + plan.sshPort)).size, "blue"],
-    ["⌘", "Environments", plans.reduce((n, p) => n + p.plan.environments.length, 0), "violet"],
-  ] as const;
+function Projects({
+  plans,
+  owner,
+  overview,
+}: {
+  plans: Plan[];
+  owner: boolean;
+  overview: boolean;
+}) {
+  if (overview) return <DeploymentOverview plans={plans} owner={owner} />;
   return (
     <>
-      <Heading
-        title={overview ? "Overview" : "Projects"}
-        description={
-          overview
-            ? "Plan and deploy your GitHub applications to a VPS you control."
-            : "Manage your workspace deployment plans."
-        }
-      >
+      <Heading title="Projects" description="Manage your workspace deployment plans.">
         {owner && (
           <>
-            {!overview && (
-              <button data-action="import" className="button secondary">
-                Import from server
-              </button>
-            )}
+            <button data-action="import" className="button secondary">
+              Import from server
+            </button>
             <button className="button primary" data-action="create">
               ＋ Create project
             </button>
           </>
         )}
       </Heading>
-      {overview && (
-        <>
-          <div className="welcome">
-            <div>
-              <h2>Your deployment workspace</h2>
-              <p>
-                Connect your VPS agent and deploy production and development environments from this
-                console.
-              </p>
-              <a href="#guide" className="text-link">
-                How to deploy →
-              </a>
-            </div>
-            <div className="welcome-side">
-              <span className="server-icon">▥</span>
-              <div>
-                <strong>Bring your own VPS</strong>
-                <small>Ubuntu or Debian · Docker · HTTPS</small>
-              </div>
-            </div>
-          </div>
-          <div className="metrics">
-            {metrics.map(([icon, title, value, color]) => (
-              <article key={title}>
-                <span className={"metric-icon " + color}>{icon}</span>
-                <div>
-                  <small>{title}</small>
-                  <strong>{value}</strong>
-                </div>
-              </article>
-            ))}
-          </div>
-        </>
-      )}
       <section className="panel">
         <div className="panel-heading">
-          {overview ? (
-            <>
-              <div>
-                <h2>Recent projects</h2>
-                <p>Deployment plans saved in this workspace.</p>
-              </div>
-              <a href="#projects" className="text-link">
-                View all projects →
-              </a>
-            </>
-          ) : (
-            <h2>
-              Project plans <span className="count">{plans.length}</span>
-            </h2>
-          )}
+          <h2>
+            Project plans <span className="count">{plans.length}</span>
+          </h2>
         </div>
-        <Plans plans={overview ? plans.slice(0, 5) : plans} owner={owner} />
+        <Plans plans={plans} owner={owner} />
       </section>
-      {overview && (
-        <section className="panel">
-          <div className="panel-heading">
-            <h2>Get started</h2>
-          </div>
-          <div className="steps">
-            {[
-              ["Create a deployment plan", "Set the repository, VPS, domains and services."],
-              ["Connect your VPS", "Install the agent using the one-time enrollment token."],
-              ["Deploy your app", "Run checks, deploy and view status and logs in project details."],
-            ].map(([title, text], i) => (
-              <div key={title}>
-                <span>{i + 1}</span>
-                <div>
-                  <strong>{title}</strong>
-                  <p>{text}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </>
   );
 }
@@ -298,8 +225,8 @@ function Integration({ agents, owner }: { agents: boolean; owner: boolean }) {
           <>
             <h2>Administrator setup</h2>
             <p>
-              Create a GitHub App with read-only Contents and Metadata permissions. Set the callback URL
-              to <code>{location.origin}/github/callback</code>. Follow WEB-DEPLOYMENT.md to add
+              Create a GitHub App with read-only Contents and Metadata permissions. Set the callback
+              URL to <code>{location.origin}/github/callback</code>. Follow WEB-DEPLOYMENT.md to add
               credentials.
             </p>
           </>
@@ -318,7 +245,9 @@ function Integration({ agents, owner }: { agents: boolean; owner: boolean }) {
                       </div>
                     ))
                   : "No repositories available yet.")}
-            <p>Install the app on your account and grant access to repositories you want to deploy.</p>
+            <p>
+              Install the app on your account and grant access to repositories you want to deploy.
+            </p>
           </>
         )}
       </section>
@@ -338,58 +267,44 @@ export default function Launchpad() {
         <Gate product="vpspad" session={session} error={error} refresh={refresh} />
       ) : (
         <>
-          <div id="shell" className="shell" onClick={onClick}>
-            <AppBar product="vpspad" />
-            <aside className="sidebar">
-              <div className="workspace-label">WORKSPACE</div>
-              <div className="workspace">
-                <span className="workspace-icon">▦</span>
-                <div>
-                  <strong>{data.workspace.workspaceName}</strong>
-                  <small>Workspace {owner ? "owner" : "member"}</small>
+          <ProductShell
+            product="vpspad"
+            items={items}
+            page={page}
+            workspace={data.workspace}
+            integrated
+            mode="Developer preview"
+            refresh={refresh}
+            onClick={onClick}
+          >
+            <div className="content">
+              {notice && (
+                <div id="notice" className="notice" role="status">
+                  {notice}
                 </div>
-              </div>
-              <Sidebar label="DEPLOYMENT" page={page} items={items} />
-              <div className="sidebar-footer">
-                <span className="dot" />
-                <div>
-                  <strong>Bring your own VPS</strong>
-                  <small>Launchpad CLI · SSH</small>
-                </div>
-              </div>
-            </aside>
-            <main className="main">
-              <div className="breadcrumb">
-                VPS Launchpad <span>›</span> <strong>{items[page].slice(2)}</strong>
-              </div>
-              <div className="content">
-                {notice && (
-                  <div id="notice" className="notice" role="status">
-                    {notice}
-                  </div>
+              )}
+              {error && <p role="alert">{error}</p>}
+              <section id="view" aria-live="polite">
+                {page === "guide" ? (
+                  <>
+                    <Heading
+                      title="Setup guide"
+                      description="Connect a VPS and deploy from the Dimarak console."
+                    />
+                    <Guide />
+                  </>
+                ) : page === "github" || page === "agents" ? (
+                  <Integration key={page + revision} agents={page === "agents"} owner={owner} />
+                ) : (
+                  <Projects plans={data.plans} owner={owner} overview={page === "overview"} />
                 )}
-                {error && <p role="alert">{error}</p>}
-                <section id="view" aria-live="polite">
-                  {page === "guide" ? (
-                    <>
-                      <Heading
-                        title="Setup guide"
-                        description="Connect a VPS and deploy from the Dimarak console."
-                      />
-                      <Guide />
-                    </>
-                  ) : page === "github" || page === "agents" ? (
-                    <Integration key={page + revision} agents={page === "agents"} owner={owner} />
-                  ) : (
-                    <Projects plans={data.plans} owner={owner} overview={page === "overview"} />
-                  )}
-                </section>
-              </div>
-              <footer>
-                © 2026 Dimarak Software &amp; Electronics <span>VPS Launchpad · Developer preview</span>
-              </footer>
-            </main>
-          </div>
+              </section>
+            </div>
+            <footer>
+              © 2026 Dimarak Software &amp; Electronics{" "}
+              <span>VPS Launchpad · Developer preview</span>
+            </footer>
+          </ProductShell>
           {modal}
         </>
       )}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Building2, LayoutGrid, Users } from "lucide-react";
-import { Metric } from "../components/Metric";
-import { Panel } from "../components/Panel";
+import { Metric } from "../../../../../packages/ui/Metric";
+import { Panel } from "../../../../../packages/ui/Panel";
 import { ActivityList } from "../components/ui";
 import { ActivityChart } from "../components/ActivityChart";
 import { AppBreakdown } from "../components/AppBreakdown";

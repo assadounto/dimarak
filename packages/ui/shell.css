@@ -1,64 +1,561 @@
-.dimarak-bar[hidden],.dimarak-bar [hidden]{display:none!important}
-.dimarak-bar{height:60px;display:flex;align-items:center;gap:16px;background:#142635;color:#e9f1f7;padding:0 22px;position:sticky;top:0;z-index:30;box-shadow:0 2px 5px #10253620;font-family:Inter,Geist,"Segoe UI",Arial,sans-serif;font-size:14px}
-.dimarak-bar *{box-sizing:border-box}
-.shell>.dimarak-bar{grid-column:1/-1}
-#shell:has(>.dimarak-bar:not([hidden])){grid-template-rows:60px 1fr}
-#shell:has(>.dimarak-bar:not([hidden]))>.sidebar{top:60px;height:calc(100vh - 60px)}
-#shell:has(>.dimarak-bar:not([hidden])) .back-link{display:none}
-.dimarak-bar .ds-brand{display:flex;align-items:center;gap:9px;color:#fff;text-decoration:none}
-.ds-mark{display:grid;place-items:center;width:33px;height:33px;border-radius:8px;background:linear-gradient(145deg,#3bd0be,#148c9b);color:#092f3c;font-size:23px;font-weight:800;letter-spacing:-2px}
-.ds-word{font-size:25px;letter-spacing:-1.3px;font-weight:750}
-.ds-divider{width:1px;height:25px;background:#476071}
-.ds-switcher,.ds-account{position:relative}
-.dimarak-bar button{font:inherit;cursor:pointer}
-.dimarak-bar .ds-trigger{display:flex;align-items:center;gap:8px;border:0;border-radius:6px;background:transparent;color:#e4edf4;padding:9px 8px;font-weight:650}
-.dimarak-bar .ds-trigger:hover,.dimarak-bar .ds-trigger[aria-expanded=true]{background:#293e4f}
-.ds-grid{font-size:20px;color:#72d2ce;line-height:1}
-.ds-chevron{font-size:17px;color:#a9becb}
-.ds-spacer{flex:1}
-.ds-workspace{color:#c6d5df;font-size:12px;border:1px solid #405667;padding:5px 10px;border-radius:20px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dimarak-bar .ds-avatar{border:0;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#355367;color:white;font-size:12px;font-weight:700;padding:0}
-.ds-menu{position:absolute;top:44px;left:0;width:265px;padding:9px;background:#fff;border:1px solid #dbe5eb;border-radius:10px;box-shadow:0 14px 35px #152f4430;color:#263b4b;z-index:40}
-.ds-account-menu{left:auto;right:0}
-.ds-menu-title,.ds-menu-sub{display:block;padding:0 9px}
-.ds-menu-title{font-size:14px;padding-top:6px}
-.ds-menu-sub{font-size:12px;color:#64798a;padding-bottom:12px;overflow-wrap:anywhere}
-.dimarak-bar .ds-item{width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:9px;border:0;border-radius:6px;background:transparent;color:#344b5c;text-decoration:none;font-size:13px;font-weight:600}
-.dimarak-bar .ds-item:hover{background:#edf5f6}
-.dimarak-bar .ds-item:disabled{opacity:1;cursor:default;background:#f1f6f7;color:#537381}
-.ds-item-icon{display:grid;place-items:center;width:29px;height:29px;border-radius:6px;background:#e4f1f2;color:#217989;font-size:17px}
-.ds-item-name{flex:1}
-.ds-current{font-size:10px;color:#5d7885}
-.ds-feedback{font-size:12px;color:#586d7a;padding:5px 9px}
-.dimarak-bar :focus-visible{outline:2px solid #45c8c0;outline-offset:2px}
-@media(max-width:700px){.dimarak-bar{height:56px;padding:0 12px;gap:9px}.ds-word,.ds-workspace{display:none}.ds-menu{left:-43px;width:245px}.ds-account-menu{left:auto;right:0}}
-@media(max-width:700px){#shell:has(>.dimarak-bar:not([hidden]))>.sidebar{position:static;height:auto}}
-body:has(#dimarak-shell[data-app=emailpad]){--green:#157492;--ink:#20303e;--muted:#687d8d;--border:#dbe3eb;--wash:#e8f3f4;background:#f6f8fa;color:#20303e}
-body:has(#dimarak-shell[data-app=emailpad]) .sidebar,
-body:has(#dimarak-shell[data-app=emailpad]) .topbar{background:#fff;border-color:#dbe3eb}
-body:has(#dimarak-shell[data-app=emailpad]) .sidebar nav a.active{background:#e5f2f4;color:#176b80}
-body:has(#dimarak-shell[data-app=emailpad]) .primary,
-body:has(#dimarak-shell[data-app=emailpad]) .logo{background:#157492;border-color:#157492;color:#fff}
-body:has(#dimarak-shell[data-app=emailpad]) .panel,
-body:has(#dimarak-shell[data-app=emailpad]) .stat{border-color:#dbe3eb;box-shadow:0 2px 8px #18384b08}
-body:has(#dimarak-shell[data-app=emailpad]) .link{color:#176b80}
+/* The product builds load Tailwind utilities without its base reset. */
+:where(.product-shell) :where(button) {
+  appearance: none;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+:where(.product-shell) :where(ul, h1, h2, h3, p) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.product-shell .overview-grid ul {
+  list-style: none;
+  margin: 0;
+}
+.product-shell .distribution ul {
+  padding: 0;
+}
+.product-shell .overview-head h1 {
+  margin: 0;
+}
+.product-shell .overview-head p {
+  margin-bottom: 0;
+}
+.product-shell .overview-grid h2 {
+  margin: 0;
+}
+.product-shell .header-right svg,
+.product-shell .sidebar svg {
+  flex-shrink: 0;
+}
+.product-shell .rail-brand .fold {
+  color: var(--ink);
+}
+.product-shell .page-finder button {
+  background: var(--soft);
+  color: var(--ink);
+  padding: 8px;
+  border-radius: 10px;
+}
+body:has(.product-shell) .danger {
+  background: #fee9ea;
+  color: #a42438;
+  border-color: transparent;
+}
+body:has(.product-shell) .secret {
+  background: var(--soft);
+  color: var(--ink);
+}
+body:has(.product-shell) .error {
+  color: var(--ink);
+}
+.view-skeleton {
+  padding: 20px 0;
+  display: grid;
+  gap: 14px;
+}
+.view-skeleton i {
+  display: block;
+  height: 16px;
+  border-radius: 5px;
+  background: #e1e7ed;
+  animation: dimarak-pulse 1.3s ease-in-out infinite;
+}
+.view-skeleton i:first-child {
+  width: 32%;
+  height: 26px;
+}
+.view-skeleton i:nth-child(2) {
+  width: 57%;
+}
+.view-skeleton i:last-child {
+  height: 110px;
+  background: #eaeef2;
+  border: 1px solid #d1d9e0;
+}
+@keyframes dimarak-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-skeleton i {
+    animation: none;
+  }
+}
 
-/* Shared light console header */
-.dimarak-bar{background:#fff;color:#1f2328;border-bottom:1px solid #d1d9e0;box-shadow:0 1px 2px #1f23280a}
-.dimarak-bar .ds-brand,.dimarak-bar .ds-trigger{color:#1f2328}
-.ds-divider{background:#d1d9e0}
-.ds-grid,.ds-chevron{color:#59636e}
-.dimarak-bar .ds-trigger:hover,.dimarak-bar .ds-trigger[aria-expanded=true]{background:#eaeef2}
-.ds-workspace{color:#59636e;background:#f6f8fa;border-color:#d1d9e0}
-.dimarak-bar .ds-avatar{background:#ddf4ff;color:#0969da;border:1px solid #b6e3ff}
-.ds-menu{border-color:#d1d9e0;border-radius:8px;box-shadow:0 8px 24px #1f232826}
-.dimarak-bar .ds-item:hover{background:#f6f8fa}
-.dimarak-bar .ds-item:disabled{background:#ddf4ff;color:#0550ae}
-.ds-item-icon{background:#ddf4ff;color:#0969da}
-.view-skeleton{padding:20px 0;display:grid;gap:14px}
-.view-skeleton i{display:block;height:16px;border-radius:5px;background:#e1e7ed;animation:dimarak-pulse 1.3s ease-in-out infinite}
-.view-skeleton i:first-child{width:32%;height:26px}
-.view-skeleton i:nth-child(2){width:57%}
-.view-skeleton i:last-child{height:110px;background:#eaeef2;border:1px solid #d1d9e0}
-@keyframes dimarak-pulse{50%{opacity:.45}}
-@media(prefers-reduced-motion:reduce){.view-skeleton i{animation:none}}
+@font-face {
+  font-family: BodyText;
+  src: url(/body.woff2) format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+body:has(.product-shell) {
+  --border: var(--line);
+  --wash: var(--soft);
+  --green: var(--blue);
+  font:
+    14px/1.5 BodyText,
+    sans-serif;
+}
+.product-shell
+  :is(
+    .rail-brand a,
+    .header-right,
+    .dimarak-bar,
+    .ds-trigger,
+    .ds-item,
+    .feed-row,
+    .resource,
+    .stat-line,
+    .panel-heading,
+    .page-finder > div,
+    .page-finder a
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.product-shell .rail-brand a {
+  color: var(--ink);
+  font-size: clamp(15px, 1.2vw, 21px);
+  font-weight: 680;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.rail-brand a svg {
+  color: var(--accent);
+}
+.product-shell .workspace-select {
+  min-height: 57px;
+}
+.product-shell .heading {
+  margin-top: 27px;
+  flex-wrap: wrap;
+}
+.product-shell .overview-head h1 {
+  font-size: clamp(26px, 2vw, 36px);
+}
+.product-shell .panel-heading,
+.stat-line,
+.page-finder a {
+  justify-content: space-between;
+}
+.product-shell .panel-heading {
+  margin-bottom: 14px;
+}
+.product-shell .panel-heading p {
+  font-size: 12px;
+}
+.product-shell .product-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.product-shell .app-tile {
+  justify-content: space-between;
+  color: white;
+}
+.product-shell .app-tile > svg {
+  position: absolute;
+  top: 17px;
+  right: 12px;
+}
+.product-shell .product-icon {
+  display: grid;
+  place-items: center;
+}
+.product-shell .overview-grid .guide:after {
+  background-image: url(/rocket.svg);
+}
+.product-shell .shortcuts :is(a, button) {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink);
+}
+.product-shell .feed-row {
+  width: 100%;
+  padding: 12px 0;
+  text-align: left;
+  min-width: 0;
+  color: var(--ink);
+}
+.feed-row > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.feed-row strong,
+.feed-row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-row strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+.feed-row small {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.feed-row:hover strong,
+.resource:hover {
+  color: var(--blue);
+}
+.product-shell .resource {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--blue);
+  font-size: 13px;
+}
+.resource svg:last-child {
+  margin-left: auto;
+}
+.stat-line {
+  font-size: 13px;
+  text-transform: capitalize;
+  padding: 5px 0;
+  color: var(--muted);
+}
+.stat-line strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.first-use {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 210px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.first-use strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.first-use > svg {
+  color: var(--blue);
+  margin-bottom: 5px;
+}
+.product-shell .badge {
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 22px;
+  padding: 4px 8px;
+}
+.dimarak-bar [hidden] {
+  display: none;
+}
+.ds-switcher,
+.ds-account {
+  position: relative;
+}
+.product-shell .ds-trigger,
+.ds-avatar {
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  height: 42px;
+  padding: 0 13px;
+}
+.ds-avatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  padding: 0;
+  background: linear-gradient(140deg, #9b7eea, #374caa);
+  color: #fff;
+  font-weight: 600;
+}
+.ds-menu {
+  position: absolute;
+  top: 50px;
+  right: 0;
+  width: 268px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 12px 28px #02091935;
+  z-index: 16;
+}
+.ds-menu-title,
+.ds-menu-sub {
+  display: block;
+  padding: 4px 10px;
+  overflow-wrap: anywhere;
+}
+.ds-menu-sub,
+.ds-current,
+.ds-feedback {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ds-item,
+.page-finder a {
+  border-radius: 10px;
+  padding: 10px;
+  width: 100%;
+  text-align: left;
+}
+.ds-item:hover,
+.page-finder a:hover,
+.product-shell .ds-trigger:hover {
+  background: var(--soft);
+}
+.ds-item:disabled {
+  color: var(--blue);
+}
+.ds-item-name {
+  flex: 1;
+}
+.product-shell .page-finder {
+  padding: 16px;
+  width: min(480px, 92vw);
+}
+.page-finder > div {
+  margin-bottom: 10px;
+}
+.page-finder input {
+  flex: 1;
+  min-width: 0;
+}
+body:has(.product-shell)
+  :is(
+    dialog,
+    input:not([type="checkbox"]),
+    select,
+    textarea,
+    .panel,
+    .filter,
+    .repo-controls,
+    .environment,
+    .domain-card
+  ) {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+body:has(.product-shell) :is(dialog, .panel, .filter, .domain-card) {
+  border-radius: 18px;
+}
+body:has(.product-shell) dialog {
+  margin: auto;
+  max-height: 90dvh;
+  overflow: auto;
+}
+body:has(.product-shell) dialog::backdrop {
+  background: #01081ab0;
+  backdrop-filter: blur(5px);
+}
+body:has(.product-shell)
+  :is(
+    .button:not(.primary, .link, .danger),
+    .filter button,
+    .form-actions button:not(.primary, .danger),
+    .status-row button:not(.primary, .link),
+    .dialog-actions button:not(.primary, .danger),
+    .count,
+    .chip,
+    .empty-icon,
+    .detail-grid > div,
+    .incoming-body,
+    th
+  ) {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: var(--line);
+}
+body:has(.product-shell)
+  :is(
+    .table td,
+    td,
+    th,
+    .dialog-actions,
+    .form-actions,
+    .status-row,
+    .command-list > div,
+    .records,
+    .panel-title,
+    .detail-grid,
+    footer
+  ) {
+  border-color: var(--line);
+  color: var(--muted);
+}
+body:has(.product-shell)
+  :is(
+    td:first-child,
+    td strong,
+    label,
+    legend,
+    .empty strong,
+    .heading h1,
+    .domain-info h3,
+    dialog h2,
+    dialog h3
+  ) {
+  color: var(--ink);
+}
+body:has(.product-shell) :is(.link, .text-link, .button.link, .portal-link) {
+  color: var(--blue);
+}
+body:has(.product-shell)
+  :is(
+    .muted,
+    .empty p,
+    .heading p,
+    .panel-title p,
+    .domain-info small,
+    .status-row small,
+    .dialog-body p,
+    .modal-body p,
+    .dialog-heading p,
+    .guide p,
+    .detail-grid small
+  ) {
+  color: var(--muted);
+}
+body:has(.product-shell) .primary {
+  background: #5548d0;
+  color: white;
+  border-color: transparent;
+}
+body:has(.product-shell) .primary:hover {
+  background: #4536bd;
+}
+body:has(.product-shell) :is(.notice:not(.error), .badge) {
+  background: var(--selected);
+  color: var(--blue);
+  border-color: transparent;
+}
+body:has(.product-shell) :is(.badge.delivered, .badge.active, .badge.verified) {
+  background: color-mix(in srgb, var(--good) 13%, transparent);
+  color: var(--good);
+}
+body:has(.product-shell) :is(.badge.bounced, .badge.failed, .badge.complained, .badge.revoked) {
+  color: #a82d42;
+  background: #ffe3e8;
+}
+.product-shell .main {
+  min-width: 0;
+}
+.product-shell :is(.content, .main-content) {
+  max-width: 1660px;
+  margin-inline: auto;
+}
+.product-shell footer {
+  margin-top: 20px;
+  padding: 18px 0;
+  font-size: 11px;
+}
+@media (max-width: 960px) {
+  .product-shell .header-right {
+    margin-left: auto;
+  }
+  .product-shell .tools .workspace-directory {
+    grid-row: 1 / span 2;
+  }
+}
+@media (max-width: 700px) {
+  .product-shell .ds-trigger,
+  .ds-avatar {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .product-shell .ds-trigger svg:last-child {
+    display: none;
+  }
+  .product-shell .dimarak-bar {
+    gap: 5px;
+  }
+  .product-shell .ds-menu {
+    position: fixed;
+    top: 64px;
+    right: 12px;
+  }
+  .product-shell .panel-heading,
+  .product-shell footer,
+  .product-shell .panel-title,
+  .product-shell .heading,
+  .product-shell .actions {
+    flex-wrap: wrap;
+  }
+  .product-shell .heading h1 {
+    font-size: 25px;
+  }
+  .product-shell .app-tile {
+    padding: 10px;
+  }
+  .product-shell .shortcuts :is(a, button) {
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .product-shell .header-right,
+  .product-shell .topbar {
+    gap: 4px;
+  }
+  .product-shell .icon-button,
+  .product-shell .global-search {
+    width: 32px;
+  }
+}
+
+@media (max-width: 420px) {
+  .product-shell .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .product-shell .metric {
+    justify-content: center;
+    gap: 4px;
+  }
+  .product-shell .metric-icon {
+    width: 26px;
+    height: 26px;
+    flex: none;
+  }
+  .product-shell .metric-icon svg {
+    width: 15px;
+  }
+  .product-shell .history-body ul {
+    gap: 3px;
+  }
+  .product-shell .series {
+    font-size: 10px;
+    gap: 3px;
+  }
+  .product-shell .history-body li {
+    min-width: 0;
+  }
+  .product-shell .app-ring strong {
+    font-size: 24px;
+  }
+}
+@media (max-width: 360px) {
+  .product-shell .metric {
+    flex-direction: column;
+    text-align: center;
+  }
+  .product-shell .app-ring {
+    width: 55%;
+  }
+  .product-shell .bar small {
+    font-size: 8px;
+  }
+  .product-shell .history-body .series {
+    font-size: 9px;
+  }
+  .product-shell .feed-row .activity-dot {
+    display: none;
+  }
+}
