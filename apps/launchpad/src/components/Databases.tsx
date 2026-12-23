@@ -1,3 +1,4 @@
+import {ProjectDatabases} from "./ProjectDatabases";
 import {useEffect,useState} from "react";
 import {Database,Plus,Copy,Archive,RefreshCw,ShieldCheck,Play,Square,RotateCw} from "lucide-react";
 import {request} from "../../../../packages/ui/Dashboard";
@@ -12,7 +13,7 @@ const engines={
 } as const;
 type Engine=keyof typeof engines;
 export type DatabaseInfo={name:string;engine:Engine;port:number;state:string};
-type Props={agent:Agent;projects:Project[];detected:{name:string;state:string;group?:string}[];online:boolean;refresh:()=>Promise<void>};
+type Props={agent:Agent;projects:Project[];detected:{id?:string;name:string;state:string;group?:string}[];online:boolean;refresh:()=>Promise<void>};
 
 export function Databases({agent,projects,detected,online,refresh}:Props){
   const [creating,create]=useState(false),[engine,select]=useState<Engine>("postgres");
@@ -20,7 +21,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
   const rows=agent.host?.databases,job=agent.history?.[0];
   const pending=["queued","running"].includes(job?.status||"");
   const disabled=busy||pending||!online;
-  const others=detected.filter(s=>!rows?.some(d=>s.group==="pad-market-"+d.name));
+  const others=detected.filter(s=>!agent.host?.projectDatabases?.some(d=>d.id===s.id)&&!rows?.some(d=>s.group==="pad-market-"+d.name));
   useEffect(()=>{
     if(!pending)return;
     const timer=setInterval(()=>void refresh().catch(()=>note("Refresh the inventory to check progress.")),4000);
@@ -47,7 +48,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
   }
   return <div className="px-stack">
     <section className="px-card">
-      <div className="px-bar"><h2><Database size={18}/>Private databases</h2>
+      <div className="px-bar"><h2><Database size={18}/>Marketplace databases</h2>
         <div className="px-row">
           <button className="button secondary" disabled={disabled} onClick={()=>run("stack-status")}><RefreshCw size={15}/>Scan VPS</button>
           <button className="button primary" disabled={disabled||!!uri||rows===undefined} onClick={()=>create(!creating)}><Plus size={15}/>{creating?"Cancel":"New database"}</button>
@@ -55,7 +56,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
       </div>
       <p><ShieldCheck size={15}/> Local ports only. Connect projects in Settings or use an SSH tunnel.</p>
       {rows===undefined&&<p>Scan this VPS with the updated agent to load managed databases.</p>}
-      {rows?.length===0&&!creating&&<p>No managed databases yet. Create PostgreSQL, MySQL, Redis or MongoDB here.</p>}
+      {rows?.length===0&&!creating&&<p>No standalone Marketplace instances. Existing project databases appear separately.</p>}
       {creating&&<form onSubmit={e=>{e.preventDefault();submit(new FormData(e.currentTarget))}}>
         <label>Engine<select value={engine} onChange={e=>select(e.target.value as Engine)}>
           {Object.entries(engines).map(([key,[label]])=><option key={key} value={key}>{label}</option>)}
@@ -72,6 +73,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
       {message&&<p role="status">{message}</p>}
       {job&&<small>Latest server job · {job.operation} · {job.status} {job.error}</small>}
     </section>
+    <ProjectDatabases agent={agent} refresh={refresh}/>
     {rows?.map(d=><section className="px-card" key={d.name}>
       <div className="px-bar"><h2><Database size={18}/>{d.name}</h2><span className={"px-tag "+(d.state==="running"?"positive":"")}>{d.state}</span></div>
       <p>{engines[d.engine][0]} · 127.0.0.1:{d.port} · {d.engine==="redis"?"REDIS_URL":"DATABASE_URL"}</p>
@@ -90,7 +92,7 @@ export function Databases({agent,projects,detected,online,refresh}:Props){
         </form>
       </details>
     </section>)}
-    {!!projects.length&&<section className="px-card"><h2>Connect a project</h2><p>Choose a database in runtime settings, save and redeploy the environment.</p>
+    {!!projects.length&&<section className="px-card"><h2>Project settings</h2><p>Built-in services stay attached. Open settings to view each environment.</p>
       {projects.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id+"/settings"}>{p.plan.app} settings →</a>)}</section>}
     {!!others.length&&<section className="px-card"><h2>Other detected services</h2><p>Read-only · detected by service name</p>
       {others.map(s=><div className="px-bar" key={s.name}><strong>{s.name}</strong><span className="px-tag">{s.state}</span></div>)}</section>}

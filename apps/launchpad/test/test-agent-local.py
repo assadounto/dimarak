@@ -171,3 +171,32 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError as error:
             assert "signed jobs" in str(error)
         sender.assert_called_once_with(args.url,"/agent/enroll",{"token":sample,"automatic":True})
+
+project={"app":"shop","repository":"test/shop","environments":[dict(name=n,postgres=True,redis=True) for n in ("production","development")]}
+ids=[ch*64 for ch in "abcde"]
+lines=[]
+for env in project["environments"]:
+    for service,(engine,vol,path) in agent.PROJECT_ENGINES.items():
+        group="shop-"+env["name"]
+        lines.append("|".join([ids[len(lines)],group,service,engine+":16","running","healthy","volume:"+group+"_"+vol+":"+path+":true;"]))
+def check_rows(extra):
+    with patch.object(agent,"discover_projects",return_value=[project]),patch.object(agent.subprocess,"check_output",side_effect=["\n".join(ids),"","\n".join(lines+extra)]):
+        return agent.project_databases()
+rows=check_rows([])
+assert len(rows)==4
+assert len(check_rows([lines[0].replace(ids[0],ids[4])]))==3
+assert len(check_rows([lines[0].replace("shop-production","unrelated")]))==4
+with patch.object(agent.fcntl,"flock",create=True),patch.object(agent,"project_databases",return_value=rows),patch.object(agent,"open",side_effect=lambda *args: tempfile.TemporaryFile()),patch.object(agent.subprocess,"run") as run,patch.object(agent,"encrypted_dump") as dump:
+    for change in ({"id":"9"*64},{"environment":"staging"},{"volume":"wrong"}):
+        try:
+            agent.project_database_action({"operation":"project-db-restart","payload":{**rows[0],**change}})
+            raise AssertionError("Allowed a mismatched target")
+        except ValueError:
+            pass
+    run.assert_not_called()
+    for row in rows:
+        agent.project_database_action({"operation":"project-db-backup","payload":row})
+        assert dump.call_args.args[0]==row["id"]
+        agent.project_database_action({"operation":"project-db-restart","payload":row})
+        assert run.call_args.args[0]==["docker","restart","--timeout","-1",row["id"]]
+print("Production and development database isolation and mocked backup/restart checks passed")

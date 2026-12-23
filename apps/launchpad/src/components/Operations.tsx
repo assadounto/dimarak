@@ -1,5 +1,6 @@
 import {ImportEnv} from "./ImportEnv";
 import {Pause,Play,RotateCw,Square} from "lucide-react";
+import {ProjectDatabases} from "./ProjectDatabases";
 import {Runtime} from "./Runtime";
 import {Releases} from "./Releases";
 import {Layers3,Globe2,LayoutDashboard,Settings2,Terminal,GitBranch,GitCommitHorizontal,ArrowUpRight,ChevronRight,Box,Server,RefreshCw,ArrowUp,Clock3,Download,Activity,FolderGit2} from "lucide-react";
@@ -62,14 +63,14 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 export function ProjectPage({
-  tab,platformOwner,refreshProject,
+  tab,platformOwner,refreshProject,agent,
   project,
   owner,
   connect,
   edit,
   remove,
 }: {
-  tab?:string; platformOwner:boolean; refreshProject:()=>Promise<void>;
+  agent?:import("./Servers").Agent; tab?:string; platformOwner:boolean; refreshProject:()=>Promise<void>;
   project: Project;
   owner: boolean;
   connect: () => void;
@@ -327,6 +328,7 @@ export function ProjectPage({
           <div className="px-checks">{[["Repository",plan.repository],["Branch",target.branch],["Hostname",destination],["Server",plan.vps],["SSH port",plan.sshPort],["Container port",plan.appPort],["VPS port",target.hostPort],["Health check",target.homepageCheck?"/":"/health"],["Services",(Object.keys(services) as (keyof typeof services)[]).filter(key=>target[key]).map(key=>services[key]).join(", ")||"None"]].map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
           <div className="px-row"><a className="button secondary" href={"/api/plans/"+id+"/export"} download={plan.app+".dimarak-vps.json"}><Download size={15}/>Export plan</a></div>
         </section>
+        {owner&&agent&&<ProjectDatabases key={agent.id+target.name} agent={agent} project={project} environment={target.name} refresh={refreshProject}/>}
         {owner&&<Runtime key={target.name+project.version} project={project} environment={target.name}/>}
         {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}
       </div>

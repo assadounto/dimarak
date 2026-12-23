@@ -68,3 +68,13 @@ const quick=render(<SetupServer {...setupProps}/>);
 assert.match(quick,/Check server identity/);
 assert.doesNotMatch(quick,/type="password"/);
 assert.match(render(<SetupServer {...setupProps} address="app.example.org"/>),/Generate install command/);
+
+import {ProjectDatabases} from "../src/components/ProjectDatabases";
+const dbAgent={...agent,host:{projectDatabases:["production","development"].map(environment=>({
+  app:project.plan.app,repository:project.plan.repository,id:environment,environment,engine:"redis" as const,
+  state:"running",health:"healthy",volume:environment+"_redisdata",sizeKiB:2048
+}))}};
+const dbPanel=render(<ProjectDatabases agent={dbAgent} project={project} environment="production" refresh={options.refresh}/>);
+assert.match(dbPanel,/production_redisdata/);
+assert.match(dbPanel,/2 MiB/);
+assert.doesNotMatch(dbPanel,/development_redisdata/);

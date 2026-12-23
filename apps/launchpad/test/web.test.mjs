@@ -232,6 +232,26 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   const stopped=await polling();
   assert.deepEqual(stopped.payload,{instance:"lab"});
   await complete(stopped);
+  {
+    const existing={app:"shop",environment:"development",repository:"test/shop",id:"d".repeat(64),engine:"redis",volume:"shop-development_redisdata"};
+    await call(stackPath,a,'POST',statusJob);
+    const probe=await polling();
+    await agentCall('/agent/finish',{id:enrolled.id,jobId:probe.id,success:true,result:JSON.stringify({stacks:[stack],ageAvailable:true,
+      projectDatabases:[{...existing,health:'healthy',state:'running',password:secretDb,sizeKiB:1100},
+        {...existing,id:'b'.repeat(64),volume:'shop-production_redisdata',state:'running',health:'healthy'}]})},enrolled.credential);
+    const inventory=await (await call('/api/plans',a)).json();
+    assert.ok(!JSON.stringify(inventory).includes(secretDb));
+    assert.equal(inventory.agents[0].host.projectDatabases.length,1);
+    const action={operation:'project-db-restart',container:existing.id,environment:'production'};
+    assert.equal((await call(stackPath,member,'POST',action)).status,403);
+    assert.equal((await call(stackPath,b,'POST',action)).status,400);
+    assert.equal((await call(stackPath,a,'POST',{...action,container:'b'.repeat(64)})).status,400);
+    assert.equal((await call(stackPath,a,'POST',{...action,operation:'project-db-backup',recipient:'bad'})).status,400);
+    assert.equal((await call(stackPath,a,'POST',action)).status,202);
+    const operation=await polling();
+    assert.deepEqual(operation.payload,existing);
+    await complete(operation);
+  }
   const second=await (await call('/api/agents',a,'POST',{address:'192.0.2.21'})).json();
   const destination=await (await agentCall('/agent/enroll',{token:second.enrollment})).json();
   const migration='/api/agents/'+destination.id+'/infrastructure';

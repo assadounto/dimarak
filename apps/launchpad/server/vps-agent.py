@@ -484,6 +484,84 @@ def database_connection(name, directory):
     return dict(LAUNCHPAD_DB_NAME=name, LAUNCHPAD_DB_ENV=str(directory / "connection.env"))
 
 
+PROJECT_ENGINES = {
+    "db": ("postgres", "pgdata", "/var/lib/postgresql/data"),
+    "redis": ("redis", "redisdata", "/data"),
+}
+
+
+def project_databases(measure=False):
+    """Match existing CLI deployments without reading environment variables or connection files."""
+    projects = {p["app"]+"-"+e["name"]: (p,e) for p in discover_projects() for e in p["environments"]}
+    if not projects:
+        return []
+    fmt = '{{.Id}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{.Config.Image}}|{{.State.Status}}|{{with index .State "Health"}}{{.Status}}{{else}}unknown{{end}}|{{range .Mounts}}{{if eq .Type "volume"}}{{.Type}}:{{.Name}}:{{.Destination}}:{{.RW}};{{end}}{{end}}'
+    ids = set()
+    for service in PROJECT_ENGINES:
+        ids.update(subprocess.check_output(["docker","ps","-aq","--no-trunc","--filter",
+            "label=com.docker.compose.service="+service],text=True,timeout=15).split())
+    if not ids:
+        return []
+    if len(ids)>500 or not all(re.fullmatch("[a-f0-9]{64}",cid) for cid in ids):
+        raise ValueError("Invalid container inventory.")
+    lines = subprocess.check_output(["docker","container","inspect","--format",fmt,*sorted(ids)],text=True,timeout=30).splitlines()
+    rows, seen = {}, set()
+    for line in lines:
+        fields = line.split("|")
+        if len(fields)!=7:
+            continue
+        cid,group,service,image,state,health,mounts = fields
+        if cid not in ids or group not in projects or service not in PROJECT_ENGINES:
+            continue
+        key = (group,service)
+        if key in seen:
+            rows.pop(key,None)
+            continue
+        seen.add(key)
+        p,env = projects[group]
+        engine,suffix,path = PROJECT_ENGINES[service]
+        volume = group+"_"+suffix
+        if (not env.get(engine) or not re.fullmatch(r"(?:docker\.io/(?:library/)?)?"+engine+r":[\w.-]+",image)
+                or "volume:"+volume+":"+path+":true" not in mounts.split(";")):
+            continue
+        rows[key] = dict(id=cid,app=p["app"],repository=p["repository"],environment=env["name"],
+                         engine=engine,state=state,health=health,volume=volume)
+    if measure and rows:
+        paths = {"/var/lib/docker/volumes/"+r["volume"]+"/_data":r for r in rows.values()}
+        safe = [p for p in paths if Path(p).is_dir() and Path(p).resolve()==Path(p)]
+        if safe:
+            with contextlib.suppress(OSError,subprocess.SubprocessError):
+                output = subprocess.run(["du","-skx","--",*safe],capture_output=True,text=True,timeout=8)
+                if output.returncode==0:
+                    for line in output.stdout.splitlines():
+                        size,_,path = line.partition("\t")
+                        if path in paths and size.isdigit():
+                            paths[path]["sizeKiB"] = int(size)
+    return sorted(rows.values(),key=lambda d:(d["app"],d["environment"],d["engine"]))
+
+
+def project_database_action(job):
+    request = job["payload"]
+    action = job["operation"].removeprefix("project-db-")
+    with open("/run/lock/vps-launchpad.lock","a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        found = [row for row in project_databases() if all(row[k]==request.get(k)
+                 for k in ("id","app","repository","environment","engine","volume"))]
+        if len(found)!=1 or (found[0]["state"] not in ("exited","created") if action=="start" else found[0]["state"]!="running"):
+            raise ValueError("Stale or ambiguous project database.")
+        row = found[0]
+        if action in ("start","stop","restart"):
+            flags = [] if action=="start" else ["--timeout","-1"]
+            subprocess.run(["docker",action,*flags,row["id"]],capture_output=True,timeout=300,check=True)
+        elif action=="backup":
+            commands = {"postgres":'pg_dump -U app -Fc app',
+                        "redis":'f=$(mktemp); trap \'rm -f "$f"\' EXIT; redis-cli --rdb "$f" >/dev/null && test -s "$f" && cat "$f"'}
+            encrypted_dump(row["id"],row["engine"],request.get("recipient",""),commands,
+                           "db-"+row["app"]+"-"+row["environment"])
+        else:
+            raise ValueError("Unknown project database action.")
+
+
 def database_action(job):
     payload = job["payload"]
     name = payload["instance"]
@@ -509,21 +587,27 @@ def database_action(job):
             "mongo": 'mongodump --username admin --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db app --archive',
             "redis": 'export REDISCLI_AUTH=$(awk "/^requirepass / {print \\$2}" /config/redis.conf); f=$(mktemp); trap \'rm -f "$f"\' EXIT; redis-cli --rdb "$f" >/dev/null && cat "$f"'
         }
-        folder = ROOT / "backups" / ("database-" + name)
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        target = folder / (time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "." + engine + ".age")
-        with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            encrypted = Path(tmp) / "dump.age"
-            with subprocess.Popen(["docker","exec",ids,"sh","-ec",commands[engine]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as dump:
-                try:
-                    subprocess.run(["age","-r",recipient,"-o",str(encrypted)],stdin=dump.stdout,
-                                   timeout=1500,check=True,stderr=subprocess.DEVNULL)
-                    if dump.wait(timeout=30) or encrypted.stat().st_size < 220:
-                        raise ValueError("Database dump failed.")
-                    os.link(encrypted,target)
-                finally:
-                    if dump.poll() is None:
-                        dump.kill()
+        encrypted_dump(ids,engine,recipient,commands,"database-"+name)
+
+
+def encrypted_dump(ids,engine,recipient,commands,folder_name):
+    if not re.fullmatch("age1[023456789acdefghjklmnpqrstuvwxyz]{58}",recipient) or not shutil.which("age"):
+        raise ValueError("A valid public recipient and age installation are required.")
+    folder = ROOT / "backups" / folder_name
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = folder / (time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "." + engine + ".age")
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        encrypted = Path(tmp) / "dump.age"
+        with subprocess.Popen(["docker","exec",ids,"sh","-ec",commands[engine]], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as dump:
+            try:
+                subprocess.run(["age","-r",recipient,"-o",str(encrypted)],stdin=dump.stdout,
+                               timeout=1500,check=True,stderr=subprocess.DEVNULL)
+                if dump.wait(timeout=30) or encrypted.stat().st_size < 220:
+                    raise ValueError("Database dump failed.")
+                os.link(encrypted,target)
+            finally:
+                if dump.poll() is None:
+                    dump.kill()
 
 
 def install_template(payload):
@@ -682,6 +766,11 @@ def stack_operation(job, config):
                 access_change(job["payload"])
             except (ValueError,OSError,subprocess.SubprocessError):
                 return False, "Access change failed. Check active UFW, overlapping rules and the managed observer account."
+        if job["operation"].startswith("project-db-"):
+            try:
+                project_database_action(job)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return False, "Project database action failed. Refresh services and check the volume, state and backup prerequisites."
         if job["operation"].startswith("database-"):
             database_action(job)
         if job["operation"] == "template-install" and not install_template(job["payload"]):
@@ -716,6 +805,19 @@ def stack_operation(job, config):
             with contextlib.suppress(OSError,ValueError,subprocess.SubprocessError):
                 snapshot["maintenance"] = maintenance()
             snapshot["databases"] = database_inventory(items)
+            snapshot["ageAvailable"] = bool(shutil.which("age"))
+            try:
+                rows = project_databases(measure=True)
+                snapshot["projectDatabases"] = []
+                budget = 44000 - len(json.dumps(snapshot))
+                for row in rows:
+                    budget -= len(json.dumps(row)) + 2
+                    if budget < 0:
+                        snapshot["truncated"] = True
+                        break
+                    snapshot["projectDatabases"].append(row)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                snapshot["databaseScanFailed"] = True
             snapshot["volumes"] = [v[:100] for v in volumes.splitlines()[:50]]
             snapshot["backups"] = backup_names(ROOT/"backups")
             snapshot["reboot"] = Path("/var/run/reboot-required").exists()
@@ -895,7 +997,7 @@ def execute(job, config):
     payload, operation = job["payload"], job["operation"]
     if operation == "console-run":
         return console_run(payload)
-    if operation in ("access-change", "stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
+    if operation in ("access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install"):
         return stack_operation(job, config)
     if operation in ("project-stop", "project-start", "project-restart"):
         app, repo, env, _ = checked_payload(payload)
@@ -1120,7 +1222,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

@@ -764,3 +764,9 @@ select {
 .setup-key code {overflow-wrap:anywhere;user-select:all;font-size:13px}
 .vps-setup .setup-key label {display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;line-height:1.45}
 .vps-setup .setup-key input[type=checkbox] {width:17px;height:17px;margin:2px 0 0;padding:0}
+
+.project-db {display:grid;gap:12px;min-width:0;border-top:1px solid var(--line);padding:16px 0 4px;overflow-wrap:anywhere}
+.project-db .px-row,.project-db .px-bar {flex-wrap:wrap;gap:10px}
+.project-db code {white-space:normal;overflow-wrap:anywhere}
+.project-db summary {cursor:pointer;font-weight:600}
+.project-db form {margin-top:12px;display:grid;gap:12px}

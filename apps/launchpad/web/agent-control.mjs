@@ -108,11 +108,19 @@ export function agentControl(db, serviceSecret) {
           typeof d.name==='string'&&/^[a-z][a-z0-9-]{0,23}$/.test(d.name)&&['postgres','mysql','redis','mongo'].includes(d.engine)&&
           Number.isInteger(d.port)&&d.port>=1024&&d.port<=65535&&typeof d.state==='string')
           .slice(0,80).map(({name,engine,port,state})=>({name,engine,port,state})):undefined;
+        const projectDatabases=Array.isArray(report.projectDatabases)?report.projectDatabases.filter(d=>
+          d&&typeof d.id==='string'&&/^[a-f0-9]{64}$/.test(d.id)&&typeof d.app==='string'&&/^[a-z0-9][a-z0-9-]{0,39}$/.test(d.app)&&
+          typeof d.repository==='string'&&/^[a-z0-9_.-]{1,100}\/[a-z0-9_.-]{1,100}$/i.test(d.repository)&&
+          ['production','development'].includes(d.environment)&&['postgres','redis'].includes(d.engine)&&
+          d.volume===d.app+'-'+d.environment+(d.engine==='redis'?'_redisdata':'_pgdata')&&
+          ['running','exited','created','dead','restarting','paused','removing'].includes(d.state)&&
+          ['healthy','unhealthy','starting','unknown'].includes(d.health))
+          .map(({id,app,repository,environment,engine,state,health,volume,sizeKiB})=>({id,app,repository,environment,engine,state,health,volume,sizeKiB:Number.isSafeInteger(sizeKiB)&&sizeKiB>=0?sizeKiB:undefined})):undefined;
         const maintenance=report.maintenance;
         const grants=Array.isArray(maintenance?.grants)?maintenance.grants.filter(g=>g&&typeof g.id==='string'&&/^[a-f0-9]{16}$/.test(g.id)&&
           ['rule','key'].includes(g.kind)&&isIPv4(g.source)&&typeof g.label==='string')
           .slice(0,40).map(({id,kind,source,label})=>({id,kind,source,label:label.slice(0,64)})):undefined;
-        host={grants,updates:Number.isInteger(maintenance?.updates)?maintenance.updates:undefined,
+        host={projectDatabases,ageAvailable:report.ageAvailable===true,databaseScanFailed:report.databaseScanFailed===true,grants,updates:Number.isInteger(maintenance?.updates)?maintenance.updates:undefined,
           security:Number.isInteger(maintenance?.security)?maintenance.security:undefined,databases,volumes:names(report.volumes),backups:names(report.backups),reboot:report.reboot,
           firewall:['Active','Inactive'].includes(report.firewall)?report.firewall:'Unknown'};
         if(Array.isArray(report.services)&&!report.unavailable)
@@ -137,7 +145,7 @@ export function agentControl(db, serviceSecret) {
     const agent = db.prepare("SELECT * FROM agents WHERE id=? AND workspace_id=? AND auth_hash IS NOT NULL").get(agentId,workspace);
     if (!agent || !agent.last_seen || Date.now()-Date.parse(agent.last_seen)>120000)
       throw new Error('Connect the VPS and wait for it to come online.');
-    if (!['access-change','stack-status','stack-redeploy','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','template-install'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['access-change','stack-status','stack-redeploy','project-db-start','project-db-stop','project-db-restart','project-db-backup','service-start','service-stop','service-restart','database-start','database-restart','database-stop','database-backup','template-install'].includes(operation)) throw new Error('Unsupported operation.');
     const state = stackState(workspace,agentId);
     if (state.history.some(j=>['queued','running'].includes(j.status))) throw new Error('A stack job is already in progress.');
     if (operation==='stack-redeploy' && !state.stacks.some(s=>s.name===name && s.release===release))
@@ -151,11 +159,24 @@ export function agentControl(db, serviceSecret) {
       typeof instance!=='string'||!/^[a-z][a-z0-9-]{0,23}$/.test(instance)||
       !Number.isInteger(port)||port<1024||port>65535))
       throw new Error('Enter a valid template, lowercase instance name and port between 1024 and 65535.');
+    const projectAction=operation.startsWith('project-db-');
+    let target;
+    if(projectAction){
+      const matches=state.host?.projectDatabases?.filter(d=>d.id===container)??[];
+      if(matches.length!==1||!state.checked||Date.now()-Date.parse(state.checked)>300000)
+        throw new Error('Scan the VPS to verify this project database.');
+      const d=matches[0];
+      if(operation==='project-db-start'?!['exited','created'].includes(d.state):d.state!=='running')
+        throw new Error('Refresh the database state before continuing.');
+      if(operation==='project-db-backup'&&!state.host.ageAvailable)throw new Error('Install age on the VPS before backing up.');
+      const {id,app,repository,environment,engine,volume}=d;
+      target={id,app,repository,environment,engine,volume,...(operation==='project-db-backup'?{recipient}:{})};
+    }
     const dbAction=operation.startsWith('database-');
     if(dbAction&&!state.host?.databases?.some(d=>d.name===instance&&
       (operation==='database-start'?['exited','created'].includes(d.state):d.state==='running')))
       throw new Error('Scan the VPS and select an eligible managed database.');
-    if(operation==='database-backup'&&(typeof recipient!=='string'||!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient)))
+    if((operation==='database-backup'||operation==='project-db-backup')&&(typeof recipient!=='string'||!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient)))
       throw new Error('Enter a public age recipient.');
     if(installing&&state.host?.databases?.some(d=>d.port===port||d.name===instance))
       throw new Error('Choose an unused instance name and port.');
@@ -180,7 +201,7 @@ export function agentControl(db, serviceSecret) {
         }
       }
     }
-    const id=randomUUID(), payload=grant?grant:dbAction?{instance,...(operation==='database-backup'?{recipient}:{})}:installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
+    const id=randomUUID(), payload=target?target:grant?grant:dbAction?{instance,...(operation==='database-backup'?{recipient}:{})}:installing?{template,instance,port}:service?{container}:operation==='stack-status'?{}:{name,release};
     if(installing&&credential!==undefined){
       if(!['postgres','mysql','redis','mongo'].includes(template)||typeof credential!=='string'||!/^[a-f0-9]{64}$/.test(credential))
         throw new Error('Invalid generated database credential.');

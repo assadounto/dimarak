@@ -15,7 +15,7 @@ type Stack = { name:string; release:string; services:{ name:string; state:string
 type Job = {operation:string;status:string;created_at:string;error:string};
 export type StackLink={id:string; name:string; release:string; linked:string};
 export type Agent = {links?:StackLink[];id:string; address:string; lastSeen:string|null; pending:boolean;
-  samples?:Sample[];host?:{grants?:Grant[];updates?:number;security?:number;databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
+  samples?:Sample[];host?:{projectDatabases?:import("./ProjectDatabases").ProjectDatabase[];databaseScanFailed?:boolean;ageAvailable?:boolean;grants?:Grant[];updates?:number;security?:number;databases?:DatabaseInfo[];volumes:string[];backups:string[];reboot?:boolean;firewall:string};
   checked?:string;services?:Service[];truncated?:boolean; stacks?:Stack[]; history?:Job[]};
 
 export function serverState(a:Pick<Agent,"lastSeen"|"pending"|"history">){

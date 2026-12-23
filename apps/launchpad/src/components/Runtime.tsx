@@ -20,12 +20,12 @@ export function Runtime({project,environment}:{project:Project;environment:strin
  useEffect(()=>{void submit()},[]);
  return <section className="px-card"><h2><Cpu size={18}/>Runtime and access</h2>
    {data&&<form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
-    <label>Managed database<select name="database" defaultValue={data.database||""}>
-      <option value="">No managed connection</option>
+    <label>Additional Marketplace database<select name="database" defaultValue={data.database||""}>
+      <option value="">None · keep built-in services</option>
       {data.database&&!data.databases?.some(d=>d.name===data.database)&&<option value={data.database}>{data.database} · scan required</option>}
       {data.databases?.map(d=><option key={d.name} value={d.name}>{d.name} · {d.engine} · {d.state}</option>)}
     </select></label>
-    <p>On the next deployment, the app receives DATABASE_URL or REDIS_URL over a private Docker network. Remove any conflicting variable first. Only connect trusted code.</p>
+    <p>Project PostgreSQL and Redis are detected separately. Adding a Marketplace instance supplies DATABASE_URL or REDIS_URL over a private Docker network. Remove any conflicting variable first. Only connect trusted code.</p>
     <label>Private app network<input name="network" placeholder="e.g. storefront" maxLength={24} defaultValue={data.network}/></label>
     <p>Give trusted apps on this VPS the same network name and redeploy each. Peers can reach all listening ports. This app’s internal address is <code>{project.plan.app}-{environment}:{project.plan.appPort}</code>. Leave blank to detach on redeploy.</p>
     <h2>Build settings</h2>
