@@ -62,9 +62,10 @@ const groups = {
     ["Try the demos", "/#products"],
   ],
   Services: [
-    ["Software development", "/services#area-0"],
-    ["Electronics design", "/services#area-1"],
-    ["Connected systems", "/services#area-2"],
+    ["Software development", "/services/software"],
+    ["Electronics design", "/services/electronics"],
+    ["AI for business", "/services/ai"],
+    ["Connected systems", "/services/connected"],
     ["Example projects", "/#use-cases"],
     ["How we work", "/#how"],
   ],

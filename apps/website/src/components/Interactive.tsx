@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { services, type Service } from "../lib/services";
 import { goals, scenarios, contact } from "../lib/content";
 
 const phases=["I’m exploring an idea.","I have a prototype to improve.","I want to update an existing system."];
@@ -61,7 +62,13 @@ export function Brief() {
     const params = new URLSearchParams(location.search),
       project = params.get("project");
     if (project && Object.hasOwn(topics, project)) setTopic(project);
-    if (params.has("goal")) edit([params.has("stage")?phases[Number(params.get("stage"))]:"",goals[Number(params.get("goal"))]?.[2]].filter(Boolean).join(" "));
+    const service = params.get("service");
+    const selected = params.get("case");
+    if (service && Object.hasOwn(services, service) && selected && /^[0-2]$/.test(selected)) {
+      const area = services[service as Service];
+      setTopic(area.topic);
+      edit(area.examples[Number(selected)][7]);
+    } else if (params.has("goal")) edit([params.has("stage")?phases[Number(params.get("stage"))]:"",goals[Number(params.get("goal"))]?.[2]].filter(Boolean).join(" "));
     else if (params.has("example")) edit(scenarios[Number(params.get("example"))]?.[9] ?? "");
   }, []);
   return (

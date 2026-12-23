@@ -1,3 +1,4 @@
+import { services, serviceKeys } from "../lib/services";
 import { ServiceCards } from "./Home";
 import { consoleUrl } from "../lib/content";
 
@@ -16,63 +17,63 @@ export function Services() {
           </p>
         </div>
         <ServiceCards>
-          <a href="/services#area-0" aria-describedby="service-desc-0">
+          <a href="/services/software" aria-describedby="service-desc-0">
             <div className="service-art art-web" aria-hidden="true"></div>
             <h3>Web development</h3>
             <span className="service-caption" id="service-desc-0">
               Build a storefront, booking site or customer portal.
             </span>
           </a>
-          <a href="/services#area-1" aria-describedby="service-desc-1">
+          <a href="/services/electronics" aria-describedby="service-desc-1">
             <div className="service-art art-circuit" aria-hidden="true"></div>
             <h3>Circuit design</h3>
             <span className="service-caption" id="service-desc-1">
               Turn a device idea into a working circuit board.
             </span>
           </a>
-          <a href="/services#area-0" aria-describedby="service-desc-2">
+          <a href="/services/ai" aria-describedby="service-desc-2">
             <div className="service-art art-ai" aria-hidden="true"></div>
             <h3>AI for business</h3>
             <span className="service-caption" id="service-desc-2">
               Extract invoice details or draft replies for review.
             </span>
           </a>
-          <a href="/services#area-2" aria-describedby="service-desc-3">
+          <a href="/services/connected" aria-describedby="service-desc-3">
             <div className="service-art art-automation" aria-hidden="true"></div>
             <h3>Equipment automation</h3>
             <span className="service-caption" id="service-desc-3">
               Control pumps, lighting and machinery with sensors.
             </span>
           </a>
-          <a href="/services#area-0" aria-describedby="service-desc-4">
+          <a href="/services/software" aria-describedby="service-desc-4">
             <div className="service-art art-dashboard" aria-hidden="true"></div>
             <h3>Business dashboards</h3>
             <span className="service-caption" id="service-desc-4">
               Compare sales and stock across all your locations.
             </span>
           </a>
-          <a href="/services#area-2" aria-describedby="service-desc-5">
+          <a href="/services/connected" aria-describedby="service-desc-5">
             <div className="service-art art-monitor" aria-hidden="true"></div>
             <h3>Remote monitoring</h3>
             <span className="service-caption" id="service-desc-5">
               Get an alert when temperature or water levels change.
             </span>
           </a>
-          <a href="/services#area-0" aria-describedby="service-desc-6">
+          <a href="/services/software" aria-describedby="service-desc-6">
             <div className="service-art art-cloud" aria-hidden="true"></div>
             <h3>Cloud deployment</h3>
             <span className="service-caption" id="service-desc-6">
               Move your app to a VPS and plan for higher traffic.
             </span>
           </a>
-          <a href="/services#area-1" aria-describedby="service-desc-7">
+          <a href="/services/electronics" aria-describedby="service-desc-7">
             <div className="service-art art-embedded" aria-hidden="true"></div>
             <h3>Embedded software</h3>
             <span className="service-caption" id="service-desc-7">
               Give devices local controls that work offline.
             </span>
           </a>
-          <a href="/services#area-0" aria-describedby="service-desc-8">
+          <a href="/services/software" aria-describedby="service-desc-8">
             <div className="service-art art-api" aria-hidden="true"></div>
             <h3>APIs & integrations</h3>
             <span className="service-caption" id="service-desc-8">
@@ -170,63 +171,16 @@ export function Expertise() {
     <section className="wrap block" id="expertise">
       <small>Services for companies</small>
       <h2>What we can build for you</h2>
-      <div className="areas">
-        <article>
-          <a href="/contact#brief" id="area-0">
-            <img loading="lazy" src="/assets/engineering.jpg" alt="" />
-            <h3>
-              Software development <span>↗</span>
-            </h3>
-          </a>
-          <p>
-            We build websites, customer portals and dashboards. We can add AI document processing,
-            connect business tools and tune applications for higher traffic.
-          </p>
-          <ul>
-            <li>Web applications</li>
-            <li>Business automation</li>
-            <li>APIs</li>
-            <li>Reporting</li>
-          </ul>
-        </article>
-        <article>
-          <a href="/contact#brief" id="area-1">
-            <img loading="lazy" src="/assets/electronics.jpg" alt="" />
-            <h3>
-              Electronics design <span>↗</span>
-            </h3>
-          </a>
-          <p>
-            Start with what a device needs to sense or control. We work through component choices,
-            circuit design, firmware and prototype testing.
-          </p>
-          <ul>
-            <li>Circuit design</li>
-            <li>Embedded software</li>
-            <li>Sensor integration</li>
-            <li>Prototyping</li>
-          </ul>
-        </article>
-        <article>
-          <a href="/contact#brief" id="area-2">
-            <img loading="lazy" src="/assets/infrastructure.jpg" alt="" />
-            <h3>
-              Connected systems <span>↗</span>
-            </h3>
-          </a>
-          <p>
-            Automate irrigation, lighting or equipment alerts. Connect local controllers to dashboards
-            and plan for outages, manual overrides and missing data.
-          </p>
-          <ul>
-            <li>Device connectivity</li>
-            <li>Data collection</li>
-            <li>Monitoring</li>
-            <li>Notifications</li>
-          </ul>
-        </article>
-      </div>
-    </section>
+      <div className="sv-list">
+          {serviceKeys.map(key=>{
+            const service=services[key];
+            return <a key={key} className="sv-card" href={"/services/"+key} id={"area-"+service.anchor}>
+              <div className={"service-art art-"+service.art} aria-hidden="true"/>
+              <div><h3>{service.name} ↗</h3><p>{service.description}</p></div>
+            </a>;
+          })}
+        </div>
+      </section>
   );
 }
 

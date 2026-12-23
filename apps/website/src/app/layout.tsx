@@ -3,6 +3,7 @@ import "../styles/globals.css";
 import "../styles/site.css";
 import "../styles/home.css";
 import "../styles/products.css";
+import "../styles/services.css";
 
 export const metadata: Metadata = {
   title: { default: "Dimarak", template: "%s | Dimarak" },
