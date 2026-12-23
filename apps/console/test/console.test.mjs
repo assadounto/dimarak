@@ -92,6 +92,21 @@ test("only platform admins and the owner see the admin route", async () => {
   }
 });
 
+test("platform dashboard links to each admin section and fills empty registration dates", async () => {
+  const { Dashboard } = await import("../src/app/views/Admin.tsx");
+  const data = {
+    totals: { accounts: 18, admins: 2, active: 4, workspaces: 21 },
+    apps: [{ slug: "emailpad", name: "EmailPad", available: true, icon: "mail", count: 8 }],
+    recent: [{ ...account, id: "a" }], events: [], growth: []
+  };
+  const html = renderToStaticMarkup(createElement(Dashboard, { data }));
+  for (const section of ["accounts","admins","workspaces","applications","sessions","audit"])
+    assert.ok(html.includes('href="#' + section + '"'));
+  assert.equal(html.match(/new users"/g)?.length, 28);
+  assert.match(html, /EmailPad/);
+  assert.match(html, /No admin activity yet/);
+});
+
 test("workspace members cannot edit the workspace name", async () => {
   const { Settings } = await import("../src/app/views/Settings.tsx");
   const html = renderToStaticMarkup(

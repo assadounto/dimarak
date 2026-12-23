@@ -122,26 +122,61 @@ export class Accounts {
     });
   }
 
-  async adminDirectory(actor: Account, search = "", page = "1") {
+  async adminDirectory(actor: Account, search = "", page = "1", view = "accounts") {
     if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
     if (typeof search !== "string" || search.length > 254 || typeof page !== "string" || !/^[1-9]\d{0,5}$/.test(page))
       throw new BadRequestException("Invalid search or page.");
+    const params = [search.trim(), (Number(page)-1)*25];
+    const paginate = (rows: Record<string,unknown>[]) => ({ items: rows.slice(0,25), more: rows.length>25 });
+    if (view === "workspaces") {
+      return paginate(await this.db.query(`SELECT w.id,w.name,w.created_at,
+        (SELECT string_agg(a.email,', ' ORDER BY a.email) FROM memberships m JOIN accounts a ON m.account_id=a.id
+          WHERE m.workspace_id=w.id AND m.role='owner') AS owners,
+        (SELECT count(*)::int FROM memberships m WHERE m.workspace_id=w.id) AS members,
+        (SELECT count(*)::int FROM invitations i WHERE i.workspace_id=w.id AND i.accepted_at IS NULL AND i.expires_at>now()) AS pending,
+        (SELECT array_agg(slug ORDER BY slug) FROM applications WHERE workspace_id=w.id) AS apps
+        FROM workspaces w WHERE strpos(lower(w.name),lower($1))>0 OR EXISTS
+          (SELECT FROM memberships m JOIN accounts a ON a.id=m.account_id WHERE m.workspace_id=w.id
+            AND m.role='owner' AND strpos(lower(a.email),lower($1))>0)
+        ORDER BY w.created_at DESC,w.id LIMIT 26 OFFSET $2`, params));
+    }
+    const audit = (limit:number) => this.db.query(`SELECT e.id,e.created_at,e.action,a.email AS actor,t.email AS target
+        FROM platform_audit e JOIN accounts a ON a.id=e.actor_id JOIN accounts t ON t.id=e.target_id
+        WHERE strpos(lower(concat_ws(' ',a.email,t.email,e.action)),lower($1))>0
+        ORDER BY e.id DESC LIMIT $3 OFFSET $2`,[...params,limit]);
+    if (view === "audit") return paginate(await audit(26));
+    if (!["overview","applications","accounts","admins","sessions"].includes(view))
+      throw new BadRequestException("Unknown admin section.");
     const [totals] = await this.db.query(`SELECT count(*)::int AS accounts,
       count(*) FILTER (WHERE platform_role <> 'user')::int AS admins,
       (SELECT count(*)::int FROM workspaces) AS workspaces,
       (SELECT count(DISTINCT account_id)::int FROM sessions WHERE expires_at>now()) AS active
       FROM accounts`);
+    if (view === "overview" || view === "applications") {
+      const enabled = await this.db.query<{slug:string; count:number; latest:Date}>(`
+        SELECT slug,count(*)::int AS count,max(created_at) AS latest FROM applications GROUP BY slug`);
+      const apps = products.map(({slug,name,category,icon,available,connected,stage}) => {
+        const usage = enabled.find(row=>row.slug===slug);
+        return {slug,name,category,icon,available,connected,stage,count:usage?.count ?? 0,latest:usage?.latest ?? null};
+      });
+      if (view === "applications") return {totals, apps};
+      const growth = await this.db.query(`SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS day,
+        count(*)::int AS count FROM accounts WHERE created_at >=
+        ((now() AT TIME ZONE 'UTC')::date - 29) AT TIME ZONE 'UTC' GROUP BY 1 ORDER BY 1`);
+      const recent = await this.db.query("SELECT id,name,email,created_at FROM accounts ORDER BY created_at DESC,id LIMIT 5");
+      return {totals,apps,growth,recent,events:await audit(5)};
+    }
     const rows = await this.db.query(`SELECT a.id,a.email,a.name,a.platform_role AS role,a.created_at,
       a.issuer=$3 AS eligible,
       (SELECT count(*)::int FROM memberships m WHERE m.account_id=a.id) AS workspaces,
-      (SELECT count(*)::int FROM sessions s WHERE s.account_id=a.id AND expires_at>now()) AS sessions
-      FROM accounts a WHERE strpos(lower(a.email),lower($1))>0 OR strpos(lower(a.name),lower($1))>0
+      s.sessions,s.latest,s.expires
+      FROM accounts a CROSS JOIN LATERAL (SELECT count(*)::int AS sessions,max(created_at) AS latest,
+        max(expires_at) AS expires FROM sessions WHERE account_id=a.id AND expires_at>now()) s
+      WHERE (strpos(lower(a.email),lower($1))>0 OR strpos(lower(a.name),lower($1))>0)
+        AND ($4<>'admins' OR a.platform_role<>'user') AND ($4<>'sessions' OR s.sessions>0)
       ORDER BY (a.platform_role='owner') DESC,(a.platform_role='admin') DESC,a.created_at DESC,a.id
-      LIMIT 26 OFFSET $2`, [search.trim(), (Number(page)-1)*25, actor.issuer]);
-    const events = await this.db.query(`SELECT e.id,e.created_at,e.action,a.email AS actor,t.email AS target
-      FROM platform_audit e JOIN accounts a ON a.id=e.actor_id JOIN accounts t ON t.id=e.target_id
-      ORDER BY e.id DESC LIMIT 20`);
-    return { totals, users: rows.slice(0,25), more: rows.length>25, events };
+      LIMIT 26 OFFSET $2`, [...params, actor.issuer, view]);
+    return { totals, users: rows.slice(0,25), more: rows.length>25, events: view === "accounts" ? await audit(20) : [] };
   }
 
   async administer(actor: Account, id: string, action: unknown) {

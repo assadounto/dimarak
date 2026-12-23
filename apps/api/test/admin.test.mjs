@@ -28,6 +28,17 @@ test("verified owner, platform permissions, session revocation and audit history
   await service.administer(owner, member.id, "grant");
   const admin = await service.session(token);
   const directory = await service.adminDirectory(admin,"MEMBER@");
+  const report = (view,q="") => service.adminDirectory(admin,q,"1",view);
+  const overview = await report("overview");
+  assert.equal(overview.growth[0].count,6);
+  assert.equal(overview.recent.length,5);
+  assert.equal((await report("workspaces","member@")).items[0].members,1);
+  assert.equal((await report("admins")).users.length,2);
+  assert.equal((await report("sessions")).users.length,1);
+  assert.equal((await report("audit","granted")).items.length,1);
+  assert.equal((await report("applications")).apps.some(app=>"secretKey" in app),false);
+  await assert.rejects(report("unknown"), /Unknown admin/);
+  await assert.rejects(service.adminDirectory(user,"","1","workspaces"), /Admin access/);
   assert.equal(directory.users.length,1);
   assert.equal(directory.totals.admins,2);
   assert.equal(directory.users[0].role,"admin");

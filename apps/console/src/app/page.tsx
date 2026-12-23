@@ -13,7 +13,6 @@ import { Workspaces } from "./views/Workspaces";
 import { Team } from "./views/Team";
 import { Settings } from "./views/Settings";
 import { Help } from "./views/Help";
-import { Admin } from "./views/Admin";
 import { ConsoleDialog } from "./components/ConsoleDialog";
 import { ConsoleNavigation, type ActiveMenu } from "./components/ConsoleNavigation";
 
@@ -88,8 +87,7 @@ export default function Home() {
   }
   useEffect(() => {
     const raw = window.location.hash.slice(1);
-    if (window.location.pathname === "/admin") setView("admin");
-    else if (nav.some((item) => item.id === raw) || raw === "help") setView(raw as View);
+    if (nav.some((item) => item.id === raw) || raw === "help") setView(raw as View);
     setInviteToken(new URLSearchParams(window.location.search).get("invite") || "");
     void init();
     const handle = () => {
@@ -133,10 +131,6 @@ export default function Home() {
     }
   }, [data]);
   function navigate(next: View) {
-    if (window.location.pathname === "/admin") {
-      window.location.assign("/#" + next);
-      return;
-    }
     window.scrollTo(0, 0);
     setView(next);
     window.location.hash = next;
@@ -292,7 +286,6 @@ export default function Home() {
             </div>
           )}
           {view === "overview" && <Overview {...shared} />}
-          {view === "admin" && <Admin account={account} />}
           {view === "apps" && (
             <Catalog
               {...shared}

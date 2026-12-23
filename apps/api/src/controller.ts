@@ -134,8 +134,8 @@ export class PlatformController {
     res.setHeader("Set-Cookie", sessionCookie("", 0));
     return { redirect: mode === "oidc" ? await this.oidc.logoutUrl() : null };
   }
-  @Get("admin") async admin(@Req() req: Request, @Query("q") q?: string, @Query("page") page?: string) {
-    return this.accounts.adminDirectory(await this.user(req), q, page);
+  @Get("admin") async admin(@Req() req: Request, @Query("q") q?: string, @Query("page") page?: string, @Query("view") view?: string) {
+    return this.accounts.adminDirectory(await this.user(req), q, page, view);
   }
   @Post("admin/accounts/:id") async administer(@Req() req: Request, @Param("id") id: string, @Body() body: unknown) {
     const actor = await this.user(req);
