@@ -15,6 +15,28 @@ export function rollbackCommit(jobs,id,plan,name){
   if(!sha)throw new Error('Choose a successful release of this project and environment.');
   return sha;
 }
+export function promotionCandidates(projects,id,plan,environment,history){
+  if(environment!=='production')return [];
+  const staging=plan.app.endsWith('-staging');
+  const base=staging?plan.app.slice(0,-8):plan.app;
+  const candidates=[];
+  for(const project of projects){
+    const source=project.plan;
+    if(source.repository!==plan.repository||source.vps!==plan.vps)continue;
+    const from=source.app===base&&(staging||project.id===id)?'development':
+      !staging&&source.app===base+'-staging'?'production':null;
+    if(!from||!source.environments.some(e=>e.name===from))continue;
+    const jobs=history(project.id);
+    const job=jobs.find(j=>j.operation==='deploy'&&j.environment===from&&j.status==='succeeded');
+    if(!job)continue;
+    try{
+      const sha=rollbackCommit(jobs,job.id,source,from);
+      candidates.push({id:job.id,source:project.id,stage:from==='development'?'Development':'Staging',app:source.app,sha,date:job.finished_at});
+    }catch{/* No verified revision available. */}
+  }
+  return candidates;
+}
+
 export function automation(db,github,queue){
   db.exec(`CREATE TABLE IF NOT EXISTS watches(plan TEXT,env TEXT,repo INTEGER,branch TEXT,sha TEXT,checked TEXT,error TEXT,
     PRIMARY KEY(plan,env),FOREIGN KEY(plan) REFERENCES plans(id) ON DELETE CASCADE)`);

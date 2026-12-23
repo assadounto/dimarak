@@ -207,6 +207,16 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   const stopped=await polling();
   assert.deepEqual(stopped.payload,{instance:"lab"});
   await complete(stopped);
+  const stages='/api/plans/'+internal.id+'/releases';
+  const createStage={action:'stage',version:1,environment:'production'};
+  assert.equal((await call(stages,member,'POST',createStage)).status,403);
+  const stageId=(await (await call(stages,a,'POST',createStage)).json()).id;
+  assert.ok(stageId);
+  assert.equal((await call(stages,a,'POST',createStage)).status,400);
+  const pipeline=await (await call(stages,a,'POST',{...createStage,action:'pipeline'})).json();
+  assert.equal(pipeline.staging,stageId);
+  assert.deepEqual(pipeline.candidates,[]);
+  assert.equal((await call('/api/plans/'+stageId,a,'DELETE',{version:1})).status,200);
   const pathJobs='/api/plans/'+internal.id+'/jobs';
   const submit=body=>call(pathJobs,a,'POST',{environment:'production',...body});
   const pendingId=(await (await deploy()).json()).id;

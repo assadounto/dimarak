@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {automation,buildProfile,rollbackCommit} from '../web/releases.mjs';
+import {automation,buildProfile,rollbackCommit,promotionCandidates} from '../web/releases.mjs';
 import {agentControl} from '../web/agent-control.mjs';
 
 const target={name:'production',branch:'vps-preview',hostPort:13000,domain:'xonbay-web.deploy.dimarak.com'};
@@ -102,4 +102,17 @@ test('monitor deduplicates simulated outages, scopes dashboard reports and sends
  assert.equal(mail.length,2);assert.equal(mail[1].text,'Healthy');
  policy.save('x','production',{...settings,monitor:false});
  assert.deepEqual(healthCheck.list('w'),[]);db.close();
+});
+
+test('promotion is scoped to matching development and staging successes',()=>{
+ const app={...plan,environments:[target,{...target,name:'development'}]};
+ const stage={...plan,app:app.app+'-staging'};
+ const projects=[{id:'a',plan:app},{id:'b',plan:stage}];
+ const job={operation:'deploy',status:'succeeded',result:'Deployed commit '+'b'.repeat(40),repository:app.repository};
+ const history=id=>[{...job,id,app:id==='a'?app.app:stage.app,environment:id==='a'?'development':'production'}];
+ assert.deepEqual(promotionCandidates(projects,'a',app,'production',history).map(c=>c.stage),['Development','Staging']);
+ assert.deepEqual(promotionCandidates(projects,'b',stage,'production',history).map(c=>c.stage),['Development']);
+ assert.deepEqual(promotionCandidates(projects,'a',app,'development',history),[]);
+ assert.deepEqual(promotionCandidates(projects,'a',{...app,repository:'elsewhere/repo'},'production',history),[]);
+ assert.deepEqual(promotionCandidates(projects,'a',app,'production',id=>[{...history(id)[0],status:'failed'}]),[]);
 });

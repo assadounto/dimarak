@@ -1,3 +1,4 @@
+import {Pipeline} from "./Pipeline";
 import {useEffect,useState} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project,Plan} from "./PlanForm";
@@ -20,7 +21,7 @@ export function Releases({project,target,shared}:{project:Project;target:Target;
     }catch(e){fail((e as Error).message)}finally{if(action!=="status")wait(false)}
   }
   useEffect(()=>{void action("status");const t=setInterval(()=>void action("status"),90000);return()=>clearInterval(t)},[project.version]);
-  return <section className="px-card">
+  return <><section className="px-card">
     <div className="px-bar"><h2>GitHub automation</h2><span className="px-tag">{watch?"On":"Manual"}</span></div>
     <p>Check {target.branch} every 90 seconds and deploy the latest new commit. Editing the plan disables tracking.</p>
     {watch&&<p>Last seen {watch.sha.slice(0,7)} · {new Date(watch.checked).toLocaleString()} {watch.error}</p>}
@@ -32,5 +33,5 @@ export function Releases({project,target,shared}:{project:Project;target:Target;
       <div className="option-group"><label><input type="checkbox" checked={expire} onChange={e=>setExpire(e.target.checked)}/><span>Remove route and stop preview when PR closes</span><small>Checks every five minutes with GitHub read access. Editing or redeploying the preview keeps it online. Files are retained.</small></label></div>
       <button className="button secondary" disabled={busy}>Create preview</button></form></>}
     {error&&<p role="alert">{error}</p>}
-  </section>
+  </section>{target.name==="production"&&<Pipeline project={project} automatic={!!watch}/>}</>;
 }

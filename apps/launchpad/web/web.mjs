@@ -1,6 +1,6 @@
 import {monitor} from './monitor.mjs';
 import {policies} from './policy.mjs';
-import { automation,buildProfile,rollbackCommit } from './releases.mjs';
+import { automation,buildProfile,rollbackCommit,promotionCandidates } from './releases.mjs';
 import { providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serve } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
@@ -380,6 +380,29 @@ const server = createServer(async (req, res) => {
         const {environment,action,pr,version,expire}=await readBody(req);
         const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===environment);
         if(!target||row.version!==version)throw new Error('Refresh your project and try again.');
+        if(action==='pipeline'){
+          const projects=listPlans(wid);
+          const staging=projects.find(p=>p.plan.app===plan.app+'-staging'&&p.plan.repository===plan.repository&&p.plan.vps===plan.vps);
+          return json(res,200,{staging:staging?.id,candidates:promotionCandidates(projects,row.id,plan,environment,id=>agents.jobs(wid,id))});
+        }
+        if(action==='stage'){
+          if(environment!=='production'||plan.app.endsWith('-staging')||plan.app.length>32)throw new Error('Use a production project with a name up to 32 characters.');
+          const projects=listPlans(wid),app=plan.app+'-staging';
+          if(projects.some(p=>p.plan.app===app&&p.plan.vps===plan.vps))throw new Error('A staging project with that name already exists.');
+          const used=new Set(projects.filter(p=>p.plan.vps===plan.vps).flatMap(p=>p.plan.environments.map(e=>e.hostPort)));
+          let hostPort=23000;
+          while(used.has(hostPort))hostPort++;
+          const stage=normalizeWebPlan({...plan,app,environments:[{name:'production',internal:true,hostPort,branch:target.branch,homepageCheck:true}]});
+          const id=randomUUID(),date=timestamp(),build=policy.read(row.id,environment);
+          validateRoutes(stage,id,workspace);
+          db.exec('BEGIN IMMEDIATE');
+          try{
+            db.prepare('INSERT INTO plans(id,workspace_id,config,created_at,updated_at) VALUES(?,?,?,?,?)').run(id,wid,JSON.stringify(stage),date,date);
+            policy.save(id,'production',{root:build.root,script:build.script,cpu:0,memory:0,operation:'off',hour:0,minute:0,privateProject:true});
+            db.exec('COMMIT');
+          }catch(e){db.exec('ROLLBACK');throw e}
+          return json(res,201,{id});
+        }
         if(action==='inspect'){
           const {files,pkg,sha}=await github.source(wid,plan.repository,target.branch,true,policy.read(row.id,environment).root);
           const profile=buildProfile(files,pkg),script=policy.read(row.id,environment).script;
@@ -490,12 +513,21 @@ const server = createServer(async (req, res) => {
           const repository = (await github.repositories(workspace.workspaceId)).find(r => r.fullName.toLowerCase() === plan.repository.toLowerCase());
           if (!repository) throw new Error('Connect and select a repository accessible to the Dimarak GitHub App.');
           githubSource = { installationId: repository.installationId, repositoryId: repository.id };
+          if(input.promote){
+            const wid=workspace.workspaceId;
+            const candidate=promotionCandidates(listPlans(wid),row.id,plan,input.environment,id=>agents.jobs(wid,id)).find(c=>c.id===input.promote);
+            if(!candidate||input.rollback||input.approval!==plan.app||input.sha!==candidate.sha||input.version!==row.version)
+              throw new Error('Refresh the pipeline and approve a current successful release.');
+            if(watches.get(row.id,input.environment))throw new Error('Disable automatic deployments on the destination before promoting.');
+            githubSource.sha=candidate.sha;
+            githubSource.trigger='Approved from '+candidate.stage+' · '+candidate.app;
+          }
           if(input.rollback){
             githubSource.sha=rollbackCommit(agents.jobs(workspace.workspaceId,row.id),input.rollback,plan,input.environment);
             githubSource.trigger='Rollback';
           }
         }
-        if(input.rollback&&!githubSource)throw new Error('Connect GitHub before restoring a release.');
+        if((input.promote||input.rollback)&&!githubSource)throw new Error('Connect GitHub before restoring a release.');
         if(pendingRoute(row.id)||getPlan(workspace.workspaceId,row.id)?.version!==row.version)throw new Error('Refresh after routing changes finish.');
         const id = agents.queue(workspace.workspaceId, row.id, plan, input.operation, input.environment, input.email, input, githubSource);
         return json(res, 202, { id });
