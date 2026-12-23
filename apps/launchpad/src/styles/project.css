@@ -150,6 +150,9 @@
 .host-strips b {margin-left:auto;font-weight:600;color:var(--ink)}
 .host-track {height:6px;border-radius:6px;background:var(--soft);margin-top:10px}
 .host-track i {display:block;height:100%;border-radius:inherit;background:var(--hue)}
+.inventory-item .service-name {color:var(--ink);font-weight:400}
+.inventory-item .service-name>div {min-width:0;overflow-wrap:anywhere}
+.project-page input[type="file"] {max-width:100%;min-width:0}
 .host-event,.service-name,.host-info {display:flex;align-items:center;gap:12px;min-width:0;font-size:14px}
 .host-event {padding-bottom:12px;border-bottom:var(--px-line);flex-wrap:wrap}
 .host-event .px-tag {margin-left:auto}

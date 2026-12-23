@@ -1,4 +1,9 @@
 export function validatePolicy(input){
+  const {root='',script=''}=input;
+  if(typeof root!=='string'||root.length>180||root&&!root.split('/').every(p=>/^[a-zA-Z0-9_@-][a-zA-Z0-9_@.-]*$/.test(p)))
+    throw new Error('Use a relative directory such as apps/web.');
+  if(typeof script!=='string'||script&&!/^[A-Za-z0-9_][A-Za-z0-9_:.\-]{0,79}$/.test(script))
+    throw new Error('Enter a package script name such as build:prod.');
   const {cpu,memory,operation,minute,hour,recipient,privateProject}=input;
   if(!Number.isInteger(memory)||memory!==0&&(memory<128||memory>65536)||
       !Number.isInteger(cpu)||cpu<0||cpu>64)throw new Error('Choose 1–64 CPUs and 128–65536 MiB, or zero for no limit.');
@@ -6,7 +11,7 @@ export function validatePolicy(input){
      !Number.isInteger(hour)||hour< -1||hour>23)throw new Error('Choose a valid UTC schedule.');
   if(operation==='backup'&&!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient||''))throw new Error('A public age backup recipient is required.');
   if(operation==='cleanup'&&hour===-1)throw new Error('Choose a daily hour for image cleanup.');
-  return {monitor:input.monitor===true,email:input.email||'',cpu,memory,operation,minute,hour,recipient:operation==='backup'?recipient:'',privateProject:privateProject===true};
+  return {root,script,monitor:input.monitor===true,email:input.email||'',cpu,memory,operation,minute,hour,recipient:operation==='backup'?recipient:'',privateProject:privateProject===true};
 }
 
 export function policies(db,agents){

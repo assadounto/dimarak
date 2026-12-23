@@ -107,7 +107,7 @@ async function readBody(req,limit=64000) {
   }
   return JSON.parse(input);
 }
-const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation='routes' AND status IN ('queued','running')").get(id);
+const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('routes','preview-cleanup') AND status IN ('queued','running')").get(id);
 function validateRoutes(plan,id,workspace){
   const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(id).map(row=>JSON.parse(row.config));
   const pending=db.prepare("SELECT payload FROM agent_jobs WHERE operation='routes' AND status IN ('queued','running') AND plan_id<>?").all(id);
@@ -129,6 +129,29 @@ const watches=automation(db,github,async(row,plan,target,{repo,sha},stillEnabled
 });
 const watchTimer=setInterval(()=>watches.tick().catch(()=>console.error('Branch check failed')),90000);
 watchTimer.unref();
+db.exec(`CREATE TABLE IF NOT EXISTS preview_expiry(
+  plan TEXT PRIMARY KEY REFERENCES plans(id) ON DELETE CASCADE, repo INTEGER, pr INTEGER, deployment TEXT)`);
+let checkingPreviews=false;
+async function expirePreviews(){
+  if(checkingPreviews)return;
+  checkingPreviews=true;
+  try{
+    const rows=db.prepare(`SELECT p.*,x.repo,x.pr,x.deployment FROM preview_expiry x JOIN plans p ON p.id=x.plan
+      JOIN agent_jobs j ON j.id=x.deployment WHERE p.version=1 AND j.status='succeeded'`).all();
+    for(const row of rows){
+      try{
+        const plan=JSON.parse(row.config),wid=row.workspace_id;
+        if(await github.pullState(wid,plan.repository,row.pr,row.repo)!=='closed')continue;
+        if(getPlan(wid,row.id)?.version!==1||watches.get(row.id,'production')||
+          db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND (status IN ('queued','running') OR (operation='deploy' AND id<>?))").get(row.id,row.deployment))continue;
+        agents.queue(wid,row.id,plan,'preview-cleanup','production','');
+        db.prepare('DELETE FROM preview_expiry WHERE plan=?').run(row.id);
+      }catch{console.warn('Could not retire preview',row.id)}
+    }
+  }finally{checkingPreviews=false}
+}
+const previewTimer=setInterval(()=>expirePreviews().catch(()=>console.warn('Preview check failed')),300000);
+previewTimer.unref();
 const rowView = row => ({ id: row.id, plan: JSON.parse(row.config), createdAt: row.created_at, updatedAt: row.updated_at, version: row.version });
 const getPlan = (workspaceId, id) => db.prepare('SELECT * FROM plans WHERE workspace_id=? AND id=?').get(workspaceId, id);
 const listPlans = workspaceId => db.prepare('SELECT * FROM plans WHERE workspace_id=? ORDER BY updated_at DESC').all(workspaceId).map(rowView);
@@ -189,8 +212,8 @@ const server = createServer(async (req, res) => {
         return json(res, 200, { job });
       }
       if(path==='/agent/progress'&&typeof input.progress==='string'){
-        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND operation='deploy'").run(input.progress.slice(-12000),input.jobId,agent.id);
-        return json(res,changed.changes?200:409,{accepted:!!changed.changes});
+        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND (operation='deploy' OR (operation='logs' AND json_extract(payload,'$.follow')=1))").run(input.progress.slice(-12000),input.jobId,agent.id);
+        return json(res,changed.changes?200:409,{accepted:!!changed.changes,cancel:!!db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND agent_id=? AND json_extract(payload,'$.cancel')=1").get(input.jobId,agent.id)});
       }
       if (path === '/agent/finish') {
         const accepted = agents.finish(agent, input.jobId, input.success, input.result);
@@ -330,18 +353,24 @@ const server = createServer(async (req, res) => {
       const wid=workspace.workspaceId,row=getPlan(wid,releases[1]);
       if(!row)return json(res,404,{error:'Unknown project.'});
       try{
-        const {environment,action,pr,version}=await readBody(req);
+        const {environment,action,pr,version,expire}=await readBody(req);
         const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===environment);
         if(!target||row.version!==version)throw new Error('Refresh your project and try again.');
         if(action==='inspect'){
-          const {files,pkg,sha}=await github.source(wid,plan.repository,target.branch,true);
-          return json(res,200,{...buildProfile(files,pkg),sha});
+          const {files,pkg,sha}=await github.source(wid,plan.repository,target.branch,true,policy.read(row.id,environment).root);
+          const profile=buildProfile(files,pkg),script=policy.read(row.id,environment).script;
+          if(script)profile.build=files.includes('Dockerfile')?'Clear the script override for Docker':pkg.scripts?.[script]?'Run '+script:'Missing script '+script;
+          return json(res,200,{...profile,sha});
         }
         if(action==='preview'){
           if(!workspace.platformOwner||plan.vps!=='187.7.23.201'||!Number.isSafeInteger(pr)||pr<1||pr>99999999)
             throw new Error('PR previews require a valid pull request on the shared Dimarak server.');
           const ref='refs/pull/'+pr+'/head';
           const {repo,sha}=await github.source(wid,plan.repository,ref);
+          if(expire===true){
+            const state=await github.pullState(wid,plan.repository,pr,repo.id).catch(()=>null);
+            if(state!=='open')throw new Error('Automatic cleanup requires an open PR and GitHub Pull requests read access. Check permissions or disable cleanup.');
+          }
           const app=plan.app.slice(0,20)+'-pr'+pr+'-'+randomBytes(4).toString('hex');
           const domain=app+'.deploy.dimarak.com';
           const all=listPlans(wid);
@@ -356,8 +385,11 @@ const server = createServer(async (req, res) => {
           db.exec('BEGIN IMMEDIATE');
           try{
             db.prepare('INSERT INTO plans(id,workspace_id,config,created_at,updated_at) VALUES(?,?,?,?,?)').run(id,wid,JSON.stringify(preview),date,date);
-            agents.queue(wid,id,preview,'deploy','production','',{},{
+            const build=policy.read(row.id,environment);
+            if(build.root||build.script)policy.save(id,'production',{root:build.root,script:build.script,cpu:0,memory:0,operation:'off',hour:0,minute:0});
+            const deployment=agents.queue(wid,id,preview,'deploy','production','',{},{
               installationId:repo.installationId,repositoryId:repo.id,sha,trigger:'PR #'+pr});
+            if(expire===true)db.prepare('INSERT INTO preview_expiry VALUES(?,?,?,?)').run(id,repo.id,pr,deployment);
             db.exec('COMMIT');
           }catch(e){db.exec('ROLLBACK');throw e;}
           return json(res,202,{id});
@@ -394,7 +426,7 @@ const server = createServer(async (req, res) => {
           if(action==='preview'||action==='dns')return json(res,200,{...status,provider:!!providerFor(workspace.workspaceId,info)});
           if(!status.ready)throw new Error('Verify DNS and ownership first.');
         }
-        if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','routes') AND status IN ('queued','running')").get(row.id))
+        if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','routes','preview-cleanup') AND status IN ('queued','running')").get(row.id))
           throw new Error('Wait for pending changes and refresh the project.');
         validateRoutes(next,row.id,workspace);
         const id=agents.queue(workspace.workspaceId,row.id,next,'routes',environment,'',{version});
@@ -415,6 +447,11 @@ const server = createServer(async (req, res) => {
       try {
         const input = await readBody(req);
         const plan = JSON.parse(row.config);
+        if(input.operation==='cancel'){
+          agents.cancel(workspace.workspaceId,row.id,input.jobId);
+          return json(res,202,{accepted:true});
+        }
+        if(input.operation==='preview-cleanup')throw new Error('Reserved for closed previews.');
         if(input.operation==='routes')throw new Error('Use domain controls.');
         let githubSource;
         if (input.operation === 'deploy' || input.operation === 'scale') {

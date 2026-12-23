@@ -49,5 +49,20 @@ with tempfile.TemporaryDirectory() as folder:
     stop.wait.side_effect=[False,True]
     with patch("builtins.print") as output:
         agent.build_events(path,stop)
-        assert output.call_count==2 and "private-value" not in str(output.call_args_list)
+        assert output.call_count==3 and "private-value" not in str(output.call_args_list)
 print("5 marketplace templates, host samples and filtered build logs passed")
+
+assert agent.env_records([["A","value"],["B",""]]) == "A:dmFsdWU=\nB=\n"
+assert agent.build_options({"root":"apps/ui","script":"build:prod"})["LAUNCHPAD_SOURCE_ROOT"] == "apps/ui"
+for data in [{"root":"../app"},{"root":"/home"},{"root":"ui/../../a"},{"script":"build;id"},{"script":"--help"}]:
+    try:
+        agent.build_options(data)
+        raise AssertionError("Accepted invalid build settings")
+    except ValueError:
+        pass
+with patch("builtins.open", MagicMock()), patch.object(agent.fcntl,"flock",create=True), patch.object(Path,"is_symlink",return_value=False), patch.object(Path,"read_text",return_value="a/b\nexample.com\n12345"), patch.object(agent,"service_inventory",return_value=[
+    dict(managed=True,id="app",group="demo-production",state="running"),
+    dict(managed=False,id="db",group="demo-production",state="running"),
+    dict(managed=True,id="other",group="other-production",state="running")]), patch.object(agent.subprocess,"run") as command:
+    assert agent.project_action("demo","a/b",dict(name="production",domain="example.com",hostPort=12345),"stop")[0]
+    assert command.call_args[0][0] == ["docker","stop","app"]

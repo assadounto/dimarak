@@ -81,7 +81,7 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
       <a className="button secondary" href={"#agents/"+agent.id}>Open server <ChevronRight size={16}/></a>
     </div>
     {owner&&latestSample&&<div className="host-strips">{metrics.map(([key,label,Icon,tint])=>
-      <div key={key} style={{"--hue":tint} as React.CSSProperties}><div className="px-row"><Icon size={16}/>{label}<b>{latestSample[key]}%</b></div>
+      <div key={key} style={{"--hue":tint} as React.CSSProperties}><div className="px-row"><Icon size={16}/>{label}<b>{Number(latestSample[key].toFixed(1))}%</b></div>
         <div className="host-track"><i style={{width:latestSample[key]+"%"}}/></div></div>)}</div>}
     {owner&&<div className="px-bar"><a className="px-link" href={"#agents/"+agent.id+"/services"}><Boxes size={16}/>{agent.services?.filter(s=>s.state==="running").length??"—"} services running</a>
     <small>{latestSample?uptime(latestSample.uptime)+" uptime":"Waiting for measurements"}</small></div>}
@@ -149,7 +149,7 @@ function Trends({samples}:{samples:Sample[]}){
   <div className="host-metrics">{metrics.map(([key,label,Icon,tint])=>
    <section className="px-card host-metric" key={key} style={{"--hue":tint} as React.CSSProperties}>
     <h2><span className="host-glyph"><Icon size={18}/></span>{label}</h2>
-    <div className="host-number">{s[key]}% <small>{key==="cpu"?"utilization":"of "+(key==="memory"?s.memoryGiB:s.diskGiB)+" GiB"}</small></div>
+    <div className="host-number">{Number(s[key].toFixed(1))}% <small>{key==="cpu"?"utilization":"of "+(key==="memory"?s.memoryGiB:s.diskGiB)+" GiB"}</small></div>
     <Plot samples={samples} keys={[key]}/>
    </section>)}</div>
    <section className="px-card host-traffic"><div className="px-bar"><h2><Network size={19}/>Network traffic</h2>

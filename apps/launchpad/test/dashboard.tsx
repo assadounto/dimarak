@@ -28,3 +28,7 @@ for(const tab of ["overview","deployments","domains","logs","settings"]){
 assert.ok(render(<Marketplace {...options}/>).includes("PostgreSQL"));
 assert.ok(!render(<Marketplace {...options} owner={false}/>).includes("Configure"));
 console.log("9 server sections, 5 project tabs and owner/member marketplace views rendered.");
+
+import {parseEnv} from "../src/components/ImportEnv";
+assert.deepEqual(parseEnv("export A='a # b'\r\nB= # literal\nC=\nD=x=y # comment"),[["A","a # b"],["B","# literal"],["C",""],["D","x=y"]]);
+for(const text of ["PORT=80","NODE_ENV=test","A=b\nA=c","invalid line"])assert.throws(()=>parseEnv(text));

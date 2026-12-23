@@ -161,7 +161,7 @@ export function agentControl(db, serviceSecret) {
     if (!row) return false;
     const payload = JSON.parse(row.payload);
     delete payload.sealedValue;
-    const output = row.operation === 'env-set' ? (success === true ? 'Variable saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    const output = ['env-set','env-bulk'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
       if(!plan) throw new Error('Project changed during routing.');
@@ -175,10 +175,19 @@ export function agentControl(db, serviceSecret) {
       db.prepare('UPDATE plans SET config=?,version=version+1,updated_at=? WHERE id=?').run(JSON.stringify(config),now(),row.plan_id);
     }
     return Boolean(db.prepare("UPDATE agent_jobs SET status=?,finished_at=?,result=?,payload=? WHERE id=? AND agent_id=? AND status='running'")
-      .run(success === true ? 'succeeded' : 'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
+      .run(success === true ? 'succeeded' : row.operation==='deploy'&&payload.cancel&&output.startsWith('Cancelled before activation')?'cancelled':'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
+  }
+  function cancel(workspace,plan,id){
+    const changed=db.prepare(`UPDATE agent_jobs SET
+      payload=json_set(payload,'$.cancel',1),
+      finished_at=CASE WHEN status='queued' THEN ? END,
+      status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END
+      WHERE workspace_id=? AND plan_id=? AND operation='deploy' AND id=? AND status IN ('queued','running')`)
+      .run(now(),workspace,plan,id);
+    if(!changed.changes)throw new Error('This deployment is no longer active.');
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['project-start','project-stop','project-restart','preview-cleanup','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -203,7 +212,8 @@ export function agentControl(db, serviceSecret) {
     if(operation==='deploy'&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_policy'").get()){
       const row=db.prepare('SELECT settings FROM runtime_policy WHERE plan=? AND env=?').get(planId,environment);
       if(row){
-        const {cpu,memory}=JSON.parse(row.settings);
+        const {cpu,memory,root,script}=JSON.parse(row.settings);
+        payload.build={root,script};
         payload.limits={cpu,memory};
       }
     }
@@ -229,6 +239,19 @@ export function agentControl(db, serviceSecret) {
         throw new Error('Enter a valid public age recipient.');
       }
       payload.recipient = options.recipient;
+    }
+    if(operation==='env-bulk'){
+      const lines=options.lines;
+      if(!Array.isArray(lines)||!lines.length||lines.length>100||Buffer.byteLength(JSON.stringify(lines))>24000)
+        throw new Error('Import up to 100 variables and 24 KB at once.');
+      const seen=new Set();
+      for(const pair of lines){
+        if(!Array.isArray(pair)||pair.length!==2||typeof pair[0]!=='string'||!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(pair[0])||
+          ['PORT','NODE_ENV'].includes(pair[0])||seen.has(pair[0])||typeof pair[1]!=='string'||pair[1].includes('\0')||Buffer.byteLength(pair[1])>16000)
+          throw new Error('Invalid, reserved or duplicate environment variable.');
+        seen.add(pair[0]);
+      }
+      payload.sealedValue=seal(JSON.stringify(lines));
     }
     if (operation === 'env-set') {
       if (typeof options.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(options.name) ||
@@ -263,8 +286,8 @@ export function agentControl(db, serviceSecret) {
       ) SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs
         WHERE id IN (SELECT id FROM recent UNION SELECT id FROM releases) ORDER BY created_at DESC,rowid DESC`)
       .all(workspace, planId,workspace,planId).map(({payload,...job})=>{
-        const {environment,repository,app,appPort,sourceBranch,trigger}=JSON.parse(payload);
-        return {...job,environment:environment.name,branch:sourceBranch||environment.branch,trigger,domain:environment.domain,
+        const {environment,repository,app,appPort,sourceBranch,trigger,cancel}=JSON.parse(payload);
+        return {...job,cancelling:!!cancel,environment:environment.name,branch:sourceBranch||environment.branch,trigger,domain:environment.domain,
           hostPort:environment.hostPort,appPort,app,repository};
       });
   }
@@ -275,5 +298,5 @@ export function agentControl(db, serviceSecret) {
     if (active) throw new Error('Wait for queued and running jobs to finish before revoking this agent.');
     return Boolean(db.prepare('DELETE FROM agents WHERE workspace_id=? AND id=?').run(workspace, id).changes);
   }
-  return { sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
+  return { cancel, sample, list, stackJob, enroll, redeem, authenticate, poll, finish, queue, jobs, revoke, discover, discovery, signJob: signer.envelope };
 }

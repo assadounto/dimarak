@@ -1,3 +1,5 @@
+import {ImportEnv} from "./ImportEnv";
+import {Pause,Play,RotateCw,Square} from "lucide-react";
 import {Runtime} from "./Runtime";
 import {Releases} from "./Releases";
 import {Layers3,Globe2,LayoutDashboard,Settings2,Terminal,GitBranch,GitCommitHorizontal,ArrowUpRight,ChevronRight,Box,Server,RefreshCw,ArrowUp,Clock3,Download,Activity,FolderGit2} from "lucide-react";
@@ -37,13 +39,18 @@ import { request } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
 type Job = {
   id: string;
-  operation: string;trigger?:string;
+  cancelling?:boolean;operation: string;trigger?:string;
   environment: string;
   status: string;
   created_at: string;
   result?: string; branch?:string; domain?:string; app?:string; repository?:string; hostPort?:number; appPort?:number; finished_at?:string;
 };
 const operations = {
+  "project-start":"Resume",
+  "project-stop":"Pause",
+  "project-restart":"Restart",
+  "env-bulk":"Import variables",
+  "preview-cleanup":"Close preview",
   doctor: "Run checks",
   info: "Status",
   logs: "Logs",
@@ -103,12 +110,12 @@ export function ProjectPage({
       }
     }
     void poll();
-    const timer = setInterval(poll, 5000);
+    const timer = setInterval(poll, following||deploying?1500:5000);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [url, revision]);
+  }, [url, revision, following, deploying]);
   useEffect(()=>{follow(false);search("")},[environment,tab]);
   useEffect(()=>{
     if(!owner||!following||tab!=="logs")return;
@@ -118,12 +125,21 @@ export function ProjectPage({
       try{
         await request(url,{operation:"logs",environment,follow:true});
         if(active)refresh(n=>n+1);
-      }catch(e){if(active){follow(false);notify((e as Error).message)}}
+      }catch(e){
+        if(active&&(e as Error).message.startsWith("Server busy"))return;
+        if(active){follow(false);notify((e as Error).message)}
+      }
     }
     void update();
     const timer=setInterval(update,15000);
     return ()=>{active=false;clearInterval(timer)};
   },[url,environment,following,tab,owner]);
+  async function cancel(job:Job){
+    if(!confirm("Cancel this deployment? An active build can finish, but will stop before activation if the request arrives in time."))return;
+    wait(true);
+    try{await request(url,{operation:"cancel",jobId:job.id});refresh(n=>n+1)}
+    catch(e){notify((e as Error).message)}finally{wait(false)}
+  }
   async function queue(operation: Operation, fields?: FormData, rollback?:Job) {
     if (
       operation === "deploy" &&
@@ -133,6 +149,7 @@ export function ProjectPage({
       )
     )
       return;
+    if(operation.startsWith("project-")&&!confirm(operations[operation]+" all eligible "+target.name+" app replicas on "+plan.vps+"? This may interrupt traffic. Databases stay running."))return;
     if (!fields && ["scale", "env-set", "backup"].includes(operation)) {
       select(operation);
       return;
@@ -165,7 +182,9 @@ export function ProjectPage({
   const active=!!live && (target.routed||live.domain===(internal?"":target.domain)) && live.app===plan.app &&
     live.repository===plan.repository && live.branch===target.branch && live.hostPort===target.hostPort && live.appPort===plan.appPort;
   const hash=commit(live);
-  const state=last?.status==="succeeded"?(active?"Ready":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
+  const lifecycle=current?.find(j=>j.operation.startsWith("project-")||j.operation==="preview-cleanup");
+  const paused=current?.find(j=>j.status==="succeeded"&&(j.operation.startsWith("project-")||["deploy","scale","preview-cleanup"].includes(j.operation)))?.operation;
+  const state=paused==="project-stop"?"Paused":paused==="preview-cleanup"?"Preview closed":last?.status==="succeeded"?(active?"Ready":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
   const host=useHostname(project,target,owner&&!internal,live?.id);
   const repo="https://github.com/"+plan.repository;
   const form=kind&&(
@@ -280,6 +299,10 @@ export function ProjectPage({
     {section==="deployments"&&<div className="px-grid"><div className="px-stack"><section className="px-card">
       <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
       {!!releases?.length&&<p>{releases.filter(j=>j.status==="succeeded").length} successful · {releases.filter(j=>j.status==="failed").length} failed · {releases.length} recent deployments</p>}
+      {owner&&last&&["running","queued"].includes(last.status)&&<div className="px-row">
+        <button className="button secondary" disabled={busy||last.cancelling} onClick={()=>cancel(last)}><Square size={14}/>{last.cancelling?"Cancellation requested":"Cancel deployment"}</button>
+        <small>Stops before activation if the build is still in progress.</small></div>}
+      {owner&&last&&["failed","cancelled"].includes(last.status)&&<button className="button secondary" disabled={busy||deploying||server!=="Online"} onClick={()=>queue("deploy")}><RotateCw size={15}/>Retry latest on {target.branch}</button>}
       {last?.status==="running"&&<pre role="status" style={{whiteSpace:"pre-wrap"}}>{last.result||"Fetching source…"}</pre>}
       <History rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
     </section>
@@ -293,7 +316,8 @@ export function ProjectPage({
         <button className="button secondary" onClick={()=>refresh(n=>n+1)}><RefreshCw size={14}/>Refresh</button></div>
         {owner&&<p>Request fresh logs or server checks. Open an activity row below to read the result.</p>}
         {tools(["logs","info","doctor","monitor"])}
-        {owner&&<button className="button secondary" onClick={()=>follow(!following)}>{following?"Stop following":"Follow app logs · 15s"}</button>}
+        {owner&&<button className="button secondary" onClick={()=>follow(!following)}>{following?"Stop following":"Follow live app logs"}</button>}
+        {owner&&following&&<small>Streaming the main app container in 10-second windows. Use Logs for all replicas.</small>}
         {owner&&following&&<pre style={{whiteSpace:"pre-wrap",maxHeight:420,overflow:"auto"}}>{current?.find(j=>j.operation==="logs"&&j.result)?.result||"Waiting for app logs…"}</pre>}</section>
       <section className="px-card"><h2>Activity history</h2><input aria-label="Search logs" type="search" placeholder="Search operation, status or output" value={filter} onChange={e=>search(e.target.value)}/>{activity(current?.filter(j=>[j.operation,j.status,j.result].join(" ").toLowerCase().includes(filter.toLowerCase())))}</section>
     </div>}
@@ -307,7 +331,12 @@ export function ProjectPage({
         {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}
       </div>
       {owner&&<aside className="px-card"><h2>Environment controls</h2><p>Changes apply to {target.name}. Check the result under Logs.</p>
+        <div className="px-row">{([["project-stop",Pause],["project-start",Play],["project-restart",RotateCw]] as const).map(([op,Icon])=>
+          <button className="button secondary" key={op} disabled={busy||deploying||server!=="Online"||current?.some(j=>["queued","running"].includes(j.status))} onClick={()=>queue(op)}><Icon size={15}/>{operations[op]}</button>)}</div>
+        <p>Only app replicas are affected. Deployments can start paused apps again.</p>
+        {lifecycle&&<div className="px-row">{operations[lifecycle.operation as Operation]} <Badge value={lifecycle.status}/></div>}
         {form||tools(internal?["env-set","backup"]:["env-set","scale","backup"])}
+        <ImportEnv key={id+target.name} url={url} environment={target.name} refresh={()=>refresh(n=>n+1)}/>
         <a className="px-link" href={path("logs")}>View operations <ChevronRight size={15}/></a>
       </aside>}
     </div>}

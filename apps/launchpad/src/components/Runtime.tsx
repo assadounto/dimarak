@@ -2,23 +2,29 @@ import { Bell, CalendarClock, Cpu, ShieldCheck } from "lucide-react";
 import {useState,useEffect} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project} from "./PlanForm";
-type Policy={monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
+type Policy={root?:string;script?:string;monitor?:boolean;mailReady?:boolean;email?:string;cpu?:number;memory?:number;operation?:string;hour?:number;minute?:number;recipient?:string;privateProject:boolean;last?:string};
 export function Runtime({project,environment}:{project:Project;environment:string}){
  const [data,set]=useState<Policy>(),[message,note]=useState(""),[op,choose]=useState("off"),[busy,wait]=useState(false);
  const endpoint="/api/plans/"+project.id+"/policy";
  async function submit(form?:FormData){
   wait(true);note("");
   try{
-    const settings=form?{monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
+    const settings=form?{root:form.get('root'),script:form.get('script'),monitor:form.has('monitor'),email:form.has('email'),operation:op,privateProject:form.has("privateProject"),recipient:form.get("recipient"),
       cpu:Number(form.get("cpu")),memory:Number(form.get("memory")),hour:Number(form.get("hour")),minute:Number(form.get("minute"))}:undefined;
     const result=await request<Policy>(endpoint,{environment,settings,version:project.version});
     set(result);choose(result.operation||"off");
-    if(form)note("Saved. Limits apply on the next deployment.");
+    if(form)note("Saved. Build settings and limits apply on the next deployment.");
   }catch(e){note((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>{void submit()},[]);
  return <section className="px-card"><h2><Cpu size={18}/>Runtime and access</h2>
    {data&&<form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
+    <h2>Build settings</h2>
+    <div className="field-pair">
+      <label>Root directory<input name="root" maxLength={180} placeholder="Repository root" defaultValue={data.root}/></label>
+      <label>Build script<input name="script" maxLength={80} placeholder="build" defaultValue={data.script}/></label>
+    </div>
+    <p>Use a self-contained folder such as apps/web. Enter a package script like build:prod for npm or pnpm. Leave the script blank for Dockerfiles.</p>
     <p>Limits apply per app replica in {environment}. Zero leaves the resource unrestricted.</p>
     <div className="field-pair">
       <label>CPUs<input type="number" name="cpu" min="0" max="64" defaultValue={data.cpu??0} required/></label>

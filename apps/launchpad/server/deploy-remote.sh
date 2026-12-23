@@ -202,6 +202,15 @@ if [[ $operation == routes ]]; then
     cp -p "$site" "$work/original"
   fi
   install -d -m 0755 -- "$site_dir"
+  if [[ ${LAUNCHPAD_RETIRE:-} == 1 ]]; then
+    [[ $app =~ -pr[0-9]{1,8}-[a-f0-9]{8}$ && $domain == "$app.deploy.dimarak.com" &&
+       $old_domain == "$domain" && $(head -n 1 "$site") == "$domain {" ]] || exit 1
+    rm -- "$site"
+    if write_proxy_config && docker compose -p "$project" -f "$active" stop; then exit 0; fi
+    cp -p "$work/original" "$site"
+    write_proxy_config || true
+    exit 1
+  fi
   connected=''
   if [[ -n $proxy_network && $old_domain == "$project.internal.invalid" ]]; then
     connected=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=app)
@@ -334,6 +343,20 @@ install -d -o "$build_user" -m 0700 "$work/source"
     --strip-components=1 --no-same-owner --no-same-permissions
 )
 cd "$work/source"
+if [[ -n ${LAUNCHPAD_SOURCE_ROOT:-} ]]; then
+  IFS=/ read -ra parts <<< "$LAUNCHPAD_SOURCE_ROOT"
+  for part in "${parts[@]}"; do
+    [[ $part =~ ^[a-zA-Z0-9_@-][a-zA-Z0-9_@.-]*$ && -d $part && ! -L $part ]] || exit 1
+    cd -- "./$part"
+  done
+fi
+if [[ -n ${LAUNCHPAD_BUILD_SCRIPT:-} ]]; then
+  [[ ! -e Dockerfile && $LAUNCHPAD_BUILD_SCRIPT =~ ^[A-Za-z0-9_][A-Za-z0-9_:.-]{0,79}$ ]] || exit 1
+fi
+check_cancelled() {
+  if [[ -n ${LAUNCHPAD_CANCEL_FILE:-} && -f $LAUNCHPAD_CANCEL_FILE ]]; then exit 87; fi
+}
+check_cancelled
 for file in Dockerfile Dockerfile.dockerignore .dockerignore; do
   if [[ -e $file || -L $file ]]; then
     [[ -f $file && ! -L $file ]] || { echo "$file must be a regular file." >&2; exit 1; }
@@ -388,6 +411,7 @@ RUN node -e '\
   if (!pkg.scripts?.start && !fs.existsSync("server.js")) { \
     throw new Error("Add a start script to package.json that runs your server (for example, node dist/server.js)."); \
   }'
+ARG DIMARAK_SCRIPT
 # Mount selected build variables for this step. Do not copy the file into the image.
 RUN --mount=type=secret,id=launchpad_build_env \
     export DATABASE_URL='postgresql://build:build@127.0.0.1:5432/build' \
@@ -425,7 +449,7 @@ RUN --mount=type=secret,id=launchpad_build_env \
        elif [ -x ./node_modules/.bin/prisma ]; then \
          ./node_modules/.bin/prisma generate; \
        fi \
-    && "$manager" run --if-present build
+    && if [ -n "$DIMARAK_SCRIPT" ]; then "$manager" run "$DIMARAK_SCRIPT"; else "$manager" run --if-present build; fi
 ENV NODE_ENV=production
 USER node
 RUN node -e 'require("node:fs").accessSync("package.json", require("node:fs").constants.R_OK)'
@@ -435,12 +459,14 @@ DOCKERFILE
   if [[ -f .dockerignore ]]; then cp -- .dockerignore "$work/Dockerfile.dockerignore"; fi
   printf '%s\n' '' 'node_modules' '**/node_modules' '.git' '**/.git' \
     '.env' '.env.*' '**/.env' '**/.env.*' >> "$work/Dockerfile.dockerignore"
+  build_options+=(--build-arg "DIMARAK_SCRIPT=${LAUNCHPAD_BUILD_SCRIPT:-}")
   DOCKER_BUILDKIT=1 docker build "${build_options[@]}" -f "$work/Dockerfile" -t "$image" .
 else
   DOCKER_BUILDKIT=1 docker build "${build_options[@]}" -t "$image" .
 fi
 
 
+check_cancelled
 phase='Compose configuration'
 stage_recovery
 install -m 0600 /dev/null "$work/compose.yml"

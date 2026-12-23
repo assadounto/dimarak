@@ -444,11 +444,75 @@ def stack_operation(job, config):
         return False, "Stack operation failed. Check the active release and local agent logs."
 
 
+def stream_logs(common, container):
+    import select
+    # Limit each subscription so other signed jobs can run between windows.
+    with subprocess.Popen(["bash", str(ROOT / "manage.sh"), *common, "logs-read"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        proc.stdin.write((container + "\n100\n1\n").encode())
+        proc.stdin.close()
+        end, last, tail = time.monotonic() + 10, 0, b""
+        try:
+            while time.monotonic() < end:
+                if select.select([proc.stdout], [], [], 0.5)[0]:
+                    data = os.read(proc.stdout.fileno(), 8192)
+                    if not data:
+                        break
+                    tail = (tail + data)[-8000:]
+                if tail and time.monotonic() - last >= 2:
+                    print(json.dumps({"tail": tail.decode(errors="replace")}), flush=True)
+                    last = time.monotonic()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        return True, tail.decode(errors="replace") or "No recent output."
+
+
+def build_options(build):
+    root = build.get("root", "")
+    script = build.get("script", "")
+    if len(root) > 180 or root and any(not re.fullmatch(r"[a-zA-Z0-9_@-][a-zA-Z0-9_@.-]*", part) for part in root.split("/")):
+        raise ValueError("Invalid build directory.")
+    if script and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_:.-]{0,79}", script):
+        raise ValueError("Invalid build script.")
+    return dict(LAUNCHPAD_SOURCE_ROOT=root, LAUNCHPAD_BUILD_SCRIPT=script)
+
+
+def env_records(pairs):
+    records = {}
+    if not isinstance(pairs, list) or not 1 <= len(pairs) <= 100:
+        raise ValueError("Invalid environment.")
+    for name, value in pairs:
+        if (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name) or name in ("PORT", "NODE_ENV")
+                or name in records or not isinstance(value, str) or "\0" in value or len(value.encode()) > 16000):
+            raise ValueError("Invalid variable.")
+        encoded = base64.b64encode(value.encode()).decode()
+        records[name] = name + (":" + encoded if encoded else "=") + "\n"
+    return "".join(records.values())
+
+
+def project_action(app, repo, env, action):
+    project = app + "-" + env["name"]
+    owner = Path("/opt/apps") / app / env["name"] / ".launchpad-owner"
+    with open("/run/lock/vps-launchpad.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if owner.is_symlink() or owner.read_text().splitlines()[:3] != [repo, env["domain"], str(env["hostPort"])]:
+            raise ValueError("Project settings differ from the deployed app.")
+        states = ("created", "exited") if action == "start" else ("running",)
+        ids = [s["id"] for s in service_inventory() if s["managed"] and s["group"] == project and s["state"] in states]
+        if not ids:
+            return False, "No eligible application replicas. Check Services on the server."
+        subprocess.run(["docker", action, *ids], check=True, capture_output=True, timeout=150)
+        return True, "Applied " + action + " to " + str(len(ids)) + " app replica(s)."
+
+
 def build_events(path, stop):
     # Only structured milestones go to the dashboard. Build commands can echo secrets.
     seen = set()
     with path.open(errors="replace") as stream:
         while not stop.wait(1):
+            # Heartbeats let the agent receive cancellation even during a quiet build.
+            print(json.dumps({"progress": ""}), flush=True)
             for _ in range(4000):
                 line = stream.readline(4096)
                 if not line:
@@ -468,6 +532,9 @@ def execute(job, config):
     payload, operation = job["payload"], job["operation"]
     if operation in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install"):
         return stack_operation(job, config)
+    if operation in ("project-stop", "project-start", "project-restart"):
+        app, repo, env, _ = checked_payload(payload)
+        return project_action(app, repo, env, operation.split("-")[1])
     if operation == "discover":
         return True, json.dumps(discover_projects())
     app, repo, env, email = checked_payload(payload)
@@ -541,14 +608,22 @@ def execute(job, config):
                 "memoryTotalMiB": round(memory.get("MemTotal", 0) / 2**20),
                 "memoryAvailableMiB": round(memory.get("MemAvailable", 0) / 2**20)
             }, indent=2)
-        if operation == "routes":
+        if operation in ("routes", "preview-cleanup"):
+            if operation == "preview-cleanup":
+                if not re.fullmatch(r"[a-z0-9-]+-pr[0-9]{1,8}-[a-f0-9]{8}", app) or env["domain"] != app + ".deploy.dimarak.com" or aliases or env["name"] != "production":
+                    raise ValueError("Not a preview.")
+                runtime["LAUNCHPAD_RETIRE"] = "1"
             result = subprocess.run(["bash", str(ROOT / "deploy.sh"), *common, "0" * 40, "", "0", "0", "0", "routes"],
                                     env=runtime, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, timeout=180)
             if result.returncode:
                 return False, "Routing failed. Check Caddy, the deployed project and port, then retry."
+            if operation == "preview-cleanup":
+                return True, "Closed preview. Route removed and containers stopped."
             return True, "Updated the live Caddy routes without rebuilding the application."
         if operation == "deploy":
+            runtime.update(build_options(payload.get("build", {})))
+            runtime["LAUNCHPAD_CANCEL_FILE"] = str(STATE / ("cancel-" + job["id"]))
             limits = payload.get("limits", {})
             cpu, memory = limits.get("cpu", 0), limits.get("memory", 0)
             if type(cpu) is not int or not 0 <= cpu <= 64 or type(memory) is not int or (memory and not 128 <= memory <= 65536):
@@ -574,6 +649,8 @@ def execute(job, config):
                 finally:
                     stop.set()
                     monitor.join(2)
+            if result.returncode == 87 and Path(runtime["LAUNCHPAD_CANCEL_FILE"]).exists():
+                return False, "Cancelled before activation."
             return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
                                              "Deployment failed. Inspect the local agent job log on the VPS.")
         if operation == "scale":
@@ -591,12 +668,9 @@ def execute(job, config):
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
             return result.returncode == 0, ("Configured " + str(count) + " replicas." if result.returncode == 0
                                              else "Scaling failed. Inspect the VPS deployment log.")
-        if operation == "env-set":
-            name, value = payload.get("name"), payload.get("value")
-            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name) or name in ("PORT", "NODE_ENV") or not isinstance(value, str):
-                raise ValueError("Invalid environment variable.")
-            encoded = base64.b64encode(value.encode()).decode()
-            record = name + (":" + encoded if encoded else "=") + "\n"
+        if operation in ("env-set", "env-bulk"):
+            pairs = json.loads(payload["value"]) if operation == "env-bulk" else [[payload["name"], payload["value"]]]
+            record = env_records(pairs)
             result = subprocess.run(["bash", str(ROOT / "manage.sh"), *common, "env-merge"],
                                     input=record, text=True, stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL, timeout=90)
@@ -614,6 +688,12 @@ def execute(job, config):
                 listing = manage("logs-list")
                 if listing.returncode:
                     return False, "Could not list deployment containers."
+                if payload.get("follow"):
+                    for line in listing.stdout.splitlines():
+                        fields = line.split("\t")
+                        if len(fields) >= 2 and fields[1] == "app" and re.fullmatch(r"[a-f0-9]{12,64}", fields[0]):
+                            return stream_logs(common, fields[0])
+                    return False, "No application container found."
                 outputs = []
                 for line in listing.stdout.splitlines()[:20]:
                     container = line.split("\t")[0]
@@ -655,7 +735,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install", "discover", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)
@@ -677,13 +757,20 @@ def invoke_helper(job, config):
             history, response, last = [], None, 0
             for line in process.stdout:
                 entry = json.loads(line)
-                if "progress" in entry:
-                    history.append(time.strftime("%H:%M:%S", time.gmtime()) + " UTC  " + entry["progress"])
+                if "tail" in entry:
+                    with contextlib.suppress(OSError, ValueError):
+                        post(config["url"], "/agent/progress", {"id": config["id"], "jobId": job["id"],
+                             "progress": entry["tail"]}, config["credential"])
+                elif "progress" in entry:
+                    if entry["progress"]:
+                        history.append(time.strftime("%H:%M:%S", time.gmtime()) + " UTC  " + entry["progress"])
                     if time.monotonic() - last >= 3:
                         last = time.monotonic()
                         with contextlib.suppress(OSError, ValueError):
-                            post(config["url"], "/agent/progress", {"id":config["id"],"jobId":job["id"],
-                                 "progress":"\n".join(history)}, config["credential"])
+                            reply = post(config["url"], "/agent/progress", {"id":config["id"],"jobId":job["id"],
+                                 "progress":"\n".join(history) or "Preparing build…"}, config["credential"])
+                            if reply.get("cancel") and re.fullmatch(r"[a-f0-9-]{36}", job["id"]):
+                                (STATE / ("cancel-" + job["id"])).touch(exist_ok=True)
                 else:
                     response = entry
             if process.wait() or not response:
@@ -693,6 +780,8 @@ def invoke_helper(job, config):
             return response
         finally:
             timer.cancel()
+            if re.fullmatch(r"[a-f0-9-]{36}", job["id"]):
+                (STATE / ("cancel-" + job["id"])).unlink(missing_ok=True)
 
 
 def host_sample(previous, root=Path("/proc")):

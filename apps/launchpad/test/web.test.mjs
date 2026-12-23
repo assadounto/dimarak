@@ -171,6 +171,25 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal(release.payload.environment.internal,true);
   assert.equal((await deploy()).status,400);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:release.id,success:true,result:'Test release.'},enrolled.credential);
+  const pathJobs='/api/plans/'+internal.id+'/jobs';
+  const submit=body=>call(pathJobs,a,'POST',{environment:'production',...body});
+  const pendingId=(await (await deploy()).json()).id;
+  assert.equal((await call(pathJobs,member,'POST',{operation:'cancel',jobId:pendingId})).status,403);
+  assert.equal((await submit({operation:'cancel',jobId:pendingId})).status,202);
+  assert.equal((await deploy()).status,202);
+  const running=await polling();
+  assert.equal((await submit({operation:'cancel',jobId:running.id})).status,202);
+  assert.equal((await (await agentCall('/agent/progress',{...event,jobId:running.id},enrolled.credential)).json()).cancel,true);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:running.id,success:false,result:'Cancelled before activation.'},enrolled.credential);
+  assert.equal((await (await call(pathJobs,a)).json()).jobs.filter(j=>j.status==='cancelled').length,2);
+  assert.equal((await submit({operation:'preview-cleanup'})).status,400);
+  assert.equal((await submit({operation:'env-bulk',lines:[['PORT','80']]})).status,400);
+  const lines=[['DB_USER','private-bulk-value'],['EMPTY','']];
+  assert.equal((await submit({operation:'env-bulk',lines})).status,202);
+  const bulk=await polling();
+  assert.deepEqual(JSON.parse(bulk.payload.value),lines);
+  await agentCall('/agent/finish',{id:enrolled.id,jobId:bulk.id,success:true,result:'private-bulk-value'},enrolled.credential);
+  assert.ok(!(await (await call(pathJobs,a)).text()).includes('private-bulk-value'));
   const queued = await call(`/api/plans/${project.id}/jobs`, a, 'POST', {
     operation: 'env-set', environment: 'production', name: 'DATABASE_URL', value: 'private-test-value'
   });
