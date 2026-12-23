@@ -2,10 +2,11 @@ export function validatePolicy(input){
   const {cpu,memory,operation,minute,hour,recipient,privateProject}=input;
   if(!Number.isInteger(memory)||memory!==0&&(memory<128||memory>65536)||
       !Number.isInteger(cpu)||cpu<0||cpu>64)throw new Error('Choose 1–64 CPUs and 128–65536 MiB, or zero for no limit.');
-  if(!['off','backup','doctor','monitor'].includes(operation)||!Number.isInteger(minute)||minute<0||minute>59||
+  if(!['off','backup','doctor','monitor','cleanup'].includes(operation)||!Number.isInteger(minute)||minute<0||minute>59||
      !Number.isInteger(hour)||hour< -1||hour>23)throw new Error('Choose a valid UTC schedule.');
   if(operation==='backup'&&!/^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$/.test(recipient||''))throw new Error('A public age backup recipient is required.');
-  return {cpu,memory,operation,minute,hour,recipient:operation==='backup'?recipient:'',privateProject:privateProject===true};
+  if(operation==='cleanup'&&hour===-1)throw new Error('Choose a daily hour for image cleanup.');
+  return {monitor:input.monitor===true,email:input.email||'',cpu,memory,operation,minute,hour,recipient:operation==='backup'?recipient:'',privateProject:privateProject===true};
 }
 
 export function policies(db,agents){
@@ -19,6 +20,7 @@ export function policies(db,agents){
   }
   function save(id,name,input){
     const settings=validatePolicy(input);
+    if(!settings.monitor&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='observations'").get())db.prepare('DELETE FROM observations WHERE plan=? AND env=?').run(id,name);
     db.prepare('INSERT INTO runtime_policy(plan,env,settings) VALUES(?,?,?) ON CONFLICT(plan,env) DO UPDATE SET settings=excluded.settings')
       .run(id,name,JSON.stringify(settings));
     db.prepare(settings.privateProject?'INSERT OR IGNORE INTO restricted_projects VALUES(?)':'DELETE FROM restricted_projects WHERE plan=?').run(id);

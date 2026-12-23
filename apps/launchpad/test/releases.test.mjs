@@ -80,3 +80,26 @@ test('schedules enforce UTC slots, scope and per-replica resource limits',async(
  assert.deepEqual(agents.poll({id}).payload.limits,{cpu:1,memory:512});
  db.close();
 });
+
+test('monitor deduplicates simulated outages, scopes dashboard reports and sends recovery once',async()=>{
+ const {monitor}=await import('../web/monitor.mjs');
+ const {policies}=await import('../web/policy.mjs');
+ const db=new DatabaseSync(':memory:');
+ db.exec("CREATE TABLE plans(id TEXT PRIMARY KEY, workspace_id TEXT,version INTEGER,config TEXT)");
+ db.prepare("INSERT INTO plans VALUES('x','w',1,?)").run(JSON.stringify(plan));
+ const agents=agentControl(db,'local'),policy=policies(db,agents);
+ const agent=agents.redeem(agents.enroll('w',plan.vps).enrollment);
+ agents.sample(agent,{cpu:10,memory:40,disk:50,uptime:1,rx:2,tx:3,memoryGiB:4,diskGiB:80});
+ let health='HTTP 503';const mail=[];
+ const healthCheck=monitor(db,'secret',async()=>health,{VPS_RESEND_KEY:'fake',VPS_ALERT_FROM:'test@example.org'},
+   async(url,options)=>{mail.push(JSON.parse(options.body));return {ok:true}});
+ const settings={cpu:0,memory:0,hour:2,minute:10,operation:'off',monitor:true,email:'owner@example.org'};
+ policy.save('x','production',settings);
+ await healthCheck.tick();await healthCheck.tick();
+ assert.equal(mail.length,1);assert.equal(healthCheck.list('w')[0].summary,'HTTP 503');
+ assert.deepEqual(healthCheck.list('other'),[]);
+ health='Healthy';await healthCheck.tick();
+ assert.equal(mail.length,2);assert.equal(mail[1].text,'Healthy');
+ policy.save('x','production',{...settings,monitor:false});
+ assert.deepEqual(healthCheck.list('w'),[]);db.close();
+});

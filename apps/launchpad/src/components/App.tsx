@@ -26,7 +26,7 @@ const items = {
 };
 
 import { Servers, type Agent } from "./Servers";
-type Data = { workspace: Workspace & {platformOwner?:boolean}; plans: Plan[]; agents: Agent[] };
+type Data = { observations?:{plan:string;env:string;app:string;summary:string;checked:number;mail:string}[]; workspace: Workspace & {platformOwner?:boolean}; plans: Plan[]; agents: Agent[] };
 
 function Plans({ plans, owner }: { plans: Plan[]; owner: boolean }) {
   if (!plans.length)
@@ -249,6 +249,12 @@ export default function Launchpad() {
             onClick={onClick}
           >
             <div className="content">
+              {page==="overview"&&!!data.observations?.length&&<section className="panel">
+                <h2>Monitoring</h2>{data.observations.map(s=><div key={s.plan+s.env} className="vps-line">
+                  <a href={"#projects/"+s.plan+"/settings"}>{s.app} · {s.env}</a>
+                  <span className={s.summary==="Healthy"?"badge":"chip"}>{s.summary}</span>
+                  <small>{new Date(s.checked).toLocaleString()} {s.mail}</small>
+                </div>)}</section>}
               {notice && (
                 <div id="notice" className="notice" role="status">
                   {notice}

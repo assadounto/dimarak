@@ -173,7 +173,7 @@ export function agentControl(db, serviceSecret) {
       .run(success === true ? 'succeeded' : 'failed', now(), output, JSON.stringify(payload), id, agent.id).changes);
   }
   function queue(workspace , planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!['cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');

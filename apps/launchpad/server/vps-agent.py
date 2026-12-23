@@ -431,6 +431,23 @@ def execute(job, config):
     common = [app, env["name"], env["domain"], str(env["hostPort"]), str(payload["appPort"]), repo]
     with tempfile.TemporaryDirectory(prefix="dimarak-job-") as directory:
         directory = Path(directory)
+        if operation == "cleanup":
+            project = app + "-" + env["name"]
+            owner = Path("/opt/apps") / app / env["name"] / ".launchpad-owner"
+            with open("/run/lock/vps-launchpad.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if owner.is_symlink() or owner.read_text().splitlines()[0] != repo:
+                    raise ValueError("Unmanaged application.")
+                refs = subprocess.check_output(["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}",
+                                                project], text=True, timeout=15).splitlines()
+                owned = [ref for ref in refs if re.fullmatch(re.escape(project)+r":[0-9a-f]{40}-[A-Za-z0-9]+",ref)]
+                removed = 0
+                for ref in owned[3:23]:
+                    used = subprocess.check_output(["docker","ps","-aq","--filter","ancestor="+ref],timeout=15)
+                    if not used.strip():
+                        result = subprocess.run(["docker","image","rm","--no-prune",ref],timeout=30,capture_output=True)
+                        removed += int(result.returncode == 0)
+                return True, "Removed " + str(removed) + " unused project image tags."
         if operation == "backup":
             recipient = payload.get("recipient", "")
             if not re.fullmatch(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}", recipient):
@@ -577,7 +594,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "discover", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("stack-status", "stack-redeploy", "service-start", "service-stop", "service-restart", "discover", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

@@ -1,3 +1,4 @@
+import {monitor} from './monitor.mjs';
 import {policies} from './policy.mjs';
 import { automation,buildProfile,rollbackCommit } from './releases.mjs';
 import { providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
@@ -35,6 +36,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS plans (
 
 const agents = agentControl(db, secret);
 const policy=policies(db,agents);
+const health=monitor(db,secret);
+const healthTimer=setInterval(()=>health.tick().catch(()=>console.error('Monitor check failed')),300000);
+healthTimer.unref();
 const schedule=setInterval(()=>policy.tick(),20000);
 schedule.unref();
 const github = githubApp(db, secret, origin);
@@ -220,8 +224,11 @@ const server = createServer(async (req, res) => {
       try{
         const {environment,settings,version}=await readBody(req);
         if(row.version!==version||!JSON.parse(row.config).environments.some(e=>e.name===environment))throw new Error('Refresh the project first.');
-        if(settings)policy.save(row.id,environment,settings);
-        return json(res,200,policy.read(row.id,environment));
+        if(settings){
+          if(settings.email&&(!workspace.email||!health.ready))throw new Error('Email delivery is not configured.');
+          policy.save(row.id,environment,{...settings,email:settings.email&&settings.monitor?workspace.email:''});
+        }
+        return json(res,200,{...policy.read(row.id,environment),mailReady:health.ready});
       }catch(e){return json(res,400,{error:e.message});}
     }
     if (path === '/api/navigation' && req.method === 'GET') {
@@ -268,6 +275,7 @@ const server = createServer(async (req, res) => {
       } catch (error) { return json(res, 400, { error: error.message }); }
     }
     if (req.method === 'GET' && path === '/api/plans') return json(res, 200, {
+      observations:workspace.role==='owner'?health.list(workspace.workspaceId):[],
       plans: listPlans(workspace.workspaceId).filter(p=>workspace.role==='owner'||!policy.restricted(p.id)), agents: agents.list(workspace.workspaceId,workspace.role==='owner'), workspace, portal });
     const stackJob = path.match(/^\/api\/agents\/([a-f0-9-]{36})\/stacks$/);
     if (stackJob && req.method === 'POST') {
@@ -516,6 +524,6 @@ const server = createServer(async (req, res) => {
   }
 });
 server.listen(port, host, () => console.log(`VPS Launchpad at http://${host}:${server.address().port}`));
-function stop() { clearInterval(watchTimer); clearInterval(schedule); server.close(() => { db.close(); process.exit(0); }); }
+function stop() { clearInterval(watchTimer); clearInterval(schedule);clearInterval(healthTimer); server.close(() => { db.close(); process.exit(0); }); }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

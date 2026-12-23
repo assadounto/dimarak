@@ -87,7 +87,7 @@ function certificate(domain,ip) {
 }
 
 // Only initiate a certificate check for a verified public IPv4 destination.
-function publicAddress(ip) {
+export function publicAddress(ip) {
   if (isIP(ip)!==4) return false;
   const [a,b]=ip.split('.').map(Number);
   return !([0,10,127].includes(a) || a>=224 || (a===169&&b===254) || (a===100&&b>=64&&b<=127)
