@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "../styles/globals.css";
 import "../styles/site.css";
+import "../styles/home.css";
 
 export const metadata: Metadata = {
   title: { default: "Dimarak", template: "%s | Dimarak" },

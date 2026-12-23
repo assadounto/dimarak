@@ -1,18 +1,23 @@
 import { Site } from "../components/Site";
-import { Hero, Showcase, Services, Benefits } from "../components/Sections";
+import { Paths, Process, DeveloperLinks } from "../components/Home";
+import { Hero, Showcase, Services, Benefits, Faq } from "../components/Sections";
 import { Examples, Planner } from "../components/Interactive";
 import { pages } from "../lib/content";
 
-export const metadata = { ...pages["/"], title: "Home | Dimarak" };
+export const metadata = { ...pages["/"], title: "Custom Software, Electronics & Developer Tools" };
 
 export default function Page() {
   return (
     <Site path="/">
       <Hero />
       <Showcase />
+      <Paths />
       <Services />
-      <Benefits />
       <Examples />
+      <Process />
+      <Benefits />
+      <DeveloperLinks />
+      <Faq home />
       <Planner />
     </Site>
   );

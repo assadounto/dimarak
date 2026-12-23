@@ -1,24 +1,13 @@
+import {ProductDemo} from "./Home";
 import type { CSSProperties } from "react";
 import { consoleUrl } from "../lib/content";
 
 export function Showcase() {
   return (
-    <div className="wrap pair">
-      <a href="/products#emailpad">
-        <div className="frame">
-          <EmailPreview />
-        </div>
-        <h3>EmailPad ↗</h3>
-        <p>Send transactional email from your domain.</p>
-      </a>
-      <a href="/products#vpspad">
-        <div className="frame">
-          <LaunchPreview />
-        </div>
-        <h3>VPS Launchpad ↗</h3>
-        <p>Deploy from GitHub to a VPS you own.</p>
-      </a>
-    </div>
+    <section className="wrap pair" id="products" aria-label="Explore Dimarak products">
+      <ProductDemo email><EmailPreview /></ProductDemo>
+      <ProductDemo><LaunchPreview /></ProductDemo>
+    </section>
   );
 }
 

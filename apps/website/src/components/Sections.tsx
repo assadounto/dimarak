@@ -13,21 +13,21 @@ export function Hero() {
         aria-hidden="true"
       >
         <path d="M484 74l-6-9m12 0q-2-6-1-8m11 12q0-4 2-6m9 10 6-6M246 102q4-2 11-1m-14 10q12-5 27-4M824 207q14-6 29-4m-26-5q5-2 11-1"></path>
-        <path d="M768 127l4-7 7 7q7-13 13-18l-7 3m7-3 1 8M334 257l-17-1 10-4-11-7 12-1-8-11 11 4v-14q7 7 12 17"></path>
-        <path d="M131 176c-5 5-13-1-6-7-12-3 4-19 7-6 0-10 14-4 8 5l-3 1m-3 0 7 6m-10-2 9 7M675 239c-8-1-2-9 2-9 4-12 17-2 11 4 11-6 11 12 0 8 6 6-7 10-10 4l-10 1z"></path>
+        <path d="M768 127l4-7 7 7q7-13 13-18l-7 3m7-3 1 8M228 257l-17-1 10-4-11-7 12-1-8-11 11 4v-14q7 7 12 17"></path>
+        <path d="M131 176c-5 5-13-1-6-7-12-3 4-19 7-6 0-10 14-4 8 5l-3 1m-3 0 7 6m-10-2 9 7M776 239c-8-1-2-9 2-9 4-12 17-2 11 4 11-6 11 12 0 8 6 6-7 10-10 4l-10 1z"></path>
       </svg>
       <div className="hero-copy">
         <h1>
-          Custom software &amp;
+          Software &amp; electronics
           <br />
-          electronics for business
+          built for <span className="ink-word">your<svg aria-hidden="true" viewBox="0 0 150 16"><path d="M3 13Q67 -3 147 6Q92 5 31 14"/></svg></span> business
         </h1>
-        <p>Take bookings online, automate paperwork or monitor equipment from your phone.</p>
+        <p>We build custom apps and connected devices. Our developer tools help you send customer emails and deploy apps on your own server.</p>
         <div className="hero-links">
           <a className="pill" href="#plan">
-            Plan my project →
+            Start a project →
           </a>
-          <a href="#use-cases">See project examples ↓</a>
+          <a href="#products">Explore our products ↓</a>
         </div>
       </div>
     </div>
@@ -72,7 +72,15 @@ const questions = [
     "Include the product, approximate time, error message and steps to reproduce it. Remove passwords, tokens, API keys and customer data.",
   ],
 ];
-export function Faq() {
+const homeQuestions = [
+  ["Can I start with just an idea?", "Yes. Tell us who needs help and what takes too much time today. A sketch, a spreadsheet or a description of your current process is enough for a first conversation."],
+  ["Do I need to hire Dimarak to use the products?", "You can use EmailPad and VPS Launchpad independently through Dimarak Apps. If you need a custom integration, tell us about the software you already use."],
+  ["Can you connect equipment we already have?", "We start by checking the model, available data ports and how you use the equipment. That helps us decide whether we can connect directly or need a sensor or gateway."],
+  ["How much will a custom project cost?", "The scope, integrations, hardware and testing all affect cost. Include your priorities and any deadline in the planner so we can discuss what belongs in a first version."],
+  ["Can a teammate connect a private repository?", "Yes. Give them the Repository Contributor role for the selected project in Dimarak Apps. A repository administrator can then authorize GitHub access without sharing a password."],
+  questions[3],questions[0],
+];
+export function Faq({home=false}:{home?:boolean}) {
   return (
     <section className="wrap split block faq" id="help">
       <div>
@@ -80,7 +88,7 @@ export function Faq() {
         <h2>Before you start</h2>
       </div>
       <div>
-        {questions.map(([question, answer]) => (
+        {(home?homeQuestions:questions).map(([question, answer]) => (
           <details key={question}>
             <summary>{question}</summary>
             <p>{answer}</p>

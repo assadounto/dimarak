@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import {ChevronDown,Menu,X} from "lucide-react";
 import { pages, intros, consoleUrl, contact } from "../lib/content";
 
 type Path = keyof typeof pages;
@@ -57,19 +58,59 @@ const groups = {
   Products: [
     ["EmailPad", "/products#emailpad"],
     ["VPS Launchpad", "/products#vpspad"],
-    ["Open console ↗", consoleUrl],
+    ["Dimarak Apps ↗", consoleUrl],
+    ["Try the demos", "/#products"],
   ],
   Services: [
     ["Software development", "/services#area-0"],
     ["Electronics design", "/services#area-1"],
     ["Connected systems", "/services#area-2"],
+    ["Example projects", "/#use-cases"],
+    ["How we work", "/#how"],
   ],
   Dimarak: [
     ["About us", "/about"],
     ["Developer guides", "/developers"],
     ["Contact us", "/contact"],
+    ["Common questions", "/#help"],
+    ["Project planner", "/#plan"],
   ],
 };
+const shortcuts:Record<string,string[][]>={
+  Products:groups.Products,Services:groups.Services,
+  Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
+};
+function Header({path}:{path:Path}){
+  const [mobile,toggle]=useState(false),[open,expand]=useState("");
+  const root=useRef<HTMLElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    const outside=(e:Event)=>{if(!root.current?.contains(e.target as Node)){toggle(false);expand("")}};
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("focusin",outside);
+    return ()=>{document.removeEventListener("pointerdown",outside);document.removeEventListener("focusin",outside)};
+  },[]);
+  return <header ref={root} className="main-head" onKeyDown={e=>{
+    if(e.key!=="Escape")return;
+    if(open){root.current?.querySelector<HTMLButtonElement>(".more-links[aria-expanded=true]")?.focus();expand("")}
+    else if(mobile){toggle(false);trigger.current?.focus()}
+  }}>
+    <Brand/>
+    <nav id="primary-nav" aria-label="Main" className={mobile?"expanded":""} onClick={e=>{if((e.target as HTMLElement).closest("a")){toggle(false);expand("")}}}>
+      {Object.entries(pages).slice(1).map(([url,{title}])=><div className="nav-branch" key={url}>
+        <a href={url} aria-current={url===path?"page":undefined}>{title}</a>
+        {shortcuts[title]&&<>
+          <button className="more-links" aria-label={title+" links"} aria-expanded={open===title} aria-controls={"links-"+title} onClick={()=>expand(open===title?"":title)}><ChevronDown size={15}/></button>
+          <div hidden={open!==title} className="nav-drop" id={"links-"+title}>
+            {shortcuts[title].map(([text,href])=><a key={href} href={href}>{text}</a>)}
+          </div>
+        </>}
+      </div>)}
+    </nav>
+    <a className="pill" href={consoleUrl}>Open Console</a>
+    <button ref={trigger} className="menu-trigger" aria-expanded={mobile} aria-controls="primary-nav" aria-label={mobile?"Close menu":"Open menu"} onClick={()=>{toggle(!mobile);expand("")}}>{mobile?<X/>:<Menu/>}</button>
+  </header>
+}
 export function Site({ path, children }: { path: Path; children: ReactNode }) {
   const footer = useRef<HTMLElement>(null);
   const [up, setUp] = useState(false);
@@ -89,22 +130,9 @@ export function Site({ path, children }: { path: Path; children: ReactNode }) {
   }, []);
   return (
     <div className={path === "/" ? "home" : "inner"} data-page={path}>
-      <header>
-        <Brand />
-        <nav>
-          {Object.entries(pages)
-            .slice(1)
-            .map(([url, { title }]) => (
-              <a key={url} href={url} aria-current={url === path ? "page" : undefined}>
-                {title}
-              </a>
-            ))}
-        </nav>
-        <a className="pill" href={consoleUrl}>
-          Open Console
-        </a>
-      </header>
-      <main>
+      <a className="skip-content" href="#content">Skip to content</a>
+      <Header path={path}/>
+      <main id="content">
         {path !== "/" && <Cover path={path} />}
         {children}
       </main>
@@ -123,7 +151,7 @@ export function Site({ path, children }: { path: Path; children: ReactNode }) {
               <small>Work with Dimarak</small>
               <h2>{path === "/contact" ? "Tell us about your idea" : "Have a project in mind?"}</h2>
             </div>
-            <a className="project-link" href="/contact#brief">
+            <a className="project-link" href={path==="/"?"#plan":"/contact#brief"}>
               Start a project <span>↗</span>
             </a>
           </div>

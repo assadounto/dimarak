@@ -3,7 +3,9 @@
 import { useEffect, useState, useRef } from "react";
 import { goals, scenarios, contact } from "../lib/content";
 
+const phases=["I’m exploring an idea.","I have a prototype to improve.","I want to update an existing system."];
 export function Planner() {
+  const [stage,change]=useState("");
   const [index, select] = useState(0);
   const [project, , request] = goals[index];
   return (
@@ -13,7 +15,7 @@ export function Planner() {
           <small>Plan your project</small>
           <h2>What would you like to do?</h2>
           <p>
-            Pick a goal to start with a sample request. You can edit it before opening your email app.
+            Choose a goal and a starting point. We’ll draft a short brief you can edit before opening your email app.
           </p>
           <a className="own-idea" href="/contact?project=Other%20project#brief">
             Describe my own idea →
@@ -27,9 +29,15 @@ export function Planner() {
               </button>
             ))}
           </div>
+          <label className="planner-stage">Where are you starting?
+            <select value={stage} onChange={e=>change(e.target.value)}>
+              <option value="">Choose a starting point (optional)</option>
+              {phases.map((s,i)=><option key={s} value={i}>{s}</option>)}
+            </select>
+          </label>
           <small>Your request</small>
-          <p aria-live="polite">{request}</p>
-          <a className="pill" href={"/contact?project=" + project + "&goal=" + index + "#brief"}>
+          <p aria-live="polite">{stage&&phases[Number(stage)]+" "}{request}</p>
+          <a className="pill" href={"/contact?project=" + project + "&goal=" + index + (stage?"&stage="+stage:"") + "#brief"}>
             Customize my request →
           </a>
         </div>
@@ -53,7 +61,7 @@ export function Brief() {
     const params = new URLSearchParams(location.search),
       project = params.get("project");
     if (project && Object.hasOwn(topics, project)) setTopic(project);
-    if (params.has("goal")) edit(goals[Number(params.get("goal"))]?.[2] ?? "");
+    if (params.has("goal")) edit([params.has("stage")?phases[Number(params.get("stage"))]:"",goals[Number(params.get("goal"))]?.[2]].filter(Boolean).join(" "));
     else if (params.has("example")) edit(scenarios[Number(params.get("example"))]?.[9] ?? "");
   }, []);
   return (

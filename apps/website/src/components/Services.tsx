@@ -1,3 +1,4 @@
+import { ServiceCards } from "./Home";
 import { consoleUrl } from "../lib/content";
 
 export function Services() {
@@ -7,78 +8,78 @@ export function Services() {
         <div className="service-intro">
           <div>
             <small>Our services</small>
-            <h2 id="services-title">What we can do</h2>
+            <h2 id="services-title">What we build</h2>
           </div>
           <p>
             We build websites and business software, design electronics and connect equipment to
             dashboards your team can use from anywhere.
           </p>
         </div>
-        <div className="service-cards">
+        <ServiceCards>
           <a href="/services#area-0" aria-describedby="service-desc-0">
             <div className="service-art art-web" aria-hidden="true"></div>
             <h3>Web development</h3>
-            <span hidden id="service-desc-0">
+            <span className="service-caption" id="service-desc-0">
               Build a storefront, booking site or customer portal.
             </span>
           </a>
           <a href="/services#area-1" aria-describedby="service-desc-1">
             <div className="service-art art-circuit" aria-hidden="true"></div>
             <h3>Circuit design</h3>
-            <span hidden id="service-desc-1">
+            <span className="service-caption" id="service-desc-1">
               Turn a device idea into a working circuit board.
             </span>
           </a>
           <a href="/services#area-0" aria-describedby="service-desc-2">
             <div className="service-art art-ai" aria-hidden="true"></div>
             <h3>AI for business</h3>
-            <span hidden id="service-desc-2">
+            <span className="service-caption" id="service-desc-2">
               Extract invoice details or draft replies for review.
             </span>
           </a>
           <a href="/services#area-2" aria-describedby="service-desc-3">
             <div className="service-art art-automation" aria-hidden="true"></div>
             <h3>Equipment automation</h3>
-            <span hidden id="service-desc-3">
+            <span className="service-caption" id="service-desc-3">
               Control pumps, lighting and machinery with sensors.
             </span>
           </a>
           <a href="/services#area-0" aria-describedby="service-desc-4">
             <div className="service-art art-dashboard" aria-hidden="true"></div>
             <h3>Business dashboards</h3>
-            <span hidden id="service-desc-4">
+            <span className="service-caption" id="service-desc-4">
               Compare sales and stock across all your locations.
             </span>
           </a>
           <a href="/services#area-2" aria-describedby="service-desc-5">
             <div className="service-art art-monitor" aria-hidden="true"></div>
             <h3>Remote monitoring</h3>
-            <span hidden id="service-desc-5">
+            <span className="service-caption" id="service-desc-5">
               Get an alert when temperature or water levels change.
             </span>
           </a>
           <a href="/services#area-0" aria-describedby="service-desc-6">
             <div className="service-art art-cloud" aria-hidden="true"></div>
             <h3>Cloud deployment</h3>
-            <span hidden id="service-desc-6">
+            <span className="service-caption" id="service-desc-6">
               Move your app to a VPS and plan for higher traffic.
             </span>
           </a>
           <a href="/services#area-1" aria-describedby="service-desc-7">
             <div className="service-art art-embedded" aria-hidden="true"></div>
             <h3>Embedded software</h3>
-            <span hidden id="service-desc-7">
+            <span className="service-caption" id="service-desc-7">
               Give devices local controls that work offline.
             </span>
           </a>
           <a href="/services#area-0" aria-describedby="service-desc-8">
             <div className="service-art art-api" aria-hidden="true"></div>
             <h3>APIs & integrations</h3>
-            <span hidden id="service-desc-8">
+            <span className="service-caption" id="service-desc-8">
               Connect orders, payments and reporting across your apps.
             </span>
           </a>
-        </div>
+        </ServiceCards>
       </div>
     </section>
   );
@@ -88,7 +89,7 @@ export function Benefits() {
   return (
     <section className="wrap center block benefits">
       <small>The Dimarak platform</small>
-      <h2>Customer Benefits</h2>
+      <h2>Why work with Dimarak?</h2>
       <div className="tiles">
         <article>
           <svg className="icon" aria-hidden="true" viewBox="0 0 100 100">
