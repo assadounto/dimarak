@@ -1,5 +1,5 @@
-import { Activity, Boxes, RefreshCw, Server } from "lucide-react";
-import { useState, useEffect } from "react";
+import { Activity, Boxes, RefreshCw, Server, ServerCog, Cpu, MemoryStick, HardDrive, Network, ArrowDownLeft, ArrowUpRight, ChevronRight, Clock3, Layers3, Database, Box, Archive, ScrollText, ShieldCheck, Settings2, LayoutDashboard, FolderGit2, Container, Info, RotateCcw, Play, Square, Download, Plus, Search } from "lucide-react";
+import { useState, useEffect, useId } from "react";
 import { Heading, request } from "../../../../packages/ui/Dashboard";
 
 import type {Project} from "./PlanForm";
@@ -27,20 +27,20 @@ function Inventory({agent,enabled,act}:{agent:Agent;enabled:boolean;act:(service
     <div className="vps-line"><div className="vps-name"><Activity size={20}/><div><h3>Services</h3>
       <small>{rows.filter(s=>s.state==="running").length} running · {rows.filter(s=>s.managed).length} managed · {rows.length} total</small>
     </div></div><small>{agent.checked&&"Updated "+new Date(agent.checked).toLocaleString()}</small></div>
-    <div className="inventory-tools">
-      <input type="search" aria-label="Search services" placeholder="Search name, port or status" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <div className="inventory-tools"><div className="host-search"><Search size={16}/>
+      <input type="search" aria-label="Search services" placeholder="Search name, port or status" value={search} onChange={e=>setSearch(e.target.value)}/></div>
       <select aria-label="Service type" value={filter} onChange={e=>choose(e.target.value)}>
         {["All","Docker","System","Managed"].map(k=><option key={k}>{k}</option>)}
       </select>
     </div>
-    <p className="vps-note">Only project app containers can be controlled here. Infrastructure and system services are read-only.</p>
+    <p className="vps-note host-info"><Info size={16}/>Only managed app containers have controls. Infrastructure and system services are read-only.</p>
     <div className="inventory-list">
       {match.map(s=><div className="inventory-item" key={s.id||s.name}>
-        <div><strong>{s.name}</strong><small>{[s.kind,s.group,s.detail,s.ports].filter(Boolean).join(" · ")}</small></div>
+        <div className="service-name"><span className="host-glyph">{s.kind==="Docker"?<Container size={18}/>:<ServerCog size={18}/>}</span><div><strong>{s.name}</strong><small>{[s.kind,s.group,s.detail,s.ports].filter(Boolean).join(" · ")}</small></div></div>
         <span className={s.state==="running"&&!s.detail?.includes("unhealthy")?"badge":"chip"}>{s.detail?.includes("unhealthy")?"Unhealthy":s.state}</span>
         {s.managed&&<div className="vps-controls">
           {(s.state==="running"?["Restart","Stop"]:["created","exited"].includes(s.state)?["Start"]:[]).map(action=>
-            <button key={action} className={"button "+(action==="Stop"?"danger":"secondary")} disabled={!enabled} onClick={()=>act(s,action)}>{action}</button>)}
+            <button key={action} className={"button "+(action==="Stop"?"danger":"secondary")} disabled={!enabled} onClick={()=>act(s,action)}>{action==="Restart"?<RotateCcw size={14}/>:action==="Stop"?<Square size={14}/>:<Play size={14}/>}{action}</button>)}
         </div>}
       </div>)}
       {!match.length&&<p>No matching services.</p>}
@@ -73,21 +73,28 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
     } catch(e){setError((e as Error).message);}
     finally{setSending(false);}
   }
-  return <section className="panel vps-card">
-    <div className="vps-line">
-      <div className="vps-name"><Server size={22}/><div><h2>{agent.address}</h2>
-        <small>{agent.lastSeen?"Last contact "+new Date(agent.lastSeen).toLocaleString():"Awaiting agent installation"}</small></div>
-        <span className={state==="Online"?"badge":"chip"}>{state}</span></div>
-      {compact&&<a className="button primary" href={"#agents/"+agent.id}>Open server →</a>}
-      {owner&&<div className="vps-controls">
-        {compact?null:agent.lastSeen&&<button className="button secondary" disabled={!enabled} onClick={()=>run()}><RefreshCw size={15}/> Refresh services</button>}
-        <button className="button danger" data-action="revoke" data-id={agent.id} disabled={pending}>Revoke</button>
-      </div>}
+  const latestSample=agent.samples?.at(-1);
+  if(compact)return <section className="px-card host-summary">
+    <div className="px-bar"><div className="px-row"><span className="px-mark"><Server size={24}/></span>
+      <div><h2><a href={"#agents/"+agent.id}>{agent.address}</a></h2><small>{agent.lastSeen?"Last contact "+stamp(agent.lastSeen):"Awaiting agent installation"}</small></div>
+      <State agent={agent}/></div>
+      <a className="button secondary" href={"#agents/"+agent.id}>Open server <ChevronRight size={16}/></a>
+    </div>
+    {owner&&latestSample&&<div className="host-strips">{metrics.map(([key,label,Icon,tint])=>
+      <div key={key} style={{"--hue":tint} as React.CSSProperties}><div className="px-row"><Icon size={16}/>{label}<b>{latestSample[key]}%</b></div>
+        <div className="host-track"><i style={{width:latestSample[key]+"%"}}/></div></div>)}</div>}
+    {owner&&<div className="px-bar"><a className="px-link" href={"#agents/"+agent.id+"/services"}><Boxes size={16}/>{agent.services?.filter(s=>s.state==="running").length??"—"} services running</a>
+    <small>{latestSample?uptime(latestSample.uptime)+" uptime":"Waiting for measurements"}</small></div>}
+    {error&&<p role="alert">{error}</p>}
+  </section>;
+  return <section className="px-card vps-card">
+    <div className="px-bar"><h2><Boxes size={19}/>Service inventory</h2>
+      {owner&&agent.lastSeen&&<button className="button secondary" disabled={!enabled} onClick={()=>run()}><RefreshCw size={15}/>Refresh services</button>}
     </div>
     {error&&<p role="alert">{error}</p>}
     {latest&&<p role="status" className="vps-note">{jobLabel(latest.operation)} · {latest.status}
       {latest.error?" · "+latest.error:""}</p>}
-    {!compact&&<>
+    <>
     {owner&&agent.services&&<Inventory agent={agent} enabled={enabled} act={(service,action)=>run(undefined,service,action)}/>}
     {owner&&agent.lastSeen&&!agent.services&&!pending&&<p className="vps-note">
       {agent.checked?"Inventory unavailable. Check the VPS helper version and Docker access.":"Refresh services to inspect this server."}</p>}
@@ -103,24 +110,54 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
     {!!agent.history?.length&&<details><summary>Recent server operations</summary>
       {agent.history.map((j,i)=><div className="vps-line" key={i}><span>{new Date(j.created_at).toLocaleString()} · {jobLabel(j.operation)}</span>
         <span>{j.status} {j.error}</span></div>)}</details>}
-    </>}
+    </>
   </section>;
 }
-const sections=["Overview","Services","Projects","Databases","Storage","Backups","Logs","Security","Settings"];
+const navigation={Overview:LayoutDashboard,Services:Boxes,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
+const sections=Object.keys(navigation) as (keyof typeof navigation)[];
+const metrics=[["cpu","CPU",Cpu,"#7561e4"],["memory","Memory",MemoryStick,"#2584cf"],["disk","Disk",HardDrive,"#119986"]] as const;
+const stamp=(v:string|number)=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+const uptime=(v:number)=>[Math.floor(v/86400)+"d",Math.floor(v/3600)%24+"h",Math.floor(v/60)%60+"m"].join(" ");
+function State({agent}:{agent:Agent}){
+ const state=serverState(agent);
+ return <span className={"px-tag "+(state==="Online"?"positive":state==="Offline"?"negative":"")}><i/>{state}</span>
+}
+function Plot({samples,keys}:{samples:Sample[];keys:("cpu"|"memory"|"disk"|"rx"|"tx")[]}){
+ const id=useId().replaceAll(":","");
+ const net=keys.length===2;
+ const peak=net?Math.max(1,...samples.flatMap(s=>[s.rx,s.tx])):100;
+ const start=samples[0].tick, period=Math.max(1,samples.at(-1)!.tick-start);
+ return <svg className="host-plot" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label={keys.join(" and ")+" history"}>
+  {[12,42,72].map(y=><path key={y} d={"M0 "+y+"H300"} stroke="var(--line)" strokeDasharray="3 4"/>)}
+  {keys.map((k,i)=>{
+    const color=net?(i?"#159c8a":"#7460df"):"var(--hue)";
+    const coords=samples.map(s=>[(s.tick-start)/period*298+1,76-s[k]/peak*70]);
+    const line=coords.map(c=>c.join(",")).join(" ");
+    return <g key={k}><defs><linearGradient id={id+k} x1="0" y1="0" x2="0" y2="1"><stop stopColor={color} stopOpacity=".22"/><stop offset="1" stopColor={color} stopOpacity=".015"/></linearGradient></defs>
+      <polygon points={"1,80 "+line+" "+coords.at(-1)![0]+",80"} fill={"url(#"+id+k+")"}/>
+      <polyline points={line} fill="none" stroke={color} strokeWidth="2.2" vectorEffect="non-scaling-stroke" strokeLinejoin="round"/>
+      {coords.length===1&&<circle cx="2" cy={coords[0][1]} r="3" fill={color}/>}
+    </g>
+  })}
+ </svg>
+}
 function Trends({samples}:{samples:Sample[]}){
-  const value=samples.at(-1);
-  if(!value)return <p>Waiting for the first two resource samples from the updated agent.</p>;
-  return <>
-    <p>Uptime {Math.floor(value.uptime/86400)}d {Math.floor(value.uptime/3600)%24}h · Sampled {new Date(value.tick).toLocaleString()} · {samples.length} samples</p>
-    <div className="host-charts">{(["cpu","memory","disk","rx","tx"] as const).map((key,i)=>{
-      const peak=i<3?100:Math.max(1,...samples.map(s=>s[key]));
-      const points=samples.map((s,k)=>[k*280/Math.max(1,samples.length-1),58-s[key]/peak*54].join(",")).join(" ");
-      return <div className="px-card" key={key}><small>{["CPU","Memory","Disk","Network in","Network out"][i]}</small>
-        <h2>{i<3?value[key]+"%":(value[key]/1024).toFixed(1)+" KiB/s"} {i===1?" of "+value.memoryGiB+" GiB":i===2?" of "+value.diskGiB+" GiB":""}</h2>
-        <svg role="img" aria-label={key+" history"} width="100%" viewBox="-2 0 284 62"><polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"/>{samples.length===1&&<circle cx="0" cy={58-value[key]/peak*54} r="3" fill="currentColor"/>}</svg>
-      </div>
-    })}</div>
-  </>
+ const s=samples.at(-1);
+ if(!s)return <p className="host-info"><Info size={16}/>Waiting for the first two resource samples from the agent.</p>;
+ const rate=(v:number)=>v>=1048576?(v/1048576).toFixed(2)+" MiB/s":(v/1024).toFixed(1)+" KiB/s";
+ return <>
+  <div className="host-metrics">{metrics.map(([key,label,Icon,tint])=>
+   <section className="px-card host-metric" key={key} style={{"--hue":tint} as React.CSSProperties}>
+    <h2><span className="host-glyph"><Icon size={18}/></span>{label}</h2>
+    <div className="host-number">{s[key]}% <small>{key==="cpu"?"utilization":"of "+(key==="memory"?s.memoryGiB:s.diskGiB)+" GiB"}</small></div>
+    <Plot samples={samples} keys={[key]}/>
+   </section>)}</div>
+   <section className="px-card host-traffic"><div className="px-bar"><h2><Network size={19}/>Network traffic</h2>
+    <div className="px-row"><span><ArrowDownLeft size={16}/>In <b>{rate(s.rx)}</b></span><span><ArrowUpRight size={16}/>Out <b>{rate(s.tx)}</b></span></div></div>
+    <Plot samples={samples} keys={["rx","tx"]}/>
+    <div className="px-bar"><small>{stamp(samples[0].tick)}</small><small>{samples.length} samples</small><small>{stamp(s.tick)}</small></div>
+   </section>
+ </>
 }
 export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:string;plans:Project[];agents:Agent[];owner:boolean;refresh:()=>Promise<void>}){
   const agent=agents.find(a=>a.id===id);
@@ -130,42 +167,48 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
     const page=sections.find(s=>s.toLowerCase()===tab)||"Overview";
     const databases=agent.services?.filter(s=>/postgres|mysql|mariadb|redis|[-_]db[-_]/i.test(s.name))||[];
     return <article className="project-page px-stack">
-      <div className="px-crumb"><a href="#agents">VPS servers</a> / {agent.address}</div>
-      <div className="px-head"><h1>{agent.address}</h1><span className="px-tag">{serverState(agent)}</span></div>
+      <div className="px-crumb"><a href="#agents">VPS servers</a><ChevronRight size={15}/>{page}</div>
+      <div className="px-head"><div className="px-row"><span className="px-mark"><Server size={25}/></span><div><h1>{agent.address}</h1><small>Last contact {agent.lastSeen?stamp(agent.lastSeen):"pending"}</small></div><State agent={agent}/></div>
+        <button className="button secondary" onClick={()=>void refresh()}><RefreshCw size={15}/>Refresh</button></div>
       <div className="host-layout">
-        <nav aria-label="Server sections">{sections.filter(name=>owner||["Projects","Overview"].includes(name)).map(name=>
-          <a key={name} aria-current={page===name?"page":undefined} href={path+"/"+name.toLowerCase()}>{name}</a>)}</nav>
+        <nav className="host-nav" aria-label="Server sections">{sections.filter(name=>owner||["Projects","Overview"].includes(name)).map(name=>{const Icon=navigation[name];return <a key={name} aria-current={page===name?"page":undefined} href={path+"/"+name.toLowerCase()}><Icon size={17}/>{name}</a>})}</nav>
         <div className="px-stack">
-          {page==="Overview"&&<><div className="px-card"><h2>Server overview</h2><p>{items.length} projects · {agent.services?.length??"—"} services · Last contact {agent.lastSeen?new Date(agent.lastSeen).toLocaleString():"Pending"}</p>
-            {owner&&<Trends samples={agent.samples||[]}/>}</div></>}
+          {page==="Overview"&&<>
+            <section className="px-card host-facts">
+              <a href={path+"/projects"}><Layers3/><div><small>Projects</small><strong>{items.length}</strong></div><ChevronRight/></a>
+              {owner&&<><a href={path+"/services"}><Activity/><div><small>Services running</small><strong>{agent.services?.filter(s=>s.state==="running").length??"—"} / {agent.services?.length??"—"}</strong></div><ChevronRight/></a>
+              <div><Clock3/><div><small>Uptime at last sample</small><strong>{agent.samples?.length?uptime(agent.samples.at(-1)!.uptime):"—"}</strong></div></div></>}
+            </section>
+            {owner&&<Trends samples={agent.samples||[]}/>}
+          </>}
           {page==="Services"&&owner&&<ServerCard agent={agent} owner={owner} refresh={refresh}/>}
-          {page==="Projects"&&<section className="px-card"><h2>Projects · {items.length}</h2>
+          {page==="Projects"&&<section className="px-card"><h2><FolderGit2 size={19}/>Projects · {items.length}</h2>
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
-          {owner&&page==="Databases"&&<section className="px-card"><h2>Database services</h2>
+          {owner&&page==="Databases"&&<section className="px-card"><h2><Database size={19}/>Database services</h2>
             <p>Detected by service name. Open the project settings to manage dependencies.</p>
             {databases.map(s=><div key={s.name} className="px-bar"><strong>{s.name}</strong><span className="px-tag">{s.state}</span></div>)}
             {items.map(p=><a key={p.id} href={"#projects/"+p.id+"/settings"}>{p.plan.app} settings →</a>)}</section>}
-          {owner&&["Storage","Backups"].includes(page)&&<section className="px-card"><h2>{page==="Storage"?"Docker volumes":"Encrypted snapshots"}</h2>
+          {owner&&["Storage","Backups"].includes(page)&&<section className="px-card"><h2><Box size={19}/>{page==="Storage"?"Docker volumes":"Encrypted snapshots"}</h2>
             {(page==="Storage"?agent.host?.volumes:agent.host?.backups)?.map(name=><code key={name}>{name}</code>)}
             {page==="Backups"&&<p>To restore, securely copy the encrypted archive from /opt/dimarak-vps-agent/backups/ to your computer. Run <code>vps-launchpad restore</code> locally with your private age identity.</p>}
             <p>Inventory as of {agent.checked?new Date(agent.checked).toLocaleString():"the next scan"}. <a href={path+"/services"}>Refresh services</a></p>
             {page==="Backups"&&items.map(p=><a key={p.id} href={"#projects/"+p.id+"/settings"}>Back up {p.plan.app} →</a>)}</section>}
-          {owner&&page==="Logs"&&<section className="px-card"><h2>Server activity</h2>{agent.history?.map(j=><div key={j.created_at}>{new Date(j.created_at).toLocaleString()} · {jobLabel(j.operation)} · {j.status} {j.error}</div>)}
+          {owner&&page==="Logs"&&<section className="px-card"><h2><ScrollText size={19}/>Server activity</h2>{agent.history?.map(j=><div className="host-event" key={j.created_at}><Activity size={16}/><div>{jobLabel(j.operation)}<small>{stamp(j.created_at)}</small></div><span className="px-tag">{j.status}</span>{j.error&&<p>{j.error}</p>}</div>)}
             {items.map(p=><a key={p.id} href={"#projects/"+p.id+"/logs"}>View {p.plan.app} logs →</a>)}</section>}
-          {owner&&page==="Security"&&<section className="px-card"><h2>Security</h2>
+          {owner&&page==="Security"&&<section className="px-card"><h2><ShieldCheck size={19}/>Security</h2>
             <p>UFW firewall · {agent.host?.firewall||"Unknown"}</p><p>Reboot required · {agent.host?.reboot===undefined?"Unknown":agent.host.reboot?"Yes":"No"}</p>
             <p>Service controls are restricted to workspace owners and signed jobs for managed applications.</p></section>}
-          {owner&&page==="Settings"&&<section className="px-card"><h2>Agent settings</h2><p>{agent.address} · {agent.id}</p>
-            <a href="/agent.py" download>Download current agent</a><button className="button danger" data-action="revoke" data-id={agent.id}>Revoke connection</button></section>}
+          {owner&&page==="Settings"&&<section className="px-card"><h2><Settings2 size={19}/>Agent settings</h2><p>{agent.address} · {agent.id}</p>
+            <a className="px-link" href="/agent.py" download><Download size={16}/>Download current agent</a><button className="button danger" data-action="revoke" data-id={agent.id}>Revoke connection</button></section>}
         </div>
       </div>
     </article>
   }
   return <><Heading title="VPS servers" description="Monitor connected servers and manage approved releases.">
     {owner&&<><button className="button secondary" data-action="import">Import from server</button>
-      <button className="button primary" data-action="add-server">＋ Add VPS</button></>}
+      <button className="button primary" data-action="add-server"><Plus size={16}/> Add VPS</button></>}
   </Heading>
-  {agents.map(agent=><ServerCard compact key={agent.id} agent={agent} owner={owner} refresh={refresh}/>)}
+  <div className="project-page host-list">{agents.map(agent=><ServerCard compact key={agent.id} agent={agent} owner={owner} refresh={refresh}/>)}</div>
   {!agents.length&&<div className="panel empty"><h3>No connected servers</h3><p>Add your VPS and install the agent to connect it.</p></div>}
   </>;
 }

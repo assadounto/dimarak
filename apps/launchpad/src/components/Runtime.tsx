@@ -1,3 +1,4 @@
+import { Bell, CalendarClock, Cpu, ShieldCheck } from "lucide-react";
 import {useState,useEffect} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project} from "./PlanForm";
@@ -16,27 +17,31 @@ export function Runtime({project,environment}:{project:Project;environment:strin
   }catch(e){note((e as Error).message)}finally{wait(false)}
  }
  useEffect(()=>{void submit()},[]);
- return <section className="px-card"><h2>Runtime and access</h2>
+ return <section className="px-card"><h2><Cpu size={18}/>Runtime and access</h2>
    {data&&<form onSubmit={e=>{e.preventDefault();void submit(new FormData(e.currentTarget))}}>
     <p>Limits apply per app replica in {environment}. Zero leaves the resource unrestricted.</p>
-    <div className="px-row">
+    <div className="field-pair">
       <label>CPUs<input type="number" name="cpu" min="0" max="64" defaultValue={data.cpu??0} required/></label>
       <label>Memory (MiB)<input type="number" name="memory" min="0" max="65536" defaultValue={data.memory??0} required/></label>
     </div>
-    <h2>Monitoring</h2>
-    <label className="px-row"><input type="checkbox" name="monitor" defaultChecked={data.monitor}/>Check HTTPS, resource usage and deployments every 5 minutes</label>
-    <p>Public IPv4 servers only. Docker restarts crashed app containers unless manually stopped.</p>
-    <label className="px-row"><input type="checkbox" name="email" disabled={!data.mailReady} defaultChecked={!!data.email&&data.mailReady}/>Email my account on status changes {data.mailReady?"":"(provider unavailable)"}</label>
-    <h2>Scheduled task</h2>
+    <div className="option-group">
+      <h2><Bell size={18}/>Monitoring</h2>
+      <label><input type="checkbox" name="monitor" defaultChecked={data.monitor}/><span>Monitor this environment</span>
+        <small>Check HTTPS, resource usage and deployments every five minutes. Requires a public IPv4 address.</small></label>
+      <label><input type="checkbox" name="email" disabled={!data.mailReady} defaultChecked={!!data.email&&data.mailReady}/><span>Email alerts</span>
+        <small>{data.mailReady?"Receive a message when the monitored status changes.":"Configure the email provider to enable notifications."}</small></label>
+    </div>
+    <h2><CalendarClock size={18}/>Scheduled task</h2>
     <label>Action<select value={op} onChange={e=>choose(e.target.value)}><option value="off">Off</option>
       <option value="doctor">Health checks</option><option value="monitor">Resource report</option><option value="backup">Encrypted backup</option><option value="cleanup">Clean up unused app images</option></select></label>
-    {op!=="off"&&<div className="px-row"><label>UTC hour<select name="hour" defaultValue={data.hour??2}>
+    {op!=="off"&&<div className="field-pair"><label>UTC hour<select name="hour" defaultValue={data.hour??2}>
       <option value="-1">Every hour</option>{Array.from({length:24},(_,i)=><option key={i}>{i}</option>)}</select></label>
       <label>Minute<input type="number" name="minute" min="0" max="59" required defaultValue={data.minute??0}/></label></div>}
     {op==="cleanup"&&<p role="alert">Daily cleanup removes up to 20 unused project image tags and keeps the latest three. Deleted images require rebuilding.</p>}
     {op==="backup"&&<label>Public age recipient<input required name="recipient" defaultValue={data.recipient}/></label>}
     {data.last&&<p>Last queued {data.last} UTC</p>}
-    <label className="px-row"><input type="checkbox" name="privateProject" defaultChecked={data.privateProject}/>Only workspace owners can view this project</label>
+    <div className="option-group"><h2><ShieldCheck size={18}/>Project access</h2>
+    <label><input type="checkbox" name="privateProject" defaultChecked={data.privateProject}/><span>Restrict visibility to owners</span><small>Hide this project from other workspace members. Public URLs remain accessible.</small></label></div>
     <button disabled={busy} className="button primary">Save runtime settings</button>
    </form>}
    {message&&<p role="status">{message}</p>}

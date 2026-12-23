@@ -141,7 +141,7 @@ export function Domains(props:Props){
     {names.map(name=><Host key={name} {...props} name={name} busy={busy} apply={apply}/>)}
     {owner&&!internal&&<section className="px-card">
       <h2>Redirects and rewrites</h2>
-      <label className="px-row"><input type="checkbox" checked={redirect} onChange={e=>toggle(e.target.checked)}/>Redirect aliases to the primary domain (307)</label>
+      <label className="px-row"><input type="checkbox" checked={redirect} onChange={e=>toggle(e.target.checked)}/><span>Redirect aliases to the primary domain</span><small>Use a temporary 307 redirect that keeps the original path and request method.</small></label>
       <p>Match an exact path. A redirect changes the browser address. A rewrite serves another path internally.</p>
       {rules.map((rule,i)=><div className="px-row" key={i}>
         <select aria-label="Rule type" value={rule.kind} onChange={e=>update(rules.map((r,n)=>n===i?{...r,kind:e.target.value}:r))}><option value="redirect">Redirect</option><option value="rewrite">Rewrite</option></select>
