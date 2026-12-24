@@ -13,7 +13,7 @@
 .ink-word{position:relative;white-space:nowrap}
 .ink-word svg{position:absolute;width:103%;left:0;bottom:-9%;stroke:#ffeb95;stroke-linecap:round;stroke-width:3;fill:none;pointer-events:none}
 .home .hero-copy h1{line-height:1.09}
-.home .hero-copy p{max-width:54ch;margin-top:1.65em}
+.home .hero-copy p{max-width:34em;margin-top:1.65em}
 .home .hero:before{background-image:linear-gradient(180deg,#0d226318,#0d226337 48%,transparent 80%),var(--dimarak-sky);background-blend-mode:normal,var(--dimarak-sky-blend)}
 .home .hero-copy p{font-weight:500;text-shadow:0 1px 5px #14255242}
 .home .sketch{top:0}
@@ -106,7 +106,7 @@
 @media(max-width:760px){
  .home .hero{padding:122px 4% 36px}
  .home .hero-copy h1{font-size:8vw}
- .home .hero-copy p{max-width:36ch;font-size:16px}
+ .home .hero-copy p{max-width:23em;font-size:16px}
  .home .hero-links{gap:16px}
  .intro-line{display:block}
  .intro-line p{width:auto;margin-top:1em}

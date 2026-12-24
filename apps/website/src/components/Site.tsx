@@ -16,15 +16,18 @@ function Brand() {
 }
 function Cover({ path }: { path: Exclude<Path, "/"> }) {
   const [label, title, text, image, links] = intros[path];
-  const coverWidths: Partial<Record<typeof image, number>> = { "work.jpg": 1200, "advisor.jpg": 879, "review.jpg": 879 };
-  const width = coverWidths[image];
+  const photos: Partial<Record<typeof image, [number, number]>> = {
+    "work.jpg": [1200, 801], "advisor.jpg": [879, 435], "review.jpg": [879, 435],
+  };
+  const photo = photos[image];
+  const [width, height] = photo ?? [600, 400];
   const [line, second] = title.split("<br>");
   return (
     <>
       <section className={"cover " + path.slice(1)}>
-        <img src={"/assets/" + image} alt="" fetchPriority="high"
-          srcSet={width ? `/assets/${image.slice(0,-4)}-cover.webp 768w, /assets/${image} ${width}w` : undefined}
-          sizes={width ? "(max-width: 760px) 100vw, 64vw" : undefined} />
+        <img src={"/assets/" + image} alt="" width={width} height={height} fetchPriority="high"
+          srcSet={photo ? `/assets/${image.slice(0,-4)}-cover.webp 768w, /assets/${image} ${width}w` : undefined}
+          sizes={photo ? "(max-width: 760px) 100vw, 64vw" : undefined} />
         <div className="wrap">
           <small>{label}</small>
           <h1>
