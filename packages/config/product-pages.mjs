@@ -83,15 +83,13 @@ function preview(p) {
     ["source","Repository: studio/booking","Branch: main","Commit: a71f2c9","Server connected"],
     ["build","npm ci","Dependencies installed","npm run build","Compiled successfully"]
   ].map(([name,...lines])=>`<div class="logs"><div><i></i><i></i><i></i> ${name}.log</div><code>${lines.map(line=>"<b>&gt;</b> "+line).join("<br>")}</code></div>`);
-  return `<div class="stage" id="preview">
-    <div class="panel">
+  return `<div class="panel" id="preview">
       <div class="bar">${icon(mail?"mail":"rocket")}${p.label}<span>Demo</span></div>
       <div class="panel-body">
         <div class="subject"><div><b>${p.item}</b><small>${p.detail}</small></div><span class="badge">${icon("check")}<span id="status">${p.steps[2][3]}</span></span></div>
         <div class="frames">${[...examples,visual].map((view,i)=>`<div id="view-${i}" aria-hidden="${i!==2}">${view}</div>`).join("")}</div>
         <div class="track" role="group" aria-label="${p.sample} steps">${p.steps.map(([label,title,desc,status],i)=>`<button data-status="${status}" aria-pressed="${i===2}" aria-controls="step-${i}"><span>${icon("check")}</span>${label}</button>`).join("")}</div>
       </div>
-    </div>
     <div class="note" aria-live="polite">${p.steps.map(([,title,desc],i)=>`<div id="step-${i}" ${i!==2?"hidden":""}><strong>${title}</strong><p>${desc}</p></div>`).join("")}</div>
   </div>`;
 }
@@ -137,6 +135,32 @@ export async function productPage(app, output) {
   const sheet = asset("css");
   const pages = resources(p,preview(p));
   const links = { "":"Overview", docs:"Docs", walkthrough:"Walkthrough", pricing:"Pricing", faq:"FAQ" };
+  const footer = `<footer>
+    <div class="wrap">
+      <div class="end">
+        <h2>${p.cta}</h2>
+        <svg class="trail" aria-hidden="true" viewBox="0 0 220 85" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+          <path d="M5 67C63 74 112 9 75 15S80 100 183 25" stroke-dasharray="5 8"/>
+          <path d="M163 25L187 21 182 45" stroke-linejoin="round"/>
+        </svg>
+        <a class="primary" href="${login}">Open ${p.name} →</a>
+      </div>
+      <div class="foot-grid">
+        <div class="signature">${brand}<p>${mail?"Transactional email and delivery tracking for your app.":"Deploy from GitHub to servers you control."}</p>
+          <a class="parent" href="${main}/">By Dimarak ↗</a>
+        </div>
+        <div><h3>Product</h3><a href="/">Overview</a><a href="/walkthrough">Walkthrough</a><a href="/pricing">Pricing</a></div>
+        <div><h3>Resources</h3><a href="${guide}">${p.guideText}</a><a href="/faq">FAQs</a><a href="/support">Support</a></div>
+        <div class="related"><h3>More from Dimarak</h3>
+          <a href="https://${p.other}.dimarak.com/">${icon(mail?"rocket":"mail")}${p.cross} ↗</a>
+          <a href="https://apps.dimarak.com/">Dimarak Console ↗</a>
+        </div>
+      </div>
+      <div class="legal"><span>© ${new Date().getUTCFullYear()} Dimarak Limited Company</span>
+        <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="#top">Back to top ↑</a>
+      </div>
+    </div>
+  </footer>`;
   const render = (slug,body) => {
   const pageTitle = slug ? pages[slug][0]+" | "+p.name+" | Dimarak" : title;
   const description = slug ? pages[slug][1] : p.description;
@@ -159,10 +183,17 @@ export async function productPage(app, output) {
   ${slug ? `<link rel="stylesheet" href="${sheet}">` : `<style>${css}</style>`}<script defer src="${script}"></script>
   <script type="application/ld+json">${JSON.stringify(meta)}</script>
   </head><body id="top" class="${app}">
-  <header class="wrap">${brand}<nav aria-label="Product">${navigation}</nav><details class="menu"><summary>Menu</summary><div>${navigation}<a href="/support">Support</a></div></details>
-  <a class="dash" href="/dashboard">Open dashboard ↗</a></header>
+  <header class="wrap">${brand}<nav aria-label="Product">${navigation}</nav>
+    <a class="dash" href="/dashboard"><span>Open </span>Dashboard<span> ↗</span></a>
+    <details class="menu">
+      <summary aria-label="Navigation menu"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/>
+      </svg></summary>
+      <nav aria-label="Mobile product">${navigation}<a href="/support"${slug==="support"?' aria-current="page"':''}>Support</a></nav>
+    </details>
+  </header>
   <main>${body}</main>
-  <footer class="wrap">${brand}<a href="${guide}">${p.guideText}</a><a href="/walkthrough">Walkthrough</a><a href="/faq">FAQ</a><a href="https://${p.other}.dimarak.com/">${p.cross} ↗</a><a href="/pricing">Pricing</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="${main}/">Dimarak ↗</a></footer>
+  ${footer}
   </body></html>`;
   };
   const landing = `<div class="sky"><div class="wrap hero"><div class="copy">
@@ -178,13 +209,13 @@ export async function productPage(app, output) {
   ${preview(p)}</div></section>
   <section class="wrap questions" id="questions"><div><span class="eyebrow">FAQ</span><h2>Before you start</h2><a class="more" href="/faq">All questions →</a></div>
   <div>${p.faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div></section>
-  <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div>`;
+`;
   writeFileSync(output+"index.html",render("",landing));
   for (const [slug,[name,description,content]] of Object.entries(pages)) {
     const body = `<div class="sky sub"><div class="wrap"><a href="/">${p.name}</a> / ${links[slug] || name}
       <h1>${name}</h1><p>${description}</p></div></div>
       <div class="wrap resource ${slug}">${content}</div>
-      <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div>`;
+`;
     writeFileSync(output+slug+".html",render(slug,body));
   }
   writeFileSync(output+"robots.txt","User-agent: *\nAllow: /\nSitemap: "+url+"sitemap.xml\n");

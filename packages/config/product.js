@@ -33,10 +33,22 @@ document.querySelectorAll(".copy-code").forEach(button => {
     }
   });
 });
-document.addEventListener("keydown",event => {
-  const menu = document.querySelector(".menu[open]");
-  if (event.key === "Escape" && menu) {
-    menu.open=false;
-    menu.querySelector("summary").focus();
+const menu = document.querySelector(".menu");
+const toggle = menu.querySelector("summary");
+function closeMenu() {
+  menu.open = false;
+}
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && menu.open) {
+    closeMenu();
+    toggle.focus();
   }
 });
+document.addEventListener("click", event => {
+  if (!menu.contains(event.target) || event.target.closest("a")) closeMenu();
+});
+document.addEventListener("focusin", event => {
+  if (menu.open && !menu.contains(event.target)) closeMenu();
+});
+matchMedia("(max-width: 1120px)").addEventListener("change", closeMenu);
+window.addEventListener("pageshow", closeMenu);
