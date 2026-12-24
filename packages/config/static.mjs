@@ -71,7 +71,7 @@ export function serveProduct(req, res, path) {
   const asset = /^\/product-[a-f0-9]{12}\.(css|js)$/.test(path);
   const page = ["/", "/robots.txt", "/sitemap.xml"].includes(path);
   const cache = asset ? "public, max-age=31536000, immutable" :
-    path === "/body.woff2" ? "public, max-age=86400" :
+    ["/body.woff2","/quicksand.woff2","/mark.svg","/work-cover.webp","/desk-cover.webp"].includes(path) ? "public, max-age=86400" :
     page && !req.url.includes("?") ? "public, max-age=60" : undefined;
   return serve(req, res, path, cache);
 }

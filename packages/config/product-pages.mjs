@@ -5,8 +5,8 @@ const email = {
   name: "EmailPad", slug: "emailpad", host: "emailpad", guide: "email-api",
   title: "EmailPad – Transactional Email API & Delivery Tracking",
   description: "Send receipts, password resets and account alerts from your own domain. Use EmailPad’s transactional email API to trace deliveries, bounces and complaints.",
-  category: "Transactional email API", headline: "Send the email.<br><em>See what happened.</em>",
-  intro: "Send receipts, reset links and alerts from your app. Follow each message from your API request to the receiving mail server.",
+  category: "Transactional email API", headline: "Email built for<br><em>your app</em>",
+  intro: "Send receipts, account alerts and verification emails from your domain. Track every message from API request to delivery.",
   prompt: "Try a delivery", guideText: "API reference", label: "Message activity",
   item: "Order receipt #1042", detail: "orders@studio.example", sample: "Delivery example",
   steps: [
@@ -14,7 +14,7 @@ const email = {
     ["Send", "Message accepted", "Your checkout calls POST /v1/emails. EmailPad accepts the request and returns a message ID.", "Accepted"],
     ["Trace", "Delivery confirmed", "The receiving server accepted the receipt. If delivery fails, open the message to inspect the bounce.", "Delivered"]
   ],
-  heading: "Answer “Did my email go through?”",
+  heading: "Follow a receipt from checkout to delivery.",
   features: [
     ["domain","Send from your domain","Add the DNS records EmailPad gives you, then check verification before sending your first message."],
     ["code","Connect your application","Create an API key for your workspace and send transactional email from your backend."],
@@ -31,8 +31,8 @@ const vps = {
   name: "VPS Launchpad", slug: "vpspad", host: "vps", guide: "guide-vpspad",
   title: "VPS Launchpad – Deploy from GitHub to Your Own VPS",
   description: "Deploy applications from GitHub to your own virtual private server. Connect domains, inspect build logs and manage releases with VPS Launchpad by Dimarak.",
-  category: "GitHub to VPS deployment", headline: "From commit<br>to <em>your own VPS.</em>",
-  intro: "Connect a GitHub repository, build on your server and publish to your domain. Follow each release from one dashboard.",
+  category: "GitHub to VPS deployment", headline: "Deploy apps<br>on your own<br><em>server</em>",
+  intro: "Connect GitHub, build on your VPS and publish to your own domain. Follow each release from one dashboard.",
   prompt: "Try a deployment", guideText: "Setup guide", label: "Deployment pipeline",
   item: "studio / booking", detail: "main · a71f2c9", sample: "Release example",
   steps: [
@@ -40,7 +40,7 @@ const vps = {
     ["Build","Build completed","Follow the build logs on your VPS. Check any errors before sending traffic to a new version.","Built"],
     ["Deploy","Release is live","The health check passed. Open the app at booking.example and review the deployment history.","Live"]
   ],
-  heading: "Keep your infrastructure in your hands.",
+  heading: "Follow a commit from GitHub to production.",
   features: [
     ["branch","Choose your source","Connect GitHub, select a branch and check the revision you’re about to deploy."],
     ["server","Use your existing VPS","Connect a supported server, configure the build and set the environment variables your application needs."],
@@ -102,7 +102,7 @@ export function productPage(app, output) {
   const guide = main + "/developers#" + p.guide;
   const title = p.title + " | Dimarak";
   const image = main + "/assets/" + (p === email ? "work" : "infrastructure") + ".jpg";
-  const brand = `<a class="brand" href="/">${icon(p === email?"mail":"rocket")}${p.name}</a>`;
+  const brand = `<a class="brand" href="/"><img width="20" height="39" src="/mark.svg" alt="">${p.name}</a>`;
   const schema = {
     "@context":"https://schema.org", "@type":"WebApplication", name:p.name,
     url, description:p.description, applicationCategory:"DeveloperApplication", operatingSystem:"Web",
@@ -121,6 +121,14 @@ export function productPage(app, output) {
     writeFileSync(output+name,data);
     return "/"+name;
   };
+  const mail = p === email;
+  const art = mail ? `<div class="weekly"><div>Weekly delivery <small>Sample</small></div>
+    <div class="plot"><svg viewBox="0 0 210 108" role="img" aria-label="Sample daily delivery volumes, highest on Friday">
+    ${[42,76,64,39,91,72,29].map((n,i)=>`<rect x="${30*i}" width="20" height="96" rx="10" fill="#eaf0f6"/><rect x="${30*i}" y="${96-n}" width="20" height="${n}" rx="10" fill="${i===4?'#008bf0':'#68c7ff'}"/>`).join("")}</svg>
+    <div>Delivered<b>98.6%</b>Messages<b>1,562</b></div></div></div>` :
+    `<div class="release">${icon("branch")}<div><b>studio / booking</b><small>main · a71f2c9</small></div><span>● Live</span></div>`;
+  const sketch = `<svg class="sketch" aria-hidden="true" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+    <path d="${mail?'M7 33Q21 21 36 17M15 54Q43 32 73 31':'M41 5L39 75M6 39L75 41M17 13L64 67M14 63L65 16'}"/></svg>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${title}</title><meta name="description" content="${p.description}">
@@ -130,23 +138,26 @@ export function productPage(app, output) {
   <meta property="og:description" content="${p.description}"><meta property="og:image" content="${image}">
   <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${p.title}">
   <meta name="twitter:description" content="${p.description}"><meta name="twitter:image" content="${image}">
-  <meta name="theme-color" content="${p===email?'#f5fbfa':'#0b1024'}">
+  <meta name="theme-color" content="${p===email?'#dbf2ff':'#0c0d0f'}">
   <link rel="preload" as="font" type="font/woff2" href="/body.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/quicksand.woff2" crossorigin>
   <link rel="stylesheet" href="${asset("css")}"><script defer src="${asset("js")}"></script>
   <script type="application/ld+json">${JSON.stringify(schema)}</script>
-  </head><body class="${app}">
-  <header class="wrap">${brand}<nav><a href="#features">Features</a><a href="${guide}">${p.guideText}</a><a href="#questions">FAQ</a></nav>
-  <a class="dash" href="/dashboard">Dashboard ↗</a></header>
-  <main><div class="wrap hero"><div class="copy">
-  <a class="by" href="${main}/">Dimarak</a><span class="category"> / &nbsp; ${p.category}</span>
-  <h1>${p.headline}</h1><p>${p.intro}</p>
+  </head><body id="top" class="${app}">
+  <header class="wrap">${brand}<nav><a href="#top">Overview</a><a href="#features">${mail?"Delivery":"Deployments"}</a><a href="${guide}">Docs</a><a href="#questions">FAQ</a></nav>
+  <a class="dash" href="/dashboard">Open dashboard ↗</a></header>
+  <main><div class="sky"><div class="wrap hero"><div class="copy">
+  <h1><span>${p.headline}${sketch}</span></h1><p>${p.intro}</p>
   <div class="actions"><a class="primary" href="${login}">Get started <span>→</span></a>
   <a id="try" href="#preview">${icon("play")}${p.prompt}</a></div>
-  <small>Already connected? <a href="/dashboard">Open your dashboard ↗</a></small></div>
-  ${preview(p)}</div>
-  <section id="features"><div class="wrap"><span class="eyebrow">How it works</span><h2>${p.heading}</h2>
-  <div class="features">${p.features.map(([key,name,desc])=>`<article>${icon(key)}<h3>${name}</h3><p>${desc}</p></article>`).join("")}</div>
-  <a class="more" href="${main}/products/${p.slug}">Explore the full ${p.name} walkthrough →</a></div></section>
+  <a class="by" href="${main}/">By Dimarak ↗</a></div>
+  <div class="photo"><img fetchpriority="high" src="/${mail?'work':'desk'}-cover.webp" width="768" height="${mail?513:512}" alt="">
+  ${art}</div></div>
+  <div class="wrap ribbon">${p.features.map(([key],i)=>`<a href="#preview" data-step="${i}">${icon(key)}${(mail?["Domain setup","Email API","Delivery events"]:["Connect GitHub","Build on your VPS","Deploy"])[i]}</a>`).join('<span aria-hidden="true">→</span>')}</div></div>
+  <section id="features"><div class="wrap workflow"><div><span class="eyebrow">Interactive demo</span><h2>${p.heading}</h2>
+  <div class="features">${p.features.map(([key,name,desc],i)=>`<article>${icon(key)}<div><h3>${name}</h3><p>${desc}</p></div></article>`).join("")}</div>
+  <a class="more" href="${main}/products/${p.slug}">Explore the full ${p.name} walkthrough →</a></div>
+  ${preview(p)}</div></section>
   <section class="wrap questions" id="questions"><div><span class="eyebrow">FAQ</span><h2>Before you start</h2></div>
   <div>${p.faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div></section>
   <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div></main>

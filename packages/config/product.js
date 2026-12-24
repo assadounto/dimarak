@@ -13,10 +13,11 @@ if (location.hash && !publicSections.has(location.hash)) {
     });
   }
   steps.forEach((button, i) => button.addEventListener("click", () => select(i)));
-  document.getElementById("try").addEventListener("click", event => {
+  document.querySelectorAll("#try, [data-step]").forEach(link => link.addEventListener("click", event => {
     event.preventDefault();
-    select(0);
-    steps[0].focus({ preventScroll: true });
-    document.getElementById("preview").scrollIntoView({ block: "nearest" });
-  });
+    const index = Number(link.dataset.step || 0);
+    select(index);
+    steps[index].focus({ preventScroll: true });
+    document.getElementById("preview").scrollIntoView({ block: "center" });
+  }));
 }

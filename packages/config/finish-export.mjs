@@ -10,7 +10,7 @@ copyFileSync("packages/ui/favicon.ico", output + "favicon.ico");
 if (app !== "website") {
   const { productPage } = await import("./product-pages.mjs");
   productPage(app, output);
-  for (const file of ["body.woff2", "rocket.svg"]) {
+  for (const file of ["body.woff2", "rocket.svg", "quicksand.woff2", "mark.svg", app === "emailpad" ? "work-cover.webp" : "desk-cover.webp"]) {
     copyFileSync("packages/ui/brand/" + file, output + file);
   }
 }
