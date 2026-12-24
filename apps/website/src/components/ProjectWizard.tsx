@@ -206,7 +206,7 @@ export function ProjectWizard(){
               try{localStorage.setItem(prefix+copy.id,JSON.stringify(copy));setLibrary(old=>[copy,...old]);setStorage(true)}catch{setStorage(false)}
             }}>Open local copy</button><button disabled={pending||connecting} onClick={()=>confirm(item.id)}>Delete copy</button></>}
           </div>)}
-          <p>Latest 50 enquiries sent while connected. Refresh to check for changes.</p>
+          <p>Latest 50 enquiries sent while connected. Refresh to check for changes. <a href={new URL("/#projects",consoleUrl).href}>Open My projects ↗</a></p>
           {cloud.enquiries.map(item=><div className="draft-item" key={item.reference+item.created_at}><div>#{item.reference} · {item.topic}<p>{new Date(item.created_at).toLocaleDateString()}</p></div><strong>{item.status}</strong></div>)}
           <p>Disconnect hides these records here. To sign out on a shared device, also sign out of Dimarak Apps.</p>
         </details>}

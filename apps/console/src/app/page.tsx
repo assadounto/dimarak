@@ -1,4 +1,5 @@
 "use client";
+import { Projects } from "./views/Projects";
 
 import { useState, useEffect, useRef } from "react";
 import { CheckCircle2, Users, X } from "lucide-react";
@@ -286,6 +287,7 @@ export default function Home() {
             </div>
           )}
           {view === "overview" && <Overview {...shared} />}
+          {view === "projects" && <Projects/>}
           {view === "apps" && (
             <Catalog
               {...shared}

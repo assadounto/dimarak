@@ -5,6 +5,7 @@ import "./views/team.css";
 import "../../../../packages/ui/member-card.css";
 import "../../../../packages/ui/console-shell.css";
 import "../../../../packages/ui/console-overview.css";
+import "./views/projects.css";
 
 export const metadata: Metadata = {
   icons: { icon: "/brand/favicon.svg" },

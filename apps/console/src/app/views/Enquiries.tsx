@@ -53,6 +53,7 @@ export function Enquiries({refresh}:{refresh:number}) {
       <p>{m.description}</p>
       <div className="enquiry-bar">
         <a className="button secondary" href={"mailto:"+m.email+"?subject="+encodeURIComponent("Dimarak · "+m.topic+" #"+m.id.slice(0,8))}><Mail size={16}/> Reply by email</a>
+        <a className="button secondary" href={"/admin?project="+m.id+"#projects"}>Open project</a>
         <label>Status <select value={m.status} disabled={busy} onChange={e=>update(m.id,e.target.value)}>
           {statuses.map(s=><option key={s}>{s}</option>)}
         </select></label>

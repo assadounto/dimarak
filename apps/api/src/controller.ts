@@ -10,8 +10,9 @@ import {
   Query,
   Req,
   Res,
-  UnauthorizedException,
+  UnauthorizedException, UploadedFile, UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { parse, serialize } from "cookie";
 import { Accounts, type Account } from "./accounts.js";
 import { IdentityProvider } from "./oidc.js";
@@ -155,6 +156,37 @@ export class PlatformController {
   @Post("admin/portfolio") async portfolioEdit(@Req() req:Request,@Body() body:unknown) {
     if(req.headers.origin!==origin) throw new BadRequestException("Invalid request origin.");
     return this.accounts.editPortfolio(await this.user(req),objectBody(body));
+  }
+  @Get("projects") async clientProjects(@Req() req:Request,@Query("staff") staff?:string,@Query("q") q?:string,@Query("page") page?:string,@Query("filter") filter?:string){
+    return this.accounts.clientProjects.list(await this.user(req),staff==="1",q,page,filter);
+  }
+  @Get("projects/:id") async project(@Req() req:Request,@Param("id") id:string,@Query("staff") staff?:string){
+    return this.accounts.clientProjects.detail(await this.user(req),id,staff==="1");
+  }
+  @Post("payment-methods") async configurePayments(@Req() req:Request,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.clientProjects.configure(await this.user(req),objectBody(body));
+  }
+  @Post("projects/claim") async claimProject(@Req() req:Request,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.clientProjects.claim(await this.user(req),objectBody(body).code);
+  }
+  @Post("projects/:id") async changeProject(@Req() req:Request,@Param("id") id:string,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.clientProjects.change(await this.user(req),id,objectBody(body));
+  }
+  @Post("projects/:id/files")
+  @UseInterceptors(FileInterceptor("file",{limits:{fileSize:5*1024*1024,files:1,fields:2,parts:4}}))
+  async share(@Req() req:Request,@Param("id") id:string,@Body() body:Record<string,string>,@UploadedFile() file?:{originalname:string;buffer:Buffer}){
+    if(req.headers.origin!==origin || !file)throw new BadRequestException("Invalid upload.");
+    return this.accounts.clientProjects.change(await this.user(req),id,{action:"file",staff:body.staff==="1",revision:Number(body.revision)},file);
+  }
+  @Get("projects/:id/files/:file") async download(@Req() req:Request,@Param("id") id:string,@Param("file") file:string,@Res() res:Response){
+    const data=await this.accounts.clientProjects.file(await this.user(req),id,file);
+    res.setHeader("Content-Disposition",'attachment; filename="'+data.body+'"');
+    res.setHeader("Content-Type","application/octet-stream");
+    res.setHeader("Content-Security-Policy","default-src 'none'; sandbox");
+    res.end(Buffer.from(data.content));
   }
   @Post("planner") async planner(@Req() req: Request, @Body() body:unknown) {
     const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";

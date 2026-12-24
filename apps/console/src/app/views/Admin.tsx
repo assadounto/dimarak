@@ -8,6 +8,7 @@ import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
 import { Logo, Status, date, initials, iconMap } from "../components/ui";
 import { request } from "../request";
 import type { Account } from "../types";
+import { Projects } from "./Projects";
 import { TeamEditor } from "./TeamEditor";
 import { PortfolioEditor } from "./PortfolioEditor";
 import { Enquiries } from "./Enquiries";
@@ -19,6 +20,7 @@ const sections = [
   ["workspaces","Workspaces",Building2,"Workspaces","Review owners, membership, pending invitations and enabled apps."],
   ["applications","Applications",Grid2X2,"Applications","See which products are enabled across workspaces."],
   ["enquiries","Enquiries",Inbox,"Website enquiries","Review messages from dimarak.com and follow up by email."],
+  ["projects","Project CRM",Briefcase,"Client projects","Manage quotes, delivery and payment verification."],
   ["portfolio","Portfolio",Briefcase,"Portfolio","Save drafts and publish case studies to dimarak.com."],
   ["team","Team",Users,"Team profiles","Manage the people shown on Dimarak’s About page."],
   ["admins","Administrators",ShieldCheck,"Administrators","Only the platform owner can grant or revoke admin access."],
@@ -104,7 +106,7 @@ export function Admin() {
       <div className="platform-ui-content">
         <div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>
         {error && <p className="alert" role="alert">{error}</p>}
-        {section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
+        {section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
     </main>
   </div>;

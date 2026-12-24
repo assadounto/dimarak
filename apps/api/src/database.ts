@@ -62,6 +62,34 @@ CREATE TABLE IF NOT EXISTS project_drafts (
 );
 ALTER TABLE website_enquiries ADD COLUMN IF NOT EXISTS planner_account text REFERENCES accounts(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS planner_enquiries ON website_enquiries(planner_account,created_at DESC) WHERE planner_account IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS client_projects (
+  enquiry uuid PRIMARY KEY REFERENCES website_enquiries(id),
+  title text NOT NULL, assignee text REFERENCES accounts(id) ON DELETE SET NULL,
+  followup date, revision integer NOT NULL DEFAULT 0,
+  updated timestamptz NOT NULL DEFAULT now(),
+  invitation text UNIQUE, expires timestamptz
+);
+CREATE TABLE IF NOT EXISTS project_records (
+  id uuid PRIMARY KEY, enquiry uuid NOT NULL REFERENCES client_projects(enquiry),
+  kind text NOT NULL CHECK(kind IN ('quote','invoice','milestone','message','note','file','event')),
+  body text NOT NULL, state text NOT NULL DEFAULT '', due date,
+  amount bigint, currency text, payment_ref text UNIQUE, method text, reported text, receipt text, paid_at timestamptz,
+  creator text NOT NULL REFERENCES accounts(id), author text NOT NULL,
+  created timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS project_history ON project_records(enquiry,created);
+CREATE UNIQUE INDEX IF NOT EXISTS current_project_quote ON project_records(enquiry)
+ WHERE kind='quote' AND state IN ('Pending','Approved');
+CREATE UNIQUE INDEX IF NOT EXISTS confirmed_receipt ON project_records(method,lower(receipt)) WHERE state='Paid';
+CREATE TABLE IF NOT EXISTS client_payment_methods (
+  id uuid PRIMARY KEY, kind text NOT NULL, label text NOT NULL, recipient text NOT NULL,
+  destination text NOT NULL, currency text NOT NULL, enabled boolean NOT NULL,
+  updated_by text NOT NULL REFERENCES accounts(id), updated timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS project_files (
+  record uuid PRIMARY KEY REFERENCES project_records(id) ON DELETE CASCADE, content bytea NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS local_account_email ON accounts(lower(email)) WHERE issuer = 'local';
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS platform_role text NOT NULL DEFAULT 'user'
   CHECK (platform_role IN ('user','admin','owner'));

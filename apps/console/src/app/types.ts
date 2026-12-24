@@ -48,7 +48,7 @@ export type Dashboard = {
   recent: Activity[];
   daily?: DailyActivity[];
 };
-export type View = "overview" | "apps" | "workspaces" | "team" | "settings" | "help" | "admin";
+export type View = "overview" | "projects" | "apps" | "workspaces" | "team" | "settings" | "help" | "admin";
 export type Dialog = {
   type: "workspace" | "invite" | "product" | "search";
   product?: Product;

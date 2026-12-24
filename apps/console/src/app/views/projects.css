@@ -1,0 +1,63 @@
+.cp{width:100%;color:var(--ink);font-size:14px;min-width:0;overflow-wrap:anywhere;max-width:1280px;margin-inline:auto}
+.cp fieldset,.cp .cp-columns>div,.cp form,.cp-payment,.cp-decision{display:grid;min-width:0;border:0;padding:0;margin:0;gap:16px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.cp :is(h1,h2,h3,p){margin:0;letter-spacing:normal;line-height:1.5}
+.cp :is(h1,h2){font-size:23px;font-weight:600;letter-spacing:-.03em}
+.cp h3{font-size:16px;font-weight:600}
+.cp h3 svg{display:inline;vertical-align:middle}
+.cp :is(small,p,[role=status]){color:var(--muted);font-size:13px}
+.cp .cp-body{white-space:pre-wrap;color:var(--ink);font-size:14px;line-height:1.7}
+.cp :is(button,.cp-link,.cp-primary){display:inline-flex;gap:7px;justify-content:center;align-items:center;justify-self:start;border:1px solid var(--line);background:var(--surface,#fff);color:var(--ink);font-size:14px;font-weight:500;line-height:1.4;border-radius:7px;padding:8px 13px;cursor:pointer;min-height:38px;text-decoration:none;transition:background-color .15s;max-width:100%;white-space:normal}
+.cp button:hover{background:var(--canvas)}
+.cp button:disabled{opacity:.6;cursor:wait}
+.cp :is(button,a).cp-primary{background:#155ed5;color:white;border-color:#135abe}
+.cp .cp-primary:hover{background:#124da9}
+.cp :is(summary,a:not([class])){cursor:pointer;font-weight:600;color:var(--blue)}
+.cp :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.cp .cp-box,.cp-stats>*{border-radius:10px;border:1px solid var(--line);background:var(--surface,#fff);padding:clamp(15px,2vw,24px);min-width:0}
+.cp .cp-box:not(form)>*+*,.cp details form{margin-top:14px}
+.cp :is(.cp-line,.cp-actions,.cp-heading,.cp-title nav){display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0}
+.cp .cp-actions,.cp .cp-title nav{justify-content:flex-start;gap:8px}
+.cp .cp-heading{margin-bottom:20px}
+.cp .cp-stats,.cp .cp-fields,.cp .cp-columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;min-width:0}
+.cp .cp-stats>*{color:var(--muted);font-size:13px;display:block;text-align:left;width:100%;padding:16px}
+.cp .cp-stats b,.cp .cp-total{display:block;color:var(--ink);font-size:21px;font-weight:600}
+.cp .cp-fields{grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr))}
+.cp .cp-columns{grid-template-columns:minmax(0,1.65fr) minmax(275px,1fr)}
+.cp label{display:grid;gap:6px;min-width:0;color:var(--ink);font-size:13px;font-weight:500}
+.cp :is(input,textarea,select){border-radius:7px;background:var(--surface,#fff);border:1px solid var(--line);padding:9px 11px;min-width:0;max-width:100%;width:100%;min-height:40px;color:var(--ink);font:inherit;font-size:14px;font-weight:400}
+.cp textarea{resize:vertical;min-height:90px}
+.cp .cp-filter label{flex:1 1 200px;position:relative}
+.cp .cp-filter svg{position:absolute;top:12px;left:12px;color:var(--muted)}
+.cp .cp-filter input{padding-left:38px}
+.cp .cp-filter select{width:auto}
+.cp .cp-list{padding:0;overflow:hidden}
+.cp .cp-list>button{display:grid;width:100%;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 110px 18px;align-items:center;text-align:left;border:0;border-radius:0;gap:12px;padding:18px;margin:0!important;font-weight:400}
+.cp .cp-list>button+button{border-top:1px solid var(--line)}
+.cp .cp-list button:focus-visible{outline-offset:-3px}
+.cp .cp-tag{display:inline-block;justify-self:start;border-radius:20px;background:var(--canvas);border:1px solid var(--line);padding:3px 10px;font-size:12px;font-weight:600}
+.cp .cp-tag:is([data-state=Paid],[data-state=Approved]){background:#e2f6ec;color:#126344;border-color:#bde7d0}
+.cp .cp-tag:is([data-state=Checking],[data-state=Due]){background:#fff4de;color:#805008;border-color:#f1d499}
+.cp .cp-empty{text-align:center;padding:48px 20px}
+.cp .cp-empty svg{margin:0 auto 14px}
+.cp .cp-due,.cp .cp-error{color:#be4747;display:block}
+.cp .cp-error{padding:12px;border:1px solid currentColor;margin:12px 0}
+.cp .cp-title nav button{border-color:transparent;background:transparent}
+.cp button[aria-pressed=true],.cp .cp-title nav button:is(:hover,[aria-pressed=true]){color:var(--blue);background:var(--selected,#e6f1ff);border-color:var(--line)}
+.cp progress{width:100%;height:8px;accent-color:var(--blue)}
+.cp .cp-history,.cp .cp-payment,.cp .cp-doc>form,.cp .cp-invite{border-top:1px solid var(--line);padding-top:16px}
+.cp .cp-payment .cp-box,.cp .cp-invite{background:var(--canvas);padding:16px;border-radius:8px}
+.cp .cp-payment .cp-line b{user-select:all;font-family:monospace;font-size:16px}
+@media(max-width:1020px){.cp .cp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.cp .cp-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){
+.cp .cp-list>button{grid-template-columns:minmax(0,1fr) auto;gap:7px}
+.cp .cp-list>button>div:nth-child(2){grid-row:2;font-size:12px}
+.cp .cp-list>button>svg{justify-self:end}
+.cp .cp-title nav{gap:4px}.cp .cp-title nav button{padding:8px;font-size:13px}
+.cp :is(input,textarea,select){font-size:16px}.cp .cp-filter select{width:100%}
+.cp button{min-height:44px}.cp .cp-stats>*{padding:12px}
+}
+@media print{
+body:has(.cp-print) :is(*:has(>.cp-print),*:has(.cp-print)){display:block!important;overflow:visible!important;position:static!important;height:auto!important;padding:0!important;margin:0!important;background:white!important}
+body:has(.cp-print) *:not(:has(.cp-print),.cp-print,.cp-print *),.cp-print :is(button,form,.cp-payment,.cp-decision){display:none!important}
+.cp .cp-print,.cp .cp-print *{color:black!important;background:white!important}
+}
