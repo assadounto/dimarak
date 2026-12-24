@@ -1,4 +1,5 @@
-import { copyFileSync } from "node:fs";
+import { brotliCompressSync, gzipSync, constants } from "node:zlib";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const app = process.argv[2];
 if (!["website", "emailpad", "launchpad"].includes(app)) throw new Error("Unknown frontend");
@@ -9,5 +10,18 @@ copyFileSync("packages/ui/favicon.ico", output + "favicon.ico");
 if (app !== "website") {
   for (const file of ["body.woff2", "rocket.svg"]) {
     copyFileSync("packages/ui/brand/" + file, output + file);
+  }
+}
+
+if (app === "website") {
+  // Precompress static responses once. Keep originals for clients requesting identity.
+  for (const file of readdirSync(output, { recursive: true })) {
+    if (!/\.(html|js|css|svg)$/.test(file)) continue;
+    const content = readFileSync(output + file);
+    if (content.length < 512) continue;
+    writeFileSync(output + file + ".gz", gzipSync(content, { level: 9 }));
+    writeFileSync(output + file + ".br", brotliCompressSync(content, {
+      params: { [constants.BROTLI_PARAM_QUALITY]: 7 },
+    }));
   }
 }

@@ -1,4 +1,4 @@
-@import url("/assets/sky.css");
+
 :root{--dimarak-grain:url(/assets/grain.svg);}
 @font-face{font-family:Round;src:url(/assets/quicksand.woff2) format("woff2");font-weight:300 700;font-display:swap}
 @font-face{font-family:BodyText;src:url(/assets/body.woff2) format('woff2');font-weight:100 1000;font-display:swap}
@@ -436,7 +436,7 @@ body:has(#footer.in-view) aside{display:none}
 /* Each service occupies one square of the shared three-column illustration sheet. */
 .service-art{
  width:51%;aspect-ratio:1;
- background:url(/assets/services.webp) no-repeat;
+ background:url(/assets/services-720.webp) no-repeat;
  background-size:300% 300%;
  filter:drop-shadow(0 2cqi 1.6cqi #14357818);
 }

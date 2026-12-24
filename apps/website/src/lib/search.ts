@@ -12,7 +12,7 @@ export function searchMetadata(path:string, data:{title:string; description:stri
   // Admin-created case studies share a query-driven shell. Index the portfolio instead.
   const shell = path === "/portfolio/project";
   const url = "https://dimarak.com" + (shell ? "/portfolio" : path);
-  const title = data.title + " | Dimarak";
+  const title = data.title.endsWith(" | Dimarak") ? data.title : data.title + " | Dimarak";
   const images = [{url:"https://dimarak.com/assets/"+(photos[path] ?? "work")+".jpg", alt:title}];
   return {
     ...data,

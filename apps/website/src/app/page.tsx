@@ -5,7 +5,7 @@ import { Hero, Showcase, Services, Benefits, Faq } from "../components/Sections"
 import { Examples, Planner } from "../components/Interactive";
 import { pages } from "../lib/content";
 
-export const metadata = searchMetadata("/", { ...pages["/"], title: "Custom Software, Electronics & Developer Tools" });
+export const metadata = searchMetadata("/", { ...pages["/"], title: "Custom Software, Electronics & Developer Tools | Dimarak" });
 
 export default function Page() {
   return (

@@ -32,7 +32,7 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
 .dash-ring svg{width:17cqw;height:17cqw;color:var(--accent);transform:rotate(-90deg)}
 .dash-ring strong{position:absolute;font-size:3.45cqw}
 .dash-log{font-size:2.7cqw}
-.tour-foot h3 a,.wall-motion,.example .case-nav button{display:inline-flex;align-items:center;justify-content:center;gap:.32em}
+.tour-foot h2 a,.wall-motion,.example .case-nav button{display:inline-flex;align-items:center;justify-content:center;gap:.32em}
 .tour .try-demo{min-width:8.5em;justify-content:center}
 .tour .sample{padding:3.2cqi 5cqi}
 .tour .sample-body{padding:0;min-height:21cqi}

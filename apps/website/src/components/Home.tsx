@@ -35,7 +35,7 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
        <div className="sample-track">{steps.map(([name],i)=><i key={name} className={i<=step?"done":""}/>)}</div>
      </div>}
    </div>
-   <div className="tour-foot"><h3><a href={url}>{title} <ArrowUpRight size={18}/></a></h3>
+   <div className="tour-foot"><h2><a href={url}>{title} <ArrowUpRight size={18}/></a></h2>
      <button className="try-demo" aria-label={(step===-1?"Try demo":step===2?"Replay":"Next step")+" · "+title} onClick={()=>show((step+1)%3)}>
        {step<0?<CirclePlay/>:step===2?<RotateCcw/>:<ArrowRight/>}{step<0?"Try demo":step===2?"Replay":"Next step"}
      </button>

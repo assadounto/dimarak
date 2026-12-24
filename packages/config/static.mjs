@@ -24,25 +24,43 @@ function scriptHashes(html) {
     .join(" ");
 }
 const files = new Map();
-for (const name of readdirSync(new URL(".", import.meta.url), { recursive: true })) {
-  const file = name.replaceAll("\\", "/");
+const entries = new Set(readdirSync(new URL(".", import.meta.url), { recursive: true })
+  .map(name => name.replaceAll("\\", "/")));
+for (const file of entries) {
   const type = types[extname(file)];
   if (!type) continue;
   const route = file === "index.html" ? "/" : "/" + file.replace(/\.html$/, "");
   const url = new URL(file, import.meta.url);
   const hashes = file.endsWith(".html") ? scriptHashes(readFileSync(url, "utf8")) : "";
-  files.set(route, { url, type, hashes });
+  const compressed = entries.has(file + ".br") && entries.has(file + ".gz");
+  files.set(route, { url, type, hashes, compressed });
 }
+function preferredEncoding(header = "") {
+  const weights = new Map();
+  for (const entry of header.toLowerCase().split(",")) {
+    const [name, q] = entry.trim().split(/\s*;\s*q\s*=\s*/);
+    weights.set(name, q === undefined ? 1 : Number(q));
+  }
+  const quality = name => weights.get(name) ?? weights.get("*") ?? 0;
+  return ["br", "gzip", "identity"]
+    .filter(name => quality(name) > 0)
+    .sort((a,b) => quality(b) - quality(a))[0];
+}
+
 export function serve(req, res, path) {
   if (!["GET", "HEAD"].includes(req.method) || !files.has(path)) return false;
-  const { url, type, hashes } = files.get(path);
+  const { url, type, hashes, compressed } = files.get(path);
   const policy = res.getHeader("Content-Security-Policy");
   if (hashes && typeof policy === "string") {
     res.setHeader("Content-Security-Policy", policy.replace("script-src 'self'", "script-src 'self' " + hashes));
   }
-  const content = readFileSync(url);
+  const encoding = compressed && preferredEncoding(req.headers["accept-encoding"]);
+  const suffix = encoding === "br" ? ".br" : encoding === "gzip" ? ".gz" : "";
+  const content = readFileSync(suffix ? new URL(url.href + suffix) : url);
   res.writeHead(200, {
     "Content-Type": type,
+    ...(compressed && { Vary: "Accept-Encoding" }),
+    ...(suffix && { "Content-Encoding": encoding }),
     "Content-Length": content.length,
     "Cache-Control": path.startsWith("/_next/static/")
       ? "public, max-age=31536000, immutable"

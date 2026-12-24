@@ -170,6 +170,7 @@ export function Brief() {
 export function Examples() {
   const wall = useRef<HTMLDivElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
+  const [nearby, setNearby] = useState(false);
   const [paused, pause] = useState(false),
     [columns, resize] = useState(3);
   const [active, setActive] = useState(0),
@@ -185,7 +186,15 @@ export function Examples() {
       resize(Number(getComputedStyle(el).getPropertyValue("--columns")) || 1),
     );
     observer.observe(el);
+    // Reserve the wall height in CSS, but mount its repeated previews only as it approaches.
+    const visibility = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setNearby(true);
+      visibility.disconnect();
+    }, { rootMargin: "650px" });
+    visibility.observe(el);
     return () => {
+      visibility.disconnect();
       observer.disconnect();
       pref.removeEventListener("change", sync);
     };
@@ -230,7 +239,7 @@ export function Examples() {
         </div>
       </div>
       <div ref={wall} className="phone-wall" aria-hidden="true">
-        {Array.from({ length: columns }, (_, col) => {
+        {nearby && Array.from({ length: columns }, (_, col) => {
           const ids = scenarios.map((_, i) => i).filter((i) => i % columns === col);
           return (
             <div className="phone-track" key={col} style={{ animationDuration: ids.length * 19 + "s" }}>
@@ -245,7 +254,7 @@ export function Examples() {
                     tabIndex={-1}
                     onClick={() => open(i)}
                   >
-                    <img loading="lazy" src={"/assets/" + image} alt="" />
+                    <img width="360" height="216" loading="lazy" src={"/assets/" + (image.endsWith(".jpg") ? image.replace(".jpg", "-preview.webp") : image)} alt="" />
                     <span className="phone-body">
                       <small>{name}</small>
                       <b>{title}</b>
@@ -321,7 +330,7 @@ export function Examples() {
               </button>
             </div>
             <div className="example" id="example">
-              <img src={"/assets/" + image} alt="" />
+              <img loading="lazy" src={"/assets/" + image} alt="" />
               <div className="case-content" inert={workflow}>
                 <small>{name}</small>
                 <h3>{title}</h3>
