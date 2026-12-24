@@ -53,14 +53,9 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 70% 115%, #6086ef77, transparent 65%), var(--surface);
-  border: 1px solid var(--line);
-}
-.metric-icon.purple {
-  background: radial-gradient(ellipse at 70% 115%, #a772ff77, transparent 65%), var(--surface);
-}
-.metric-icon.blue {
-  background: radial-gradient(ellipse at 70% 115%, #30dcae66, transparent 65%), var(--surface);
+  background: var(--soft);
+  color: var(--muted);
+  border-radius: 8px;
 }
 .overview-grid {
   display: grid;
@@ -82,14 +77,7 @@
 .detail:hover {
   text-decoration: underline;
 }
-.console .breakdown {
-  background:
-    radial-gradient(ellipse 140px 65px at 12% 105%, var(--glow), transparent), var(--surface);
-}
-.console .recent {
-  background:
-    radial-gradient(ellipse 130px 72px at 58% -8%, var(--glow), transparent), var(--surface);
-}
+
 .recent .activity-list {
   max-height: 300px;
   overflow: auto;
@@ -128,18 +116,9 @@
   font-weight: 550;
   line-height: 1.25;
 }
-.azure {
-  --bright: #76a6ff;
-  --deep: #3558aa;
-}
-.gold {
-  --bright: #ffd383;
-  --deep: #be7833;
-}
-.mint {
-  --bright: #76efb8;
-  --deep: #138562;
-}
+.azure { --bright: var(--blue); --deep: var(--blue); }
+.gold { --bright: #979fa9; --deep: #979fa9; }
+.mint { --bright: var(--ink); --deep: var(--ink); }
 .overview-grid ul {
   display: grid;
   gap: 16px;
@@ -175,71 +154,27 @@
 }
 .tools .product-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
 }
-.app-tile {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+.tools .app-tile {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 3px;
+  border-bottom: 1px solid var(--line);
   text-align: left;
-  min-height: 119px;
-  padding: 12px;
-  border-radius: 13px;
-  color: white;
-  background: linear-gradient(120deg, #174186, #355dbd);
-  box-shadow: inset 0 0 0 1px #ffffff33;
+  color: var(--ink);
+  background: transparent;
 }
-.app-tile.blue {
-  background: linear-gradient(120deg, #15594f, #1a7058);
+.tools .app-tile:hover { background: var(--soft); }
+.tools .app-tile .product-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; }
+.app-tile svg { width: 17px; color: var(--muted); }
+.app-tile strong { font-size: 14px; font-weight: 550; }
+.app-tile > span:last-child, .app-tile > svg {
+  margin-left: auto;
+  font-size: 0;
 }
-.app-tile:before,
-.overview-grid .guide:before {
-  content: "";
-  position: absolute;
-  inset: -90% -80% -60% 20%;
-  z-index: -1;
-  background: repeating-radial-gradient(ellipse at center, #ffffff38 0 1px, transparent 1.5px 6px);
-  transform: rotate(-34deg) scaleY(0.58);
-  mask-image: linear-gradient(35deg, transparent 19%, black 75%);
-}
-.app-tile:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(ellipse at 100% 0, #9ecbffaa, transparent 50%);
-}
-.app-tile.blue:after {
-  background: radial-gradient(ellipse at 100% 0, #a1ee92cc, transparent 50%);
-}
-.app-tile .product-icon {
-  background: #ffffff21;
-  color: white;
-  border: 1px solid #ffffff40;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  margin-bottom: 12px;
-}
-.app-tile svg {
-  width: 18px;
-}
-.app-tile strong {
-  font-size: clamp(13px, 1.03vw, 18px);
-  font-weight: 600;
-  letter-spacing: -0.035em;
-}
-.app-tile > span:last-child {
-  justify-content: space-between;
-  gap: 3px;
-  font-size: 11px;
-  width: 100%;
-  margin-top: auto;
-}
+.app-tile > span:last-child svg { flex: none; }
 .shortcuts,
 .people {
   display: flex;
@@ -257,8 +192,8 @@
 .shortcuts span,
 .people span {
   margin: 0 auto 6px;
-  background: var(--selected);
-  color: var(--blue);
+  background: var(--soft);
+  color: var(--ink);
   width: 36px;
   height: 36px;
   border: 0;
@@ -271,15 +206,10 @@
   width: 40px;
   height: 40px;
   font-size: 13px;
-  background: linear-gradient(145deg, #bbddff, #89a0f8);
-  color: #102655;
+  background: var(--soft);
+  color: var(--ink);
   font-weight: 600;
-}
-.people button:nth-child(2n) span {
-  background: linear-gradient(145deg, #a1f2c6, #47c9bd);
-}
-.people button:nth-child(3n) span {
-  background: linear-gradient(145deg, #ffe1bf, #fdad7e);
+  border-radius: 50%;
 }
 .people button:last-child:not([title]) span {
   background: transparent;
@@ -307,48 +237,27 @@
 }
 .space-row em {
   color: var(--good);
-  font: 11px BodyText;
+  font: 11px system-ui;
   background: color-mix(in srgb, var(--good) 12%, transparent);
   border-radius: 40px;
   padding: 4px 9px;
 }
 .overview-grid .guide {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
   text-align: left;
-  color: white;
-  border-radius: 19px;
-  background:
-    radial-gradient(ellipse at 100% 100%, #6086ff, transparent 70%),
-    linear-gradient(125deg, #142957, #37529b);
-  padding: 17px 21px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 16px 18px;
 }
-.overview-grid .guide:after {
-  content: "";
-  position: absolute;
-  right: 5%;
-  top: 5%;
-  width: 32%;
-  height: 100%;
-  background: url(/brand/rocket.svg) center/contain no-repeat;
-  transform: rotate(12deg);
-  z-index: -1;
-}
-.overview-grid .guide strong {
-  font-size: 18px;
-  letter-spacing: -0.04em;
-  font-weight: 500;
-}
-.overview-grid .guide span {
-  gap: 5px;
-  border-radius: 30px;
-  background: #0a1633;
-  font-size: 11px;
-  padding: 6px 11px;
-  width: max-content;
-  margin-top: 9px;
-}
+.overview-grid .guide:hover { border-color: var(--muted); }
+.overview-grid .guide strong { font-size: 14px; font-weight: 550; }
+.overview-grid .guide span { gap: 5px; color: var(--blue); font-size: 13px; }
 .history {
   grid-column: 1/3;
   display: flex;
@@ -371,7 +280,7 @@
   font-size: 11px;
 }
 .ranges [aria-pressed="true"] {
-  background: linear-gradient(140deg, var(--glow), var(--selected));
+  background: var(--selected);
   color: var(--ink);
 }
 .summary {

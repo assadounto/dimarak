@@ -30,7 +30,7 @@
 .project-page .px-mark,.project-page .px-icon,.project-page .px-job-icon {
   display:grid;place-items:center;flex-shrink:0;background:var(--soft);border-radius:12px;color:var(--blue);width:42px;height:42px
 }
-.project-page .px-mark {width:54px;height:54px;color:white;background:linear-gradient(138deg,#928afa 0%,#5d50d5 60%,#4438aa);border:1px solid #645ad3;box-shadow:0 4px 12px #5c4dc321,inset 0 1px #ffffff59;border-radius:16px}
+.project-page .px-mark {width:54px;height:54px;color:var(--ink);background:var(--soft);border:var(--px-line);border-radius:10px}
 .project-page .button,.project-page .px-choice {min-height:38px;padding:8px 14px;font-size:13px;border-radius:10px;gap:7px;justify-content:center;line-height:1.4;white-space:normal}
 .project-page .button:disabled {cursor:not-allowed}
 .project-page .px-nav {
@@ -47,10 +47,10 @@
 .project-page .px-link:hover {text-decoration:underline}
 .project-page .px-meta .px-link {font-size:14px}
 .project-page .px-deploy {display:grid;grid-template-columns:minmax(150px,37%) minmax(0,1fr);gap:clamp(18px,2vw,32px);align-items:stretch}
-.px-art {position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;min-height:176px;border:var(--px-line);border-radius:13px;background:radial-gradient(circle at center,var(--surface),transparent 65%),radial-gradient(var(--glow) 1px,transparent 1.2px) 0 0/11px 11px,linear-gradient(145deg,var(--soft),var(--selected))}
+.px-art {position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;min-height:176px;border:var(--px-line);border-radius:13px;background:var(--soft)}
 .px-art:before,.px-art:after {content:"";position:absolute;z-index:-1;width:142px;height:142px;transform:rotate(-24deg) skew(10deg);border:1px solid color-mix(in srgb,var(--accent) 21%,transparent);border-radius:32px;box-shadow:0 0 0 16px var(--glow),0 0 0 34px var(--soft);opacity:.65}
 .px-art:after {transform:rotate(31deg);width:96px;height:96px;box-shadow:none}
-.px-art span {display:grid;place-items:center;letter-spacing:-.06em;font-weight:700;font-size:26px;color:#fff;width:74px;height:74px;border-radius:22px;background:linear-gradient(145deg,#9087f3,#4d40c8 78%);box-shadow:0 13px 23px #4838b52e,inset 1px 1px 1px #ffffff66}
+.px-art span {display:grid;place-items:center;letter-spacing:-.06em;font-weight:700;font-size:26px;width:74px;height:74px;border-radius:22px;background:var(--ink);color:var(--surface)}
 .project-page .px-bottom {border-top:var(--px-line);padding-top:16px}
 .project-page .px-tag {width:fit-content;padding:4px 10px;border-radius:99px;line-height:1.4;gap:6px;font-size:12px;font-weight:550;color:var(--muted);background:var(--soft)}
 .px-tag i {width:7px;height:7px;background:currentColor;border-radius:50%}
@@ -142,7 +142,7 @@
 .host-traffic .px-row span {display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
 .host-traffic .px-row b {font-weight:600;color:var(--ink)}
 .host-traffic .px-row span+span {margin-left:10px}
-.host-traffic .px-row svg {color:#7561e4}
+.host-traffic .px-row svg {color:var(--blue)}
 .host-traffic .px-row span+span svg {color:#119986}
 .host-strips {padding-block:18px;border-block:var(--px-line);gap:clamp(18px,3vw,44px)}
 .host-strips .px-row {font-size:13px;color:var(--muted)}
