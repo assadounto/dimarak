@@ -1,3 +1,4 @@
+import "../../styles/business.css";
 import { searchMetadata } from "../../lib/search";
 import { ArrowUpRight, Building2, Code2, Cpu, Mail, Server } from "lucide-react";
 import { Site } from "../../components/Site";

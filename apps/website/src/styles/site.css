@@ -508,3 +508,8 @@ body:has(#footer.in-view) aside{display:none}
  .cover:has(>img[src$=".svg"]) h1{max-width:none;font-size:clamp(41px,11vw,64px)}
  .cover>img[src$=".svg"]{position:static;align-self:center;width:min(86%,390px);height:auto;margin:6px 0 18px}
 }
+.trust-footer{display:flex;gap:8px 30px;flex-wrap:wrap;justify-content:flex-start;padding:20px 0;border-top:1px solid #d8e4f3;font-size:15px;color:#243b61}
+.trust-footer a{padding:8px 0}
+.trust-footer a:first-child,.ask-privacy a{color:#283eb9}
+@media(max-width:650px){.trust-footer{gap:4px 20px}}
+.ask-privacy a{text-decoration:underline;text-underline-offset:3px}

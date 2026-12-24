@@ -1,4 +1,6 @@
 "use client";
+import "../styles/company.css";
+import "../styles/business.css";
 
 import { useEffect, useState } from "react";
 import { FolderOpen,CloudOff, ArrowLeft, ArrowUpRight, Monitor, Smartphone } from "lucide-react";

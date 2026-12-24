@@ -8,11 +8,7 @@ import "../styles/site.css";
 import "../styles/home.css";
 import "../styles/products.css";
 import "../styles/services.css";
-import "../styles/developers.css";
-import "../styles/company.css";
-import "../styles/business.css";
 import "../styles/motion.css";
-import "../styles/trust.css";
 
 export const metadata: Metadata = {
   title: { default: "Dimarak", template: "%s | Dimarak" },

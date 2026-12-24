@@ -239,3 +239,5 @@ export const scenarios = [
     "I want to track equipment downtime and report the causes by shift.",
   ],
 ] as const;
+
+export const phases=["I’m exploring an idea.","I have a prototype to improve.","I want to update an existing system."];

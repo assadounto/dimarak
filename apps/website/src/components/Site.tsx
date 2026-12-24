@@ -6,6 +6,10 @@ import { pages, intros, consoleUrl, contact } from "../lib/content";
 
 type Path = keyof typeof pages;
 type SitePath = Path | "/trust";
+const footerWaves = Array.from({ length: 30 }, (_, i) =>
+  `M0 ${203 + i * 2} C185 ${230 - i * 7} 195 ${-110 + i * 11} 360 ${96 + i * 3} S580 ${260 - i * 6} 690 ${12 + i * 4}`,
+).join(" ");
+
 function Brand() {
   return (
     <a className="brand" href="/">
@@ -166,12 +170,7 @@ export function Site({ path, children, cover = true }: { path: SitePath; cover?:
         <div className="foot-inner">
           <div className="foot-invite">
             <svg viewBox="0 0 640 240" preserveAspectRatio="none" aria-hidden="true">
-              {Array.from({ length: 30 }, (_, i) => (
-                <path
-                  key={i}
-                  d={`M0 ${203 + i * 2} C185 ${230 - i * 7} 195 ${-110 + i * 11} 360 ${96 + i * 3} S580 ${260 - i * 6} 690 ${12 + i * 4}`}
-                />
-              ))}
+              <path d={footerWaves} />
             </svg>
             <div>
               <small>Work with Dimarak</small>

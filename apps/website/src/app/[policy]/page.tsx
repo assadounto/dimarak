@@ -1,3 +1,4 @@
+import "../../styles/trust.css";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, Building2, Cookie, FileCheck2, FileText, Fingerprint, LockKeyhole, Mail, MapPin, Phone, ReceiptText, ShieldCheck } from "lucide-react";
 import { Site } from "../../components/Site";
