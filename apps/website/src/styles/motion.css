@@ -172,7 +172,7 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
  .sv-card button:hover svg{transform:translateX(3px)}
  .study-loading i,.study-loading .study-art{animation:veil 1.4s ease-in-out 3}
  .nav-curtain{animation:fade-in .16s ease-out}
- .main-head nav.expanded,.nav-drop:not([hidden]){animation:glide-up .2s ease-out}
+ .main-head nav.expanded{animation:glide-up .2s ease-out}
 }
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}

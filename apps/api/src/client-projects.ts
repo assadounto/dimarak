@@ -1,3 +1,4 @@
+import {Paystack} from "./paystack.js";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import type { Account } from "./accounts.js";
@@ -40,7 +41,8 @@ async function access(db:Queryable,actor:Account,id:string,staff:boolean,lock=fa
   return row;
 }
 export class ClientProjects {
-  constructor(private readonly db:Database){}
+  readonly paystack:Paystack;
+  constructor(private readonly db:Database){this.paystack=new Paystack(db)}
   async configure(actor:Account,b:Record<string,unknown>){
     if(actor.platform_role!=="owner")throw new ForbiddenException("Only the platform owner can change payment methods.");
     const kind=text(b.kind,30),label=text(b.label,64),recipient=text(b.recipient,80),destination=text(b.destination,200),currency=text(b.currency,3);
@@ -77,16 +79,16 @@ export class ClientProjects {
       count(*) FILTER(WHERE p.followup<=current_date AND e.status<>'Closed')::int AS due ${base}`);
     const payments=await this.db.query("SELECT currency,sum(amount)::text AS amount FROM project_records WHERE kind='invoice' AND state='Paid' GROUP BY currency ORDER BY currency");
     const methods=actor.platform_role==="owner"?await this.db.query("SELECT id,kind,label,recipient,destination,currency,enabled FROM client_payment_methods ORDER BY updated DESC"):[];
-    return {items:items.slice(0,20),more:items.length>20,metrics,payments,methods,owner:actor.platform_role==="owner"};
+    return {items:items.slice(0,20),more:items.length>20,metrics,payments,methods,checkout:await this.paystack.configuration(true),owner:actor.platform_role==="owner"};
   }
 
   async detail(actor:Account,id:string,staff:boolean){
     const project=await access(this.db,actor,id,staff);
     const records=await this.db.query(`SELECT id,kind,body,state,author,created,due::text AS due,amount::text AS amount,currency,
-      payment_ref,method,reported,paid_at ${staff?",receipt":""}
+      (SELECT ref FROM checkout_attempts a WHERE a.invoice=project_records.id AND a.state='open') AS checkout_ref,payment_ref,method,reported,paid_at ${staff?",receipt":""}
       FROM project_records WHERE enquiry=$1 AND ($2::boolean OR kind<>'note') ORDER BY created,id`,[id,staff]);
     const methods=await this.db.query("SELECT id,kind,label,recipient,destination,currency,enabled FROM client_payment_methods WHERE (enabled AND currency IN (SELECT currency FROM project_records WHERE enquiry=$1 AND kind='invoice' AND state='Due')) OR id::text IN (SELECT method FROM project_records WHERE enquiry=$1) ORDER BY kind,label",[id]);
-    if(!staff)return {project,records,methods};
+    if(!staff)return {project,records,methods,checkout:await this.paystack.configuration(false)};
     const people=await this.db.query("SELECT id,name FROM accounts WHERE platform_role IN ('admin','owner') ORDER BY name");
     const history=await this.db.query(`SELECT id,topic,status,created_at FROM website_enquiries WHERE id<>$1 AND
       (lower(email)=lower($2) OR planner_account=(SELECT planner_account FROM website_enquiries WHERE id=$1)) ORDER BY created_at DESC LIMIT 15`,[id,project.email]);
@@ -171,8 +173,10 @@ export class ClientProjects {
         await db.query("UPDATE website_enquiries SET status='In progress' WHERE id=$1",[id]);
       }else{
         if(!valid(b.record))throw new BadRequestException("Select a valid project item.");
-        const [item]=await db.query("SELECT *,due::text AS deadline FROM project_records WHERE id=$1 AND enquiry=$2",[b.record,id]);
+        const [item]=await db.query("SELECT *,due::text AS deadline FROM project_records WHERE id=$1 AND enquiry=$2 FOR UPDATE",[b.record,id]);
         if(!item)throw new NotFoundException();
+        if(item.kind==="invoice"&&["report","paid","void"].includes(String(action))&&(await db.query("SELECT 1 FROM checkout_attempts WHERE invoice=$1 AND state='open'",[item.id])).length)
+          throw new ConflictException("A Paystack checkout is pending. Check its status before changing this invoice.");
         const ref=String(item.id).slice(0,8);
         if((action==="approve"||action==="changes")&&
            ((item.kind==="quote"&&item.state==="Pending")||(item.kind==="milestone"&&item.state==="Review"))){

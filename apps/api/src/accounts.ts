@@ -175,17 +175,25 @@ export class Accounts {
   async planner(actor:Account,body:Record<string,unknown>,source:string){
     const action=body.action;
     if(action==="list"){
-      const drafts=await this.db.query("SELECT id,content,saved_at FROM project_drafts WHERE account_id=$1 ORDER BY saved_at DESC",[actor.id]);
+      const drafts=await this.db.query("SELECT id,content,saved_at,revision FROM project_drafts WHERE account_id=$1 ORDER BY saved_at DESC",[actor.id]);
       const enquiries=await this.db.query("SELECT left(id::text,8) AS reference,topic,status,created_at FROM website_enquiries WHERE planner_account=$1 ORDER BY created_at DESC LIMIT 50",[actor.id]);
       return {account:actor.id,email:actor.email,drafts,enquiries};
     }
     if(body.account!==actor.id)throw new ConflictException("Reconnect to your account.");
-    if(action==="send")return this.submitEnquiry(body,source,actor.id);
+    if(action==="send"){
+      const title=typeof body.projectTitle==="string"?body.projectTitle.trim():"";
+      if(title.length>55||/[\r\n\0]/.test(title))throw new BadRequestException("Check the project title.");
+      const result=await this.submitEnquiry(body,source,actor.id);
+      if(title)await this.db.query("INSERT INTO client_projects(enquiry,title) VALUES($1,$2) ON CONFLICT DO NOTHING",[result.id,title]);
+      return result;
+    }
     const id=body.id;
     if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
       throw new BadRequestException("Invalid draft ID.");
     if(action==="delete"){
-      await this.db.query("DELETE FROM project_drafts WHERE account_id=$1 AND id=$2",[actor.id,id]);
+      if(body.revision!==undefined&&!Number.isSafeInteger(body.revision))throw new BadRequestException();
+      const deleted=await this.db.query("DELETE FROM project_drafts WHERE account_id=$1 AND id=$2 AND ($3::integer IS NULL OR revision=$3) RETURNING id",[actor.id,id,body.revision??null]);
+      if(body.revision!==undefined&&!deleted.length)throw new ConflictException("This draft changed. Reopen your plans.");
       return {id};
     }
     if(action!=="save"||!body.draft||typeof body.draft!=="object"||Array.isArray(body.draft))
@@ -202,6 +210,12 @@ export class Accounts {
     const content=JSON.stringify({step,goal,name,stage,audience,details,features,when,budget,note,override});
     return this.db.transaction(async db=>{
       await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",[actor.id]);
+      if(body.revision!==undefined){
+        if(!Number.isSafeInteger(body.revision))throw new BadRequestException();
+        const [saved]=await db.query("UPDATE project_drafts SET content=$3,revision=revision+1,saved_at=now() WHERE account_id=$1 AND id=$2 AND revision=$4 RETURNING revision",[actor.id,id,content,body.revision]);
+        if(!saved)throw new ConflictException("This draft changed on another device. Reopen it to see the latest version.");
+        return {id,revision:saved.revision};
+      }
       const [row]=await db.query("SELECT count(*) AS total FROM project_drafts WHERE account_id=$1",[actor.id]);
       if(Number(row.total)>=25)throw new ConflictException("Delete an account copy before saving another.");
       await db.query("INSERT INTO project_drafts(account_id,id,content) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",[actor.id,id,content]);

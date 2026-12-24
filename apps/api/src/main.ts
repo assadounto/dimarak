@@ -16,10 +16,11 @@ async function bootstrap() {
   if (mode === "oidc" && !process.env.DATABASE_URL)
     throw new Error("OIDC mode requires DATABASE_URL.");
   const db = await openDatabase();
+  const accounts=new Accounts(db);
   @Module({
     controllers: [PlatformController],
     providers: [
-      { provide: "ACCOUNTS", useValue: new Accounts(db) },
+      { provide: "ACCOUNTS", useValue: accounts },
       { provide: "OIDC", useValue: new IdentityProvider(db) },
       { provide: "APP_ACCESS", useValue: new AppAccess(db) },
     ],
@@ -72,7 +73,10 @@ async function bootstrap() {
   });
   await app.listen(Number(process.env.API_PORT || 4100), host);
   console.log(`Dimarak API (${mode}) at http://${host}:${process.env.API_PORT || 4100}`);
+  const checkouts=setInterval(()=>{void accounts.clientProjects.paystack.reconcile().catch(()=>console.warn("Payment checks delayed."))},30000);
+  checkouts.unref();
   const stop = async () => {
+    clearInterval(checkouts);
     await app.close();
     await db.close();
     process.exit(0);

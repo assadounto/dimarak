@@ -157,6 +157,23 @@ export class PlatformController {
     if(req.headers.origin!==origin) throw new BadRequestException("Invalid request origin.");
     return this.accounts.editPortfolio(await this.user(req),objectBody(body));
   }
+  @Post("checkout/settings") async checkoutSettings(@Req() req:Request,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.clientProjects.paystack.configure(await this.user(req),objectBody(body));
+  }
+  @Post("checkout/start/:id") async checkoutStart(@Req() req:Request,@Param("id") id:string){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.clientProjects.paystack.start(await this.user(req),id);
+  }
+  @Post("checkout/verify/:ref") async checkoutVerify(@Req() req:Request,@Param("ref") ref:string){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.clientProjects.paystack.verify(ref,await this.user(req));
+  }
+  @Post("project-planner") async appsPlanner(@Req() req:Request,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    const actor=await this.user(req);
+    return this.accounts.planner(actor,objectBody(body),"apps:"+actor.id);
+  }
   @Get("projects") async clientProjects(@Req() req:Request,@Query("staff") staff?:string,@Query("q") q?:string,@Query("page") page?:string,@Query("filter") filter?:string){
     return this.accounts.clientProjects.list(await this.user(req),staff==="1",q,page,filter);
   }

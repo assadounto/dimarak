@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Building2, LayoutGrid, Users } from "lucide-react";
+import { Building2, LayoutGrid, Users, Plus } from "lucide-react";
 import { Metric } from "../../../../../packages/ui/Metric";
 import { Panel } from "../../../../../packages/ui/Panel";
 import { ActivityList } from "../components/ui";
@@ -19,6 +19,7 @@ export function Overview(props: ConsoleProps) {
           <p>
             Welcome, {account.name.split(" ")[0]}. Here’s what’s happening in {data.workspace.name}.
           </p>
+          <a className="plan-link" href="/?plan=1#projects"><Plus size={16}/>Plan a project</a>
         </div>
         <div className="metrics">
           <Metric

@@ -93,7 +93,9 @@
  @keyframes pen{from{stroke-dashoffset:280}to{stroke-dashoffset:0}}
  .sketch{animation:drift 5s ease-in-out 1 alternate}
  @keyframes drift{50%{translate:0 -6px}}
- .sample-body,.nav-drop:not([hidden]),.path-scene img{animation:appear-soft .32s ease-out}
+ .sample-body,.path-scene img{animation:appear-soft .32s ease-out}
+ .main-head .nav-drop:not([hidden]){animation:open-navigation .16s ease-out}
+ @keyframes open-navigation{from{opacity:.4;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
  @keyframes appear-soft{from{opacity:.2;translate:0 6px}to{opacity:1;translate:0 0}}
 }
 @media(max-width:930px){

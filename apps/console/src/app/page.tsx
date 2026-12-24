@@ -87,7 +87,7 @@ export default function Home() {
     }
   }
   useEffect(() => {
-    const raw = window.location.hash.slice(1);
+    const raw = new URLSearchParams(window.location.search).has("checkout")?"projects":window.location.hash.slice(1);
     if (nav.some((item) => item.id === raw) || raw === "help") setView(raw as View);
     setInviteToken(new URLSearchParams(window.location.search).get("invite") || "");
     void init();
@@ -287,7 +287,7 @@ export default function Home() {
             </div>
           )}
           {view === "overview" && <Overview {...shared} />}
-          {view === "projects" && <Projects/>}
+          {view === "projects" && <Projects account={account}/>}
           {view === "apps" && (
             <Catalog
               {...shared}

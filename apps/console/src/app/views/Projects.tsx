@@ -2,13 +2,15 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronRight, Copy, Download, FileText, MessageSquare, Plus, Printer, RefreshCw, Search } from "lucide-react";
+import {Planner} from "./Planner";
+import type {Account} from "../types";
 import { request } from "../request";
 
 type Project={created_at:string;id:string;title:string;topic:string;name:string;email:string;company:string;stage:string;status:string;description:string;connected:boolean;revision:number;updated:string;done:number;total:number;assignee:string;followup:string;overdue:boolean};
-type Entry={id:string;kind:string;body:string;state:string;due:string;author:string;created:string;amount:string;currency:string;payment_ref:string;method:string;reported:string;receipt:string;paid_at:string};
+type Entry={checkout_ref?:string;id:string;kind:string;body:string;state:string;due:string;author:string;created:string;amount:string;currency:string;payment_ref:string;method:string;reported:string;receipt:string;paid_at:string};
 type Method={id:string;kind:string;label:string;currency:string;destination:string;recipient:string;enabled:boolean};
-type Summary={items:Project[];more:boolean;metrics:{leads:number;won:number;due:number};payments:Entry[];owner:boolean;methods:Method[]};
-type Detail={project:Project;records:Entry[];people:{name:string;id:string}[];history:Project[];methods:Method[]};
+type Summary={checkout?:Checkout;items:Project[];more:boolean;metrics:{leads:number;won:number;due:number};payments:Entry[];owner:boolean;methods:Method[]};
+type Detail={checkout?:Checkout;project:Project;records:Entry[];people:{name:string;id:string}[];history:Project[];methods:Method[]};
 type Payload=Record<string,unknown>;
 type Submit=(fields:Payload)=>Promise<boolean>;
 const money=(e:Entry)=>e.currency+" "+(Number(e.amount)/100).toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -28,7 +30,7 @@ function Methods({methods,save}:{methods:Method[];save:Submit}){
   const [type,choose]=useState("MoMo");
   return <details className="cp-box">
     <summary>Payment settings · {methods.filter(m=>m.enabled).length} enabled</summary>
-    <p>Only the platform owner can change payment destinations. Use a separate entry for each account and currency. Disable old entries before replacing them.</p>
+    <p>Only the platform owner can change manual payment destinations. Use a separate entry for each account and currency. Disable old entries before replacing them.</p>
     {methods.map(m=><div className="cp-line" key={m.id}>
       <div><b>{m.label} · {m.currency}</b><p>{m.kind} · {m.recipient} · {m.destination}</p></div>
       <button onClick={()=>{if(window.confirm((m.enabled?"Disable ":"Enable ")+m.label+" for client invoices?"))void save({...m,enabled:!m.enabled})}}>{m.enabled?"Disable":"Enable"}</button>
@@ -52,21 +54,91 @@ function Methods({methods,save}:{methods:Method[];save:Submit}){
     </form>
   </details>;
 }
-export function Projects({staff=false,refresh=0}:{staff?:boolean;refresh?:number}){
+type Checkout={enabled:boolean;version:string;name:string;updated:string;currency:string};
+function PaystackSettings({config,refresh}:{config?:Checkout;refresh:()=>void}){
+  const [busy,wait]=useState(false),[error,report]=useState("");
+  async function save(enabled:boolean,key="",currency=config?.currency||"GHS"){
+    if(busy||!window.confirm(enabled?"Enable live Paystack payments for "+currency+" with this merchant key?":"Stop new Paystack checkouts? Existing payments will still be checked."))return;
+    wait(true);report("");
+    try{
+      await request("/checkout/settings","POST",{enabled,key,currency,version:config?.version||""});
+      refresh();
+    }catch(e){report((e as Error).message)}finally{wait(false)}
+  }
+  return <details className="cp-box">
+    <summary>Paystack · {config?.enabled?"Live · "+config.currency:"Connect automatic payments"}</summary>
+    <p>Clients pay the exact invoice amount in Paystack checkout. Dimarak verifies successful transactions automatically. Bank transfers and MoMo numbers shown separately still require staff confirmation.</p>
+    {config&&<p>Last changed by {config.name} · {new Date(config.updated).toLocaleString()}</p>}
+    <form autoComplete="off" onSubmit={e=>{
+      const data=fields(e);e.currentTarget.reset();void save(true,String(data.key),String(data.currency));
+    }}>
+      <div className="cp-fields">
+        <label>Live secret key<input required autoComplete="new-password" type="password" name="key" placeholder="sk_live_…" maxLength={200}/></label>
+        <label>Merchant currency<select name="currency" defaultValue={config?.currency||"GHS"}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
+      </div>
+      <small>Use your merchant’s supported currency. The encrypted key cannot be viewed here. Leave the previous key valid until outstanding payments settle.</small>
+      {error&&<p className="cp-error" role="alert">{error}</p>}
+      <div className="cp-actions"><button disabled={busy} className="cp-primary">{busy?"Checking…":config?.enabled?"Replace live key":"Verify & enable"}</button>
+        {config?.enabled&&<button type="button" disabled={busy} onClick={()=>save(false)}>Disable checkout</button>}</div>
+    </form>
+  </details>
+}
+type Verified={state:string;paid:boolean;id:string};
+function CheckoutButton({entry,refresh}:{entry:Entry;refresh:()=>void}){
+  const [busy,wait]=useState(false),[note,say]=useState("");
+  async function run(check:boolean){
+    wait(true);say("");
+    try{
+      if(check){
+        const result=await request<Verified>("/checkout/verify/"+entry.checkout_ref,"POST",{});
+        say(checkoutMessage(result));refresh();
+      }else{
+        const result=await request<{url?:string;paid?:boolean}>("/checkout/start/"+entry.id,"POST",{});
+        if(result.url){window.location.assign(result.url);return}
+        refresh();
+      }
+    }catch(e){say((e as Error).message)}
+    finally{wait(false)}
+  }
+  return <div className="cp-box">
+    <h3>Paystack checkout</h3>
+    <p>{entry.checkout_ref?"Payment pending. Check the status before trying again.":"Pay securely on Paystack. Your invoice updates automatically once verified."}</p>
+    <div className="cp-actions">
+      {entry.checkout_ref&&<button disabled={busy} onClick={()=>run(true)}>Check payment</button>}
+      <button className="cp-primary" disabled={busy} onClick={()=>run(false)}>{busy?"Checking…":entry.checkout_ref?"Resume checkout":"Pay "+money(entry)+" with Paystack"} <ArrowRight size={16}/></button>
+    </div>
+    {note&&<p role="status">{note}</p>}
+  </div>
+}
+function checkoutMessage(result:Verified){
+  return result.paid?"Payment confirmed":result.state==="failed"?"Payment was unsuccessful. You can try again.":result.state==="review"?"Payment received. Staff will review it.":"Awaiting confirmation. We’ll check again automatically.";
+}
+export function Projects({account,staff=false,refresh=0}:{account?:Account;staff?:boolean;refresh?:number}){
+  const [planning,plan]=useState(false),[payment,receipt]=useState("");
   const [id,select]=useState(""),[query,search]=useState(""),[filter,filterBy]=useState("All"),[page,go]=useState(1);
   const [list,show]=useState<Summary>(),[detail,open]=useState<Detail>();
   const [version,reload]=useState(0),[error,report]=useState(""),[busy,wait]=useState(false),[loading,load]=useState(true);
   const [invite,code]=useState(""),[notice,notify]=useState("");
   useEffect(()=>{
-    if(!staff)return;
     const url=new URL(window.location.href);
+    if(!staff){
+      if(url.searchParams.has("plan")){plan(true);url.searchParams.delete("plan")}
+      const ref=url.searchParams.get("checkout");
+      if(ref&&/^DMK-[0-9a-f]{32}$/.test(ref)){
+        url.searchParams.delete("checkout");url.searchParams.delete("trxref");url.searchParams.delete("reference");url.hash="projects";receipt("Checking payment…");
+        request<Verified>("/checkout/verify/"+ref,"POST",{}).then(result=>{
+          receipt(checkoutMessage(result));select(result.id);reload(n=>n+1);
+        }).catch(()=>receipt("Payment status unavailable. Open your invoice to check again."));
+      }
+      window.history.replaceState(window.history.state,"",url.href);return;
+    }
     const key=url.searchParams.get("project");
     if(key&&/^[a-f0-9-]{36}$/i.test(key)){
       select(key);url.searchParams.delete("project");window.history.replaceState(window.history.state,"",url.href);
     }
   },[staff]);
   const update=()=>reload(n=>n+1);
-  const choose=(key:string)=>{load(true);show(undefined);select(key);open(undefined);code("");report("");notify("");window.scrollTo(0,0)};
+  const choose=(key:string)=>{receipt("");load(true);show(undefined);select(key);open(undefined);code("");report("");notify("");window.scrollTo(0,0)};
   useEffect(()=>{
     let active=true;
     load(true);report("");
@@ -106,6 +178,7 @@ export function Projects({staff=false,refresh=0}:{staff?:boolean;refresh?:number
     }catch(e){report((e as Error).message);return false}
     finally{wait(false)}
   };
+  if(planning&&account)return <Planner account={account} close={key=>{plan(false);if(key)choose(key);else update()}}/>;
   const m=list?.metrics;
   return <section className="cp" aria-label={staff?"Project CRM":"My projects"}>
     <div className="cp-heading">
@@ -113,9 +186,10 @@ export function Projects({staff=false,refresh=0}:{staff?:boolean;refresh?:number
       <div className="cp-actions">
         <span role="status">{loading?"Loading…":busy?"Saving…":notice}</span>
         <button disabled={busy||loading} onClick={update} aria-label="Refresh projects"><RefreshCw size={16}/></button>
-        {!id&&!staff&&<a className="cp-primary" href="https://dimarak.com/plan"><Plus size={16}/>Plan a project</a>}
+        {!id&&!staff&&<button className="cp-primary" onClick={()=>plan(true)}><Plus size={16}/>Plan a project</button>}
       </div>
     </div>
+    {payment&&<p role="status">{payment}</p>}
     {error&&<p className="cp-error" role="alert">{error}</p>}
     <fieldset disabled={busy||!!id&&loading}>
     {!id&&<>
@@ -125,6 +199,7 @@ export function Projects({staff=false,refresh=0}:{staff?:boolean;refresh?:number
         <button onClick={()=>{search("");filterBy("Due");go(1)}}>Follow-ups due<b>{m.due}</b></button>
         <div>Confirmed receipts<b>{list?.payments.map(money).join(" · ")||"None yet"}</b></div>
       </div>}
+      {staff&&list&&<PaystackSettings config={list.checkout} refresh={update}/>}
       {staff&&list?.owner&&<Methods methods={list.methods} save={submit}/>}
       {!staff&&<details className="cp-box"><summary>Have a guest enquiry code?</summary>
         <form onSubmit={e=>void submit(fields(e))}><p>Sign in with the address you used on your enquiry. A Dimarak team member can provide a single-use invitation code.</p>
@@ -148,14 +223,13 @@ export function Projects({staff=false,refresh=0}:{staff?:boolean;refresh?:number
       </div>}
       {(page>1||list?.more)&&<div className="cp-actions"><button disabled={page===1} onClick={()=>go(page-1)}>Previous</button>Page {page}<button disabled={!list?.more} onClick={()=>go(page+1)}>Next</button></div>}
     </>}
-    {id&&detail&&<Project key={id} data={detail} staff={staff} submit={submit} choose={choose} invite={invite}/>}
+    {id&&detail&&<Project billing={!!payment} refresh={update} key={id} data={detail} staff={staff} submit={submit} choose={choose} invite={invite}/>}
     </fieldset>
   </section>;
 }
-
-function Project({data,staff,submit,choose,invite}:{data:Detail;staff:boolean;submit:Submit;choose:(key:string)=>void;invite:string}){
+function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:boolean;refresh:()=>void;data:Detail;staff:boolean;submit:Submit;choose:(key:string)=>void;invite:string}){
   const {project:p,records}=data;
-  const [tab,change]=useState("Overview");
+  const [tab,change]=useState(billing?"Quotes & invoices":"Overview");
   const steps=records.filter(r=>r.kind==="milestone");
   const done=steps.filter(r=>r.state==="Approved").length;
   const docs=records.filter(r=>["quote","invoice"].includes(r.kind)).reverse();
@@ -225,7 +299,7 @@ function Project({data,staff,submit,choose,invite}:{data:Detail;staff:boolean;su
         <p>Issued {date(r.created)} {r.due&&" · "+(r.kind==="invoice"?"Due ":"Valid through ")+r.due}</p>
         <p className="cp-body">{r.body}</p>
         {r.payment_ref&&<p>Reference <b>{r.payment_ref}</b></p>}
-        {r.paid_at&&<p>Payment confirmed {date(r.paid_at)}{staff&&r.receipt?" · "+r.receipt:""}</p>}
+        {r.paid_at&&<p>Payment confirmed{r.method==="paystack:auto"?" via Paystack":""} {date(r.paid_at)}{staff&&r.receipt?" · "+r.receipt:""}</p>}
         <button onClick={e=>{
           const card=e.currentTarget.closest("article")!;
           card.classList.add("cp-print");
@@ -236,7 +310,9 @@ function Project({data,staff,submit,choose,invite}:{data:Detail;staff:boolean;su
           <label>Payment due date<input type="date" name="due" required/></label>
           <button className="cp-primary">Issue invoice for {money(r)}</button>
         </form>}
-        {r.kind==="invoice"&&["Due","Checking"].includes(r.state)&&<Payment key={r.state} entry={r} staff={staff} methods={data.methods} submit={submit}/>}
+        {r.kind==="invoice"&&r.state==="Due"&&!staff&&(data.checkout?.currency===r.currency||r.checkout_ref)&&<CheckoutButton entry={r} refresh={refresh}/>}
+        {r.checkout_ref&&staff&&<p>Paystack verification pending · {r.checkout_ref}. Refresh to check for updates.</p>}
+        {r.kind==="invoice"&&!r.checkout_ref&&["Due","Checking"].includes(r.state)&&(staff||data.checkout?.currency!==r.currency||data.methods.some(m=>m.enabled&&m.kind!=="Paystack"&&m.currency===r.currency))&&<Payment automatic={data.checkout?.currency===r.currency} key={r.state} entry={r} staff={staff} methods={data.methods} submit={submit}/>}
       </article>)}
     </>}
     {tab==="Milestones"&&<>
@@ -287,16 +363,16 @@ function CopyValue({label,value}:{label:string;value:string}){
   </div>;
 }
 
-function Payment({entry:r,staff,methods,submit}:{entry:Entry;staff:boolean;methods:Method[];submit:Submit}){
-  const options=methods.filter(m=>m.enabled&&m.currency===r.currency);
+function Payment({entry:r,staff,methods,submit,automatic}:{automatic:boolean;entry:Entry;staff:boolean;methods:Method[];submit:Submit}){
+  const options=methods.filter(m=>m.enabled&&m.currency===r.currency&&(!automatic||m.kind!=="Paystack"));
   const [choice,select]=useState("");
   const method=methods.find(m=>m.id===(r.method||choice)&&m.currency===r.currency&&(m.enabled||r.method===m.id));
   const checking=r.state==="Checking";
   return <div className="cp-payment">
     {checking?<><h3>Awaiting staff verification</h3><p>Reported transaction · {r.reported}</p></>:<>
-      <h3>{staff?"Record received funds":"Choose how to pay"}</h3>
+      <h3>{staff?"Record received funds":automatic?"Or pay manually":"Choose how to pay"}</h3>
       <div className="cp-actions">{options.map(m=><button key={m.id} aria-pressed={choice===m.id} onClick={()=>select(m.id)}>{m.kind} · {m.label}</button>)}</div>
-      {!staff&&<p>{[...kinds.filter(k=>!options.some(m=>m.kind===k)),"More options"].join(" · ")} — coming soon</p>}
+      {!staff&&<p>{[...kinds.filter(k=>(!automatic||k!=="Paystack")&&!options.some(m=>m.kind===k)),"More options"].join(" · ")} — coming soon</p>}
       {!options.length&&<p>{staff?"The owner can enable a destination in Payment settings for "+r.currency+".":"No payment method available for this invoice yet. Contact us in Discussion."}</p>}
     </>}
     {method&&<div className="cp-box">

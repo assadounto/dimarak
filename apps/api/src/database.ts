@@ -87,6 +87,19 @@ CREATE TABLE IF NOT EXISTS client_payment_methods (
   destination text NOT NULL, currency text NOT NULL, enabled boolean NOT NULL,
   updated_by text NOT NULL REFERENCES accounts(id), updated timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS checkout_keys (
+  version text PRIMARY KEY, secret text, enabled boolean NOT NULL, actor text NOT NULL REFERENCES accounts(id),
+  currency text NOT NULL, updated timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE IF NOT EXISTS checkout_attempts (
+  ref text PRIMARY KEY, invoice uuid NOT NULL REFERENCES project_records(id), enquiry uuid NOT NULL REFERENCES client_projects(enquiry),
+  version text NOT NULL REFERENCES checkout_keys(version), account text NOT NULL REFERENCES accounts(id), email text NOT NULL,
+  amount bigint NOT NULL, currency text NOT NULL, url text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+  checked timestamptz, state text NOT NULL DEFAULT 'open'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS open_checkout ON checkout_attempts(invoice) WHERE state='open';
+CREATE INDEX IF NOT EXISTS checkout_checks ON checkout_attempts(checked) WHERE state='open';
+ALTER TABLE project_drafts ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
 CREATE TABLE IF NOT EXISTS project_files (
   record uuid PRIMARY KEY REFERENCES project_records(id) ON DELETE CASCADE, content bytea NOT NULL
 );

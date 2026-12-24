@@ -61,3 +61,20 @@ body:has(.cp-print) :is(*:has(>.cp-print),*:has(.cp-print)){display:block!import
 body:has(.cp-print) *:not(:has(.cp-print),.cp-print,.cp-print *),.cp-print :is(button,form,.cp-payment,.cp-decision){display:none!important}
 .cp .cp-print,.cp .cp-print *{color:black!important;background:white!important}
 }
+
+.cp .cp-steps,.cp .cp-options{display:grid;gap:8px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.cp .cp-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cp .cp-steps button,.cp .cp-options button{width:100%;justify-content:flex-start;padding:14px}
+.cp .cp-steps button{border:0;border-radius:0;border-bottom:2px solid var(--line);background:transparent}
+.cp .cp-steps button:disabled{cursor:default}
+.cp .cp-steps [aria-current=step]{color:var(--blue);border-color:currentColor;font-weight:600}
+.cp.cp-planner .cp-columns{align-items:start}
+.cp.cp-planner aside{background:var(--canvas)}
+.cp.cp-planner .cp-body{line-height:1.9}
+.console .overview-head .plan-link{display:inline-flex;gap:8px;align-items:center;margin-top:12px;color:var(--blue);font-size:14px;font-weight:600}
+@media(max-width:720px){
+ .cp .cp-steps{grid-template-columns:1fr}
+ .cp .cp-steps button:not([aria-current]){display:none}
+ .cp .cp-steps button{padding:8px 0}
+ .cp .cp-options button{padding:10px}
+}
