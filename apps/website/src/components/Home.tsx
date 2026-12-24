@@ -22,7 +22,7 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
  const url=email?"https://emailpad.dimarak.com/":"https://vps.dimarak.com/";
  return <article className={"tour "+(email?"delivery":"release")}>
    <div className="demo-window">
-     <div className="frame" style={{visibility:step>=0?"hidden":"visible"}}>{children}</div>
+     <div className="frame" aria-hidden={step>=0}>{children}</div>
      {step<0&&<a className="tour-link" href={url} aria-label={"Explore "+title}/>}
      {step>=0&&<div className="sample">
        <div className="sample-head"><Icon/>{title} <span>Sample · {step+1} / 3</span>

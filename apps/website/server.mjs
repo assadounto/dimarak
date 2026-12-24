@@ -58,6 +58,8 @@ createServer((req,res)=>{
   try {
     const url=new URL(req.url,origin);
     const path=url.pathname;
+    // The home export uses a hashed stylesheet and no style attributes.
+    if(path==="/") res.setHeader("Content-Security-Policy",policy.replace(" 'unsafe-inline'", ""));
     if(path==="/health"){
       for(const file of dependencies) accessSync(new URL(file,root));
       return send(200,"application/json",'{"status":"ok"}');

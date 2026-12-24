@@ -8,6 +8,10 @@ for (const app of ["website", "emailpad", "launchpad"]) {
     test(app + " exports " + page + " with local assets", () => {
       const dir = new URL("../apps/" + app + "/web-dist/", import.meta.url);
       const html = readFileSync(new URL(page + ".html", dir), "utf8");
+      if (app === "website" && page === "index") {
+        assert.doesNotMatch(html, /<[^>]+\sstyle\s*=/i);
+        assert.equal(html.match(/class="service-art art-/g)?.length, 9);
+      }
       assert.match(html, /<title[^>]*>[^<]+ \| Dimarak<\/title>/);
       if (app !== "website" && page === "index") {
         const host = app === "emailpad" ? app : "vps";

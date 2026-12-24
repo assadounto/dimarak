@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" style={{ backgroundColor: "#293fae" }}>
+    <html lang="en">
       <head>
         {/* Avoid painting an empty shell before the static page has been parsed. */}
         <link rel="expect" href="#page-ready" blocking="render" />
