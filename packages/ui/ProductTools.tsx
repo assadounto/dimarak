@@ -77,3 +77,17 @@ export function ProductTools({ actions, shortcuts, children, guide, title, link 
     </div>
   );
 }
+
+export function SetupProgress({title,steps}:{title:string;steps:{label:string;done:boolean;href:string}[]}){
+  const complete=steps.filter(s=>s.done).length;
+  if(complete===steps.length)return null;
+  return <details className="setup-progress" open>
+    <summary>{title} <span>{complete} of {steps.length} complete</span></summary>
+    <ol>{steps.map(({label,done,href},i)=><li key={href}>
+      <a href={href}><b aria-hidden="true">{done?"✓":i+1}</b>
+        {done&&<span className="sr-only">Completed · </span>}{label}
+        <ArrowUpRight size={15} aria-hidden="true"/>
+      </a>
+    </li>)}</ol>
+  </details>
+}

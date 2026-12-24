@@ -237,3 +237,9 @@ footer a:hover,.foot-grid a:not(.brand):hover,.legal a:hover{color:var(--brand);
   .bar{font-size:13px;gap:7px}
   .subject{flex-wrap:wrap}
 }
+
+.resource-search{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:26px}
+.resource-search input{flex:1 1 240px;min-width:0;font:inherit;font-size:16px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:12px;padding:12px 16px}
+.resource-search input::placeholder{color:inherit;opacity:.78}
+.resource-search span{font-size:14px}
+.resource-search span:empty,.resource.docs>.chapter[hidden],.resource.faq>details[hidden]{display:none}

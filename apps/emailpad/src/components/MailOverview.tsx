@@ -13,7 +13,7 @@ import { Metric } from "../../../../packages/ui/Metric";
 import { Distribution } from "../../../../packages/ui/Distribution";
 import { Panel } from "../../../../packages/ui/Panel";
 import { History, calendar } from "../../../../packages/ui/History";
-import { ProductTools } from "../../../../packages/ui/ProductTools";
+import { ProductTools, SetupProgress } from "../../../../packages/ui/ProductTools";
 import type { Dashboard, Open } from "./Mail";
 
 const series = [
@@ -69,6 +69,11 @@ export function MailOverview({ data, open }: { data: Dashboard; open: Open }) {
           />
         </div>
       </div>
+      {data.mode!=="demo"&&<SetupProgress title="Start sending email" steps={[
+        {label:verified?"Domain verified":"Verify a domain",done:!!verified,href:"#domains"},
+        {label:"Create an API key",done:data.keys.some(key=>!key.revoked_at),href:"#keys"},
+        {label:"Review your first email",done:!!data.messages.length,href:"#emails"}
+      ]}/>}
       <div className="overview-grid">
         <Distribution
           title="Delivery breakdown"

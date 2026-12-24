@@ -15,7 +15,7 @@ import { Metric } from "../../../../packages/ui/Metric";
 import { Panel } from "../../../../packages/ui/Panel";
 import { History, calendar } from "../../../../packages/ui/History";
 import { Distribution } from "../../../../packages/ui/Distribution";
-import { ProductTools } from "../../../../packages/ui/ProductTools";
+import { ProductTools, SetupProgress } from "../../../../packages/ui/ProductTools";
 import type { Project } from "./PlanForm";
 
 const series = [
@@ -82,6 +82,10 @@ export function DeploymentOverview({ plans, owner, agents }: { plans: Project[];
           />
         </div>
       </div>
+      {owner&&<SetupProgress title="Set up a deployment" steps={[
+        {label:"Register a VPS",done:agents.some(a=>!!a.lastSeen&&!a.pending),href:"#agents"},
+        {label:"Create a project",done:!!plans.length,href:"#projects"}
+      ]}/>}
       <div className="overview-grid">
         <Distribution
           title="Project targets"

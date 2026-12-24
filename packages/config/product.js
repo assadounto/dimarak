@@ -52,3 +52,28 @@ document.addEventListener("focusin", event => {
 });
 matchMedia("(max-width: 1120px)").addEventListener("change", closeMenu);
 window.addEventListener("pageshow", closeMenu);
+
+// Keep the complete guide readable without JavaScript. Search only the current resource.
+const resource=document.querySelector(".resource.docs,.resource.faq");
+if(resource){
+  const faq=resource.classList.contains("faq");
+  const rows=Array.from(resource.querySelectorAll(faq?":scope > details":":scope > .chapter"));
+  const tools=document.createElement("div"), search=document.createElement("input"), feedback=document.createElement("span");
+  tools.className="resource-search";
+  search.type="search";
+  search.placeholder=faq?"Search questions and answers":"Search this guide";
+  search.setAttribute("aria-label",search.placeholder);
+  feedback.setAttribute("role","status");
+  tools.append(search,feedback);
+  resource.prepend(tools);
+  const index=rows.map(row=>row.textContent.toLowerCase());
+  search.addEventListener("input",()=>{
+    const terms=search.value.toLowerCase().trim().split(/\s+/);
+    let count=0;
+    rows.forEach((row,i)=>{
+      row.hidden=!terms.every(term=>index[i].includes(term));
+      if(!row.hidden)count++;
+    });
+    feedback.textContent=!search.value.trim()?"":count?count+" of "+rows.length+" shown":"No matches. Try a shorter phrase.";
+  });
+}
