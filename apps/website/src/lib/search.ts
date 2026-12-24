@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 const photos: Record<string,string> = {
-  "/":"review", "/services":"bench", "/services/connected":"tank",
+  "/":"review", "/plan":"planning", "/services":"bench", "/services/connected":"tank",
   "/services/electronics":"controls", "/services/ai":"invoice", "/services/software":"code",
   "/products":"desk", "/products/emailpad":"work", "/products/vpspad":"infrastructure",
   "/portfolio/xonbay":"xonbay-desktop", "/portfolio/homeland-fund":"homeland-desktop",

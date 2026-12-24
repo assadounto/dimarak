@@ -43,7 +43,7 @@ export const intros = {
     [
       ["EmailPad", "#emailpad"],
       ["VPS Launchpad", "#vpspad"],
-      ["Custom projects", "#plan"],
+      ["Custom projects", "/plan"],
     ],
   ],
   "/services": [
@@ -54,7 +54,7 @@ export const intros = {
     [
       ["Our services", "#expertise"],
       ["How we work", "#process"],
-      ["Start a project", "/contact#brief"],
+      ["Start a project", "/plan"],
     ],
   ],
   "/developers": [

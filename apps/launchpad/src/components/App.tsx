@@ -1,4 +1,5 @@
 "use client";
+import { ArrowRight as EntryArrow, ArrowUpRight as HelpArrow, LockKeyhole as EntryLock } from "lucide-react";
 import { ProductShell } from "../../../../packages/ui/ProductShell";
 
 import { useEffect, useReducer, useState } from "react";
@@ -248,6 +249,29 @@ export default function Launchpad() {
   if(data?.assigned)return <ProductShell product="vpspad" portal={session?.portal} items={{projects:"Assigned projects"}} page="projects" workspace={data.workspace} integrated mode="Assigned projects" refresh={refresh} onClick={onClick}>
     <Assigned projects={data.assigned} id={id} permissions={data.workspace.permissions||[]}/>
   </ProductShell>;
+  if (!data && session && !session.authenticated && session.portal) {
+    const portal = new URL(session.portal, location.href);
+    portal.searchParams.set("open", "vpspad");
+    return (
+      <main className="vps-entry">
+        <header>
+          <a href="/" className="vps-wordmark"><img src="/mark.svg" alt="" width="19" height="36"/>VPS Launchpad</a>
+          <a href="/support">Get help <HelpArrow size={17} aria-hidden="true"/></a>
+        </header>
+        <div className="vps-connect">
+          <img alt="" width="600" height="460" src="/launchpad-hero.svg"/>
+          <div>
+            <span className="vps-kicker"><EntryLock size={16} aria-hidden="true"/> Workspace sign-in</span>
+            <h1>Sign in to<br/>VPS Launchpad</h1>
+            <p>Connect your Dimarak workspace to manage servers, deploy projects from GitHub and check release logs.</p>
+            <a className="vps-continue" href={portal.href}>Continue with Dimarak Accounts <EntryArrow size={20} aria-hidden="true"/></a>
+            {error && <p role="alert">{error} <button onClick={()=>void refresh()}>Try again</button></p>}
+          </div>
+        </div>
+        <footer><a href="/">← Back to VPS Launchpad</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
+      </main>
+    );
+  }
   return (
     <>
       {!data ? (

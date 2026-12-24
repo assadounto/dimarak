@@ -5,7 +5,7 @@ import {ArrowDown,ArrowUp,ArrowUpRight,Boxes,BriefcaseBusiness,ChevronDown,CodeX
 import { pages, intros, consoleUrl, contact } from "../lib/content";
 
 type Path = keyof typeof pages;
-type SitePath = Path | "/trust";
+type SitePath = Path | "/trust" | "/plan";
 const footerWaves = Array.from({ length: 30 }, (_, i) =>
   `M0 ${203 + i * 2} C185 ${230 - i * 7} 195 ${-110 + i * 11} 360 ${96 + i * 3} S580 ${260 - i * 6} 690 ${12 + i * 4}`,
 ).join(" ");
@@ -88,7 +88,7 @@ const groups = {
     ["Developer guides", "/developers"],
     ["Contact us", "/contact"],
     ["Common questions", "/#help"],
-    ["Project planner", "/#plan"],
+    ["Project planner", "/plan"],
   ],
 };
 const shortcuts:Record<string,string[][]>={
@@ -163,7 +163,7 @@ export function Site({ path, children, cover = true }: { path: SitePath; cover?:
       <a className="skip-content" href="#content">Skip to content</a>
       <Header path={path}/>
       <main id="content">
-        {cover && path !== "/" && path !== "/trust" && <Cover path={path} />}
+        {cover && path !== "/" && path !== "/trust" && path !== "/plan" && <Cover path={path} />}
         {children}
       </main>
       <footer ref={footer} id="footer">
@@ -176,8 +176,8 @@ export function Site({ path, children, cover = true }: { path: SitePath; cover?:
               <small>Work with Dimarak</small>
               <h2>{path === "/contact" ? "Tell us about your idea" : "Have a project in mind?"}</h2>
             </div>
-            <a className="project-link" href={path==="/"?"#plan":"/contact#brief"}>
-              Start a project <ArrowUpRight/>
+            <a className="project-link" href={path==="/plan"?"/contact#brief":"/plan"}>
+              {path==="/plan"?"Contact us":"Start a project"} <ArrowUpRight/>
             </a>
           </div>
           <div className="foot-grid">

@@ -24,7 +24,7 @@ export function Hero() {
         </h1>
         <p>We build custom apps and connected devices. Our developer tools help you send customer emails and deploy apps on your own server.</p>
         <div className="hero-links">
-          <a className="pill" href="#plan">
+          <a className="pill" href="/plan">
             Start a project →
           </a>
           <a href="#products">Explore our products ↓</a>

@@ -31,7 +31,7 @@ export default function Page() {
               </article>
             )}
           </div>
-          <a href="/contact#brief" className="pill">Start a project →</a>
+          <a href="/plan" className="pill">Start a project →</a>
         </div>
       </section>
       <Planner />

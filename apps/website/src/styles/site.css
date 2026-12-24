@@ -510,3 +510,7 @@ body:has(#footer.in-view) aside{display:none}
 .trust-footer a:first-child,.ask-privacy a{color:#283eb9}
 @media(max-width:650px){.trust-footer{gap:4px 20px}}
 .ask-privacy a{text-decoration:underline;text-underline-offset:3px}
+
+.planner-invite{align-items:center}
+.planner-invite img{height:auto;max-width:430px;justify-self:center}
+@media(max-width:760px){.planner-invite img{display:none}}

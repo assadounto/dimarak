@@ -6,6 +6,7 @@ import "../../../../packages/ui/console-overview.css";
 import "../../../../packages/ui/shell.css";
 
 import "../styles/project.css";
+import "../styles/entry.css";
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, title: "VPS Launchpad | Dimarak" };
 

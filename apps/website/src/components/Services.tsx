@@ -190,8 +190,7 @@ export function Process() {
             You might have a sketch, a working prototype or a process that takes too much time. We start
             by looking at what happens today and what a better result would look like.
           </p>
-          <a className="pill" href="/contact#brief">
-            Start a project
+          <a className="pill" href="/plan">Start a project
           </a>
         </div>
         <div className="timeline">

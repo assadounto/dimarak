@@ -77,6 +77,8 @@ export const policies = {
       ["website","The public website",
         "Dimarak’s public pages do not set advertising cookies or use a visitor ID for analytics. The website server records aggregate page request counts by route. It excludes requests marked Do Not Track or Global Privacy Control from these counts.",
         "The counts omit query strings, IP addresses and form messages. Ordinary hosting and security logs are separate. Your browser may cache fonts, images and code to load pages faster."],
+      ["planner","Project planner",
+        "The project planner saves answers and progress in this browser on dimarak.com. Anyone using the same browser profile can reopen these drafts. Delete them in Saved projects or clear site data. Sending an enquiry shares the final form with Dimarak and removes the local draft."],
       ["console","Dimarak Apps",
         "The dimarak_session cookie keeps you signed in for up to 12 hours. The dimarak_oidc_state cookie helps match a sign-in redirect to the browser that started it. It lasts up to 10 minutes.",
         "The console stores your selected workspace ID under dimarak-workspace in local storage. It can remain between visits until you sign out, change workspaces or clear site data."],

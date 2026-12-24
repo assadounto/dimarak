@@ -66,3 +66,15 @@ for (const [app, host] of [["emailpad","emailpad"],["launchpad","vps"]]) {
     assert.match(read("pricing.html"), /mailto:hello@dimarak\.com/);
   });
 }
+
+test("project planner has a public route and keeps private drafts out of the export", () => {
+  const root = new URL("../apps/website/web-dist/", import.meta.url);
+  const page = name => readFileSync(new URL(name + ".html", root), "utf8");
+  for (const name of ["index", "services", "products", "about"]) {
+    assert.ok(page(name).includes('href="/plan"'), name);
+  }
+  assert.ok(page("plan").includes('rel="canonical" href="https://dimarak.com/plan"'));
+  assert.ok(page("plan").includes("Plan your project"));
+  assert.ok(page("cookies").includes('id="planner"'));
+  assert.ok(!page("plan").includes('name="email"'));
+});
