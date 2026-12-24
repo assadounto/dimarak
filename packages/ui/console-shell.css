@@ -20,10 +20,11 @@ body:has(.product-shell),
 .console {
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: clamp(218px, 17vw, 305px) minmax(0, 1fr);
+  grid-template-columns: 246px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
-  gap: 0 var(--gap);
-  padding: var(--gap);
+  gap: 0;
+  padding: 0;
+  --page-inset: clamp(16px, 2.5vw, 48px);
   font:
     14px/1.5 BodyText,
     sans-serif;
@@ -66,9 +67,9 @@ body:has(.product-shell),
 .console .main {
   grid-column: 2;
   min-width: 0;
+  padding: 0 var(--page-inset) 32px;
 }
-.console .content,
-.console .topbar {
+.console .content {
   max-width: 1660px;
   width: 100%;
   margin-inline: auto;
@@ -82,7 +83,6 @@ body:has(.product-shell),
 .theme-switch,
 .nav-item,
 .workspace-select,
-.mode-block,
 .header-left {
   display: flex;
   align-items: center;
@@ -92,7 +92,10 @@ body:has(.product-shell),
   position: relative;
   z-index: 10;
   gap: 9px;
-  min-height: 46px;
+  min-height: 74px;
+  padding: 10px var(--page-inset);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 .console .global-search,
 .console .icon-button,
@@ -184,8 +187,7 @@ body:has(.product-shell),
   overflow: hidden;
 }
 .account-name small,
-.workspace-select small,
-.mode-block small {
+.workspace-select small {
   display: block;
   color: var(--muted);
   font-size: 11px;
@@ -210,23 +212,33 @@ body:has(.product-shell),
 }
 .console .sidebar {
   position: sticky;
-  top: var(--gap);
+  top: 0;
   grid-area: 1/1/3/2;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 2 * var(--gap));
+  height: 100dvh;
+  align-self: start;
+  box-sizing: border-box;
   background: var(--rail);
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  padding: 16px 13px;
-  overflow: auto;
+  border-right: 1px solid var(--line);
+  padding: 0 16px max(18px,env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   z-index: 20;
 }
 .rail-brand {
   justify-content: space-between;
-  margin: 4px 6px 26px;
+  min-height: 78px;
+  padding: 0 6px 0 10px;
 }
+.rail-brand > * { flex-shrink: 0; }
+.rail-brand .brand-small .wordmark { font-size: 26px; }
+.rail-dismiss { display: none; }
+.sidebar > * { flex-shrink: 0; }
+.sidebar a { text-decoration: none; }
+.console .sidebar .workspace-popover { max-height: min(55dvh,400px); overflow-y:auto; }
+.workspace-select small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rail-brand .brand {
   color: var(--ink);
 }
@@ -262,18 +274,30 @@ body:has(.product-shell),
   min-width: 0;
   flex: 1;
 }
-.workspace-icon,
-.mode-dot {
+.workspace-icon {
   color: var(--blue);
 }
 .nav-group {
-  margin-top: 22px;
+  margin-top: 26px;
 }
 .sidebar-label {
-  margin: 0 11px 6px;
-  font-size: 12px;
+  margin: 0 13px 10px;
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  font-size: 10.5px;
+  font-weight: 650;
   color: var(--muted);
 }
+.sidebar .nav-item {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+  gap: 12px;
+  margin: 3px 0;
+  padding: 12px 13px;
+  line-height: 1.5;
+}
+.sidebar .nav-item:hover { color: var(--ink); }
 .nav-item svg {
   color: var(--muted);
   stroke-width: 1.65;
@@ -283,12 +307,10 @@ body:has(.product-shell),
 .fold:hover {
   background: var(--soft);
 }
-.nav-item.selected {
-  background:
-    radial-gradient(ellipse 50px 75px at 8% 85%, var(--glow), transparent),
-    linear-gradient(105deg, var(--selected), var(--soft));
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-weight: 600;
+.sidebar .nav-item.selected {
+  background: var(--selected);
+  color: var(--blue);
+  font-weight: 650;
 }
 .nav-item.selected svg {
   color: var(--blue);
@@ -304,21 +326,43 @@ body:has(.product-shell),
 }
 .sidebar-bottom {
   margin-top: auto;
-  padding-top: 25px;
+  padding-top: 28px;
 }
-.mode-block {
-  margin-top: 8px;
+.rail-profile {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  padding: 18px 4px 0;
   border-top: 1px solid var(--line);
-  padding: 18px 11px 5px;
-  font-size: 12px;
+  gap: 10px;
 }
-.mode-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 100%;
-  background: #31c893;
-  box-shadow: 0 0 0 4px #2eb3851e;
+.rail-profile > span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--selected);
+  color: var(--blue);
+  font: 650 13px BodyText,sans-serif;
 }
+.rail-profile > div { min-width: 0; flex: 1; }
+.rail-profile :is(strong,small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rail-profile strong { font-size: 14px; font-weight: 560; }
+.rail-profile small { color: var(--muted); font-size: 12.5px; }
+.rail-profile :is(a,button),.sidebar .rail-dismiss {
+  color: var(--muted);
+  border-radius: 9px;
+  padding: 7px;
+}
+.rail-profile :is(a,button) { display: grid; place-items: center; }
+.rail-profile :is(a,button):hover,.rail-dismiss:hover { background: var(--soft); color: var(--ink); }
 .console
   :is(
     .panel,
@@ -464,7 +508,6 @@ body:has(.product-shell),
   .sidebar.compact
     :is(
       .sidebar-label,
-      .mode-block,
       .workspace-select > span:nth-child(2),
       .workspace-select > svg,
       .nav-arrow,
@@ -474,17 +517,20 @@ body:has(.product-shell),
   }
   .compact .rail-brand {
     flex-direction: column;
-    margin-bottom: 14px;
+    margin: 16px 0;
+    padding: 0;
   }
+  .compact .rail-profile { justify-content: center; }
+  .compact .rail-profile > :is(div,span:not(:only-child)) { display: none; }
   .compact .fold {
     transform: rotate(180deg);
   }
-  .compact :is(.nav-item, .workspace-select) {
+  .sidebar.compact :is(.nav-item, .workspace-select) {
     font-size: 0;
     gap: 0;
     justify-content: center;
   }
-  .compact .workspace-popover {
+  .console .sidebar.compact .workspace-popover {
     position: fixed;
     left: 102px;
     top: 110px;
@@ -497,14 +543,16 @@ body:has(.product-shell),
   }
   .console .sidebar {
     position: fixed;
-    left: 12px;
-    top: 12px;
-    width: 250px;
+    left: 0;
+    top: 0;
+    width: min(290px,86vw);
     display: none;
   }
   .console .sidebar-open {
     display: flex;
   }
+  .sidebar .rail-dismiss { display:grid; place-items:center; min-width:40px; min-height:40px; }
+  .console .topbar { min-height: 66px; }
   .console .nav-shade {
     display: block;
     position: fixed;

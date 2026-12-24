@@ -4,7 +4,8 @@ import {
   BookOpen,
   Building2,
   ChevronRight,
-  ChevronsLeft,
+  ArrowLeft,
+  Settings2,
   CircleOff,
   FolderGit2,
   GitBranch,
@@ -20,6 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { Sidebar, RailProfile } from "./Sidebar";
 import { AppBar, names } from "./Dashboard";
 import { ThemeSwitch } from "./ThemeSwitch";
 import type { Product, Workspace } from "../types/dashboard";
@@ -64,14 +66,17 @@ export function ProductShell({
   onClick,
   children,
 }: Props) {
-  const [compact, fold] = useState(false),
-    [mobile, show] = useState(false),
+  const [mobile, show] = useState(false),
     [query, search] = useState(""),
     [loading, busy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const email = product === "emailpad";
   const Brand = email ? Mail : Server;
   const links = Object.entries(items);
+  const groups: [string,string[]][] = email
+    ? [["Email tools",["overview","emails","inboxes"]],["Configuration",["domains","keys","suppressions"]],["Resources",["docs"]]]
+    : [["Deployment",["overview","projects","agents"]],["Integrations",["marketplace","github"]],["Resources",["guide"]]];
+  const settings = portal && portal.split(/[?#]/)[0] + "#settings";
   const open = () => {
     search("");
     dialog.current?.showModal();
@@ -99,7 +104,7 @@ export function ProductShell({
     <div id="shell" className="console product-shell" onClick={onClick}>
       <header className="topbar">
         <div className="header-left">
-          <button className="icon-button mobile-menu" aria-label="Menu" onClick={() => show(true)}>
+          <button className="icon-button mobile-menu" aria-label="Menu" aria-controls="workspace-rail" aria-expanded={mobile} onClick={() => show(true)}>
             <Menu size={18} />
           </button>
         </div>
@@ -128,70 +133,57 @@ export function ProductShell({
           {integrated && <AppBar product={product} />}
         </div>
       </header>
-      {mobile && (
-        <button className="nav-shade" aria-label="Close menu" onClick={() => show(false)} />
-      )}
-      <aside
-        className={["sidebar", compact ? "compact" : "", mobile ? "sidebar-open" : ""].join(" ")}
-      >
-        <div className="rail-brand">
-          <a href="#overview" aria-label={names[product]}>
-            <Brand size={22} />
-            <span className="wordmark">{names[product]}</span>
-          </a>
-          <button
-            className="fold"
-            onClick={() => fold(!compact)}
-            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            <ChevronsLeft size={16} />
-          </button>
-        </div>
+      <Sidebar label={names[product]+" navigation"} mobile={mobile} close={()=>show(false)}
+        brand={<a href={"#"+(items.overview?"overview":links[0]?.[0])} aria-label={names[product]} onClick={()=>show(false)}>
+          <Brand size={22} /><span className="wordmark">{names[product]}</span>
+        </a>}>
         <div className="workspace-select">
           <span className="workspace-icon">
             <Building2 size={17} />
           </span>
           <span>
-            <strong>{workspace?.workspaceName || "EmailPad Workspace"}</strong>
+            <strong>{workspace?.workspaceName || names[product]+" Workspace"}</strong>
             <small>{workspace?.role ? "Workspace " + workspace.role : mode}</small>
           </span>
         </div>
-        <nav className="nav-group" aria-label="Workspace">
-          <div className="sidebar-label">{email ? "Email tools" : "Deployment"}</div>
-          {links.map(([key, label]) => {
-            const Icon = icons[key];
-            return (
-              <a
-                key={key}
-                className={key === page ? "nav-item selected" : "nav-item"}
-                aria-current={page === key ? "page" : undefined}
-                title={label}
-                onClick={() => show(false)}
-                href={"#" + key}
-              >
-                <Icon size={18} />
-                {label}
-                {page === key && <ChevronRight className="nav-arrow" size={14} />}
-              </a>
-            );
+        <nav aria-label="Workspace">
+          {groups.map(([heading,keys])=>{
+            const visible=links.filter(([key])=>keys.includes(key));
+            return visible.length ? <div key={heading} className="nav-group">
+              <div className="sidebar-label">{heading}</div>
+              {visible.map(([key, label]) => {
+                const Icon = icons[key];
+                return (
+                  <a
+                    key={key}
+                    className={key === page ? "nav-item selected" : "nav-item"}
+                    aria-current={page === key ? "page" : undefined}
+                    title={label}
+                    onClick={() => show(false)}
+                    href={"#" + key}
+                  >
+                    <Icon size={18} />
+                    {label}
+                    {page === key && <ChevronRight className="nav-arrow" size={14} />}
+                  </a>
+                );
+              })}
+            </div> : null;
           })}
         </nav>
         <div className="sidebar-bottom">
           {portal && (
-            <a className="nav-item" href={portal} title="Dimarak Console">
-              <House size={17} />
-              Dimarak Console
+            <a className="nav-item" href={portal} title="Back to apps">
+              <ArrowLeft size={17} />
+              Back to apps
             </a>
           )}
-          <div className="mode-block">
-            <span className="mode-dot" />
-            <div>
-              <strong>{mode}</strong>
-              <small>{email ? "Amazon SES · SNS" : "Launchpad CLI · SSH"}</small>
-            </div>
-          </div>
+          <RailProfile name={workspace?.name || workspace?.email || mode}
+            detail={workspace?.name || workspace?.email ? mode : email ? "Amazon SES · SNS" : "Launchpad CLI · SSH"}>
+            {settings && <a href={settings} aria-label="Account settings" title="Account settings"><Settings2 size={17}/></a>}
+          </RailProfile>
         </div>
-      </aside>
+      </Sidebar>
       <main className="main">{children}</main>
       <dialog ref={dialog} className="page-finder" aria-label="Find a page">
         <div>

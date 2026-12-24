@@ -10,7 +10,6 @@ import {
   ChevronsUpDown,
   CircleHelp,
   Cloud,
-  ChevronsLeft,
   Grid2X2,
   House,
   LayoutGrid,
@@ -21,6 +20,7 @@ import {
   Settings2,
   ShieldCheck,
 } from "lucide-react";
+import { Sidebar, RailProfile } from "../../../../../packages/ui/Sidebar";
 import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
 import { useRef, useState } from "react";
 import type { ConsoleProps, Activity, Dashboard, View } from "../types";
@@ -67,7 +67,6 @@ export function ConsoleNavigation({
   load,
   logout,
 }: Props) {
-  const [compact, setCompact] = useState(false);
   const { workspace } = data;
   const toggle = (next: ActiveMenu) => setMenu(menu === next ? null : next);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -96,7 +95,7 @@ export function ConsoleNavigation({
         <div className="header-left">
           <button
             className="mobile-menu icon-button"
-            aria-label="Menu"
+            aria-label="Menu" aria-expanded={mobileNav} aria-controls="workspace-rail"
             onClick={() => setMobileNav(!mobileNav)}
           >
             <Menu size={20} />
@@ -239,28 +238,10 @@ export function ConsoleNavigation({
           </div>
         </div>
       </header>
-      {mobileNav && (
-        <button className="nav-shade" aria-label="Close menu" onClick={() => setMobileNav(false)} />
-      )}
-      <aside
-        aria-label="Console navigation"
-        className={`sidebar ${compact ? "compact" : ""} ${mobileNav ? "sidebar-open" : ""}`}
-      >
-        <div className="rail-brand">
-          <button aria-label="Dimarak home" onClick={() => navigate("overview")}>
-            <Logo small />
-          </button>
-          <button
-            className="fold"
-            aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
-            onClick={() => {
-              setCompact(!compact);
-              setMenu(null);
-            }}
-          >
-            <ChevronsLeft size={17} />
-          </button>
-        </div>
+      <Sidebar label="Console navigation" mobile={mobileNav}
+        close={() => {setMenu(null); setMobileNav(false);}}
+        onFold={() => setMenu(null)}
+        brand={<button aria-label="Dimarak home" onClick={() => navigate("overview")}><Logo small /></button>}>
         <div className="sidebar-head">
           <div className="workspace-control">
             <button
@@ -274,7 +255,7 @@ export function ConsoleNavigation({
               </span>
               <span>
                 <strong>{workspace.name}</strong>
-                <small>{workspace.role === "owner" ? "Workspace owner" : "Workspace member"}</small>
+                <small>{data.roles?.find(role=>role.id===workspace.role)?.name || "Workspace "+workspace.role}</small>
               </span>
               <ChevronsUpDown size={16} />
             </button>
@@ -357,21 +338,17 @@ export function ConsoleNavigation({
         )}
         <div className="sidebar-bottom">
           <button
-            title="Help & resources"
+            title="Help & resources" aria-current={view==="help"?"page":undefined}
             className={view === "help" ? "nav-item selected" : "nav-item"}
             onClick={() => navigate("help")}
           >
             <BookOpen size={18} /> Help & resources
           </button>
-          <div className="mode-block">
-            <span className="mode-dot" />
-            <div>
-              <strong>{mode === "demo" ? "Local development" : "Dimarak Cloud"}</strong>
-              <small>Workspace console</small>
-            </div>
-          </div>
+          <RailProfile name={account.name || account.email} detail={mode === "demo" ? "Local development" : account.email}>
+            <button aria-label="Sign out" title="Sign out" onClick={logout}><LogOut size={17}/></button>
+          </RailProfile>
         </div>
-      </aside>
+      </Sidebar>
     </>
   );
 }

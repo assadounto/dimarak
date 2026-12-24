@@ -245,7 +245,7 @@ export default function Launchpad() {
   const [revision, reload] = useReducer((n) => n + 1, 0);
   const owner = ["owner","admin"].includes(data?.workspace.role||"");
   const { modal, onClick, notice, actions } = useWorkflows(data?.plans, owner, refresh, reload, data?.agents ?? [],data?.workspace.platformOwner===true);
-  if(data?.assigned)return <ProductShell product="vpspad" items={{projects:"Assigned projects"}} page="projects" workspace={data.workspace} integrated mode="Assigned projects" refresh={refresh} onClick={onClick}>
+  if(data?.assigned)return <ProductShell product="vpspad" portal={session?.portal} items={{projects:"Assigned projects"}} page="projects" workspace={data.workspace} integrated mode="Assigned projects" refresh={refresh} onClick={onClick}>
     <Assigned projects={data.assigned} id={id} permissions={data.workspace.permissions||[]}/>
   </ProductShell>;
   return (
@@ -255,7 +255,7 @@ export default function Launchpad() {
       ) : (
         <>
           <ProductShell
-            product="vpspad"
+            product="vpspad" portal={session?.portal}
             items={items}
             page={page}
             workspace={data.workspace}
