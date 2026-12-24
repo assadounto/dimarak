@@ -468,9 +468,6 @@ body:has(.product-shell) :is(.badge.bounced, .badge.failed, .badge.complained, .
   .product-shell .actions {
     flex-wrap: wrap;
   }
-  .product-shell .heading h1 {
-    font-size: 25px;
-  }
   .product-shell .app-tile {
     padding: 10px;
   }
@@ -527,12 +524,6 @@ body:has(.product-shell) :is(.badge.bounced, .badge.failed, .badge.complained, .
   }
   .product-shell .app-ring {
     width: 55%;
-  }
-  .product-shell .bar small {
-    font-size: 8px;
-  }
-  .product-shell .history-body .series {
-    font-size: 9px;
   }
   .product-shell .feed-row .activity-dot {
     display: none;

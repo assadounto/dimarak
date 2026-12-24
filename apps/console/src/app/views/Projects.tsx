@@ -199,8 +199,10 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
         <button onClick={()=>{search("");filterBy("Due");go(1)}}>Follow-ups due<b>{m.due}</b></button>
         <div>Confirmed receipts<b>{list?.payments.map(money).join(" · ")||"None yet"}</b></div>
       </div>}
-      {staff&&list&&<PaystackSettings config={list.checkout} refresh={update}/>}
-      {staff&&list?.owner&&<Methods methods={list.methods} save={submit}/>}
+      {staff&&list&&<div className="cp-details">
+        <PaystackSettings config={list.checkout} refresh={update}/>
+        {list.owner&&<Methods methods={list.methods} save={submit}/>}
+      </div>}
       {!staff&&<details className="cp-box"><summary>Have a guest enquiry code?</summary>
         <form onSubmit={e=>void submit(fields(e))}><p>Sign in with the address you used on your enquiry. A Dimarak team member can provide a single-use invitation code.</p>
           <label>Invitation code<input required name="code" autoComplete="off" maxLength={100}/></label><button>Connect enquiry</button>

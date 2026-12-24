@@ -1,3 +1,4 @@
+import { LabeledRows } from "./Panel";
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { Grid2X2, ChevronDown } from "lucide-react";
 import type { Workspace, Navigation, Session, Product } from "../types/dashboard";
@@ -187,7 +188,7 @@ export function Heading({
 export function Table({ columns, children }: { columns: string[]; children: ReactNode }) {
   return (
     <div className="table-wrap relative overflow-x-auto">
-      <table className="table">
+      <table role="table" className="table responsive-table">
         <thead>
           <tr>
             {columns.map((c) => (
@@ -197,7 +198,7 @@ export function Table({ columns, children }: { columns: string[]; children: Reac
             ))}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        <tbody><LabeledRows columns={columns}>{children}</LabeledRows></tbody>
       </table>
     </div>
   );

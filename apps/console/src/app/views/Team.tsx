@@ -60,7 +60,7 @@ export function Team({
       <Panel
         title="Members"
         className="table-panel"
-        meta={<span className="small-note">{data.members.length} total · {data.members.filter(m=>m.role==='owner').length} owners</span>}
+        meta={<span className="small-note">{data.members.length} total · {data.members.filter(m=>m.role==='owner').length} {data.members.filter(m=>m.role==="owner").length===1?"owner":"owners"}</span>}
       >
         <DataTable columns={["Name", "Email address", "Role", "Joined",...(owner?["Access"]:[])]}>
           {data.members.map((member) => (
