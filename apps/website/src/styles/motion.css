@@ -180,3 +180,15 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
 .lost p{max-width:40ch}
 .lost .pill{background:#0756a5;border:none;cursor:pointer;font:inherit}
 .lost a:last-child{text-decoration:underline}
+
+.navigation-progress{
+ position:fixed;inset:0 0 auto;height:3px;z-index:1000;pointer-events:none;
+ transform-origin:left;opacity:0;
+ background:linear-gradient(90deg,#17cfff,#4cffe2 82%,#fff);
+ box-shadow:0 1px 8px #13cbffc9;
+}
+.navigation-progress:after{
+ content:"";position:absolute;right:0;top:0;height:100%;width:32px;
+ background:#eaffff;box-shadow:0 0 10px 2px #69fff1;border-radius:100%;
+}
+@media print{.navigation-progress{display:none}}

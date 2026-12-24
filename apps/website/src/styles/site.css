@@ -486,3 +486,25 @@ body:has(#footer.in-view) aside{display:none}
 .hero-links{flex-direction:column}
 .goal-list button{font-size:14px}
 }
+
+/* Keep the full illustration visible across cover and card sizes. */
+.cover:has(>img[src$=".svg"]){
+ background:radial-gradient(ellipse at 80% 55%,#609eff88,transparent 48%),linear-gradient(120deg,var(--tone),#232d96);
+}
+.cover:has(>img[src$=".svg"]):before{background:radial-gradient(ellipse at 8% 130%,var(--glow),transparent 56%)}
+.cover>img[src$=".svg"]{z-index:0;object-fit:contain;width:46%;height:81%;top:16%;right:4%;pointer-events:none}
+.cover:has(>img[src$=".svg"]) .wrap{position:relative}
+.cover:has(>img[src$=".svg"]) svg{display:none}
+.cover:has(>img[src$=".svg"]) h1{max-width:55%;font-size:clamp(44px,5.25vw,145px)}
+:is(.sv-case,.path-scene,.pd-photo,.stack,.phones,.sample-phone) img[src$=".svg"]{
+ object-fit:contain;background:radial-gradient(ellipse at 60% 30%,#f2fcff,#caddff);
+}
+.example:has(img[src$=".svg"]){background:linear-gradient(135deg,#385dcc,#201651);padding-top:clamp(230px,19vw,320px)}
+.example img[src$=".svg"]{object-fit:contain;top:42px;height:clamp(190px,16vw,280px)}
+.example:has(img[src$=".svg"]):before{background:linear-gradient(0deg,#08112ed9,transparent 65%)}
+@media(max-width:760px){
+ .cover:has(>img[src$=".svg"]){display:flex;flex-direction:column-reverse}
+ .cover:has(>img[src$=".svg"]) .wrap{padding:108px 0 0}
+ .cover:has(>img[src$=".svg"]) h1{max-width:none;font-size:clamp(41px,11vw,64px)}
+ .cover>img[src$=".svg"]{position:static;align-self:center;width:min(86%,390px);height:auto;margin:6px 0 18px}
+}

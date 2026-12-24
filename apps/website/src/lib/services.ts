@@ -5,9 +5,9 @@ export const services = {
     description: "Give customers a place to book, order or track progress. Bring the work behind each request into one view for your team.",
     tags: ["Customer portals", "Business dashboards", "API integrations"],
     examples: [
-      ["Bookings", "Fill a slot without a phone call", "booking", "Choose a time", "Reserve the slot", "Send confirmation", "Customers see available times. Staff can move a booking without updating a second calendar.", "I want customers to book online and my team to manage the schedule in one place."],
-      ["Stock", "Find stock across branches", "inventory", "Record a sale", "Update stock", "Flag low supply", "A store manager can check another branch before turning a customer away or ordering more stock.", "I want a dashboard that shows stock across branches and flags items to reorder."],
-      ["Repairs", "Keep customers up to date", "repair", "Log a repair", "Assign a technician", "Share progress", "A customer can follow a repair from drop-off to collection. Private technician notes stay with the team.", "I want a repair portal with customer updates and private notes for technicians."],
+      ["Bookings", "Fill a slot without a phone call", "art-booking.svg", "Choose a time", "Reserve the slot", "Send confirmation", "Customers see available times. Staff can move a booking without updating a second calendar.", "I want customers to book online and my team to manage the schedule in one place."],
+      ["Stock", "Find stock across branches", "art-stock.svg", "Record a sale", "Update stock", "Flag low supply", "A store manager can check another branch before turning a customer away or ordering more stock.", "I want a dashboard that shows stock across branches and flags items to reorder."],
+      ["Repairs", "Keep customers up to date", "repair.jpg", "Log a repair", "Assign a technician", "Share progress", "A customer can follow a repair from drop-off to collection. Private technician notes stay with the team.", "I want a repair portal with customer updates and private notes for technicians."],
     ],
     steps: [
       ["Map the work", "Walk through one real request. Identify where people copy data, wait for approval or lose track of changes."],
@@ -24,9 +24,9 @@ export const services = {
     description: "Turn a device idea into a prototype you can put on a workbench. We design the circuit, write the firmware and test how the two work together.",
     tags: ["Circuit boards", "Embedded software", "Prototype testing"],
     examples: [
-      ["Sensor", "Measure between site visits", "logger", "Wake the board", "Read the sensor", "Store a sample", "A battery-powered logger records temperature locally between visits, even where there’s no network.", "I want to prototype a battery-powered sensor that stores readings offline."],
-      ["Controls", "Make a device easier to use", "controls", "Press a button", "Read the input", "Show the mode", "A physical control panel gives operators a clear indication of the selected mode without needing a phone.", "I need a control board with physical buttons and clear status indicators."],
-      ["Prototype", "Test a board revision", "bench", "Power up", "Run test firmware", "Compare readings", "A test fixture checks the same signals on each prototype so engineers can compare board revisions.", "I want a repeatable bench test for our next circuit board revision."],
+      ["Sensor", "Measure between site visits", "logger.jpg", "Wake the board", "Read the sensor", "Store a sample", "A battery-powered logger records temperature locally between visits, even where there’s no network.", "I want to prototype a battery-powered sensor that stores readings offline."],
+      ["Controls", "Make a device easier to use", "controls.jpg", "Press a button", "Read the input", "Show the mode", "A physical control panel gives operators a clear indication of the selected mode without needing a phone.", "I need a control board with physical buttons and clear status indicators."],
+      ["Prototype", "Test a board revision", "bench.jpg", "Power up", "Run test firmware", "Compare readings", "A test fixture checks the same signals on each prototype so engineers can compare board revisions.", "I want a repeatable bench test for our next circuit board revision."],
     ],
     steps: [
       ["Define the constraints", "Agree on size, power source, operating conditions and the signals the device needs to read or control."],
@@ -43,9 +43,9 @@ export const services = {
     description: "Turn invoices, messages and documents into drafts your team can check. Decide which steps to automate and which decisions stay with people.",
     tags: ["Document extraction", "Draft replies", "Human review"],
     examples: [
-      ["Invoices", "Catch a mismatch before approval", "invoice", "Read the invoice", "Compare totals", "Flag a mismatch", "The invoice lists 24 units. The order lists 20. A reviewer sees both figures before anything is posted.", "I want to extract invoice details and flag differences against purchase orders for review."],
-      ["Support", "Draft a reply from your policies", "advisor", "Read the request", "Find the policy", "Draft a reply", "An agent compares a suggested answer with the returns policy, edits it and decides whether to send it.", "I want support staff to review draft replies based on our current policies."],
-      ["Requests", "Route incoming enquiries", "review", "Read the message", "Suggest a team", "Confirm routing", "A message mentioning both billing and repairs goes to a person for review instead of being assigned automatically.", "I want to sort incoming requests by team and send ambiguous cases to a reviewer."],
+      ["Invoices", "Catch a mismatch before approval", "art-invoice.svg", "Read the invoice", "Compare totals", "Flag a mismatch", "The invoice lists 24 units. The order lists 20. A reviewer sees both figures before anything is posted.", "I want to extract invoice details and flag differences against purchase orders for review."],
+      ["Support", "Draft a reply from your policies", "art-advisor.svg", "Read the request", "Find the policy", "Draft a reply", "An agent compares a suggested answer with the returns policy, edits it and decides whether to send it.", "I want support staff to review draft replies based on our current policies."],
+      ["Requests", "Route incoming enquiries", "art-routing.svg", "Read the message", "Suggest a team", "Confirm routing", "A message mentioning both billing and repairs goes to a person for review instead of being assigned automatically.", "I want to sort incoming requests by team and send ambiguous cases to a reviewer."],
     ],
     steps: [
       ["Choose one task", "Define a useful result and the mistakes that matter most. Start with anonymised examples and agree on data handling."],
@@ -62,9 +62,9 @@ export const services = {
     description: "Connect sensors and equipment to a dashboard. Give your team a clear view of changing conditions, missed readings and alerts across locations.",
     tags: ["Remote monitoring", "Equipment automation", "Alerts"],
     examples: [
-      ["Water", "Spot a falling tank level", "tank", "Read the level", "Compare the limit", "Notify the team", "A site manager can see the last reading and decide whether someone needs to visit the tank.", "I want to monitor water levels remotely and alert our site team when levels fall."],
-      ["Equipment", "Notice a silent machine", "pump", "Check the signal", "Detect a gap", "Request a check", "When a device stops reporting, its dashboard shows the last contact time instead of treating an old reading as current.", "I want to see which machines stopped reporting and when they last connected."],
-      ["Lighting", "Check lighting across sites", "lighting", "Set a schedule", "Check the state", "Report exceptions", "The facilities team sees where lights remain on after closing and can check whether a local override is active.", "I want scheduled lighting with local overrides and a dashboard for exceptions."],
+      ["Water", "Spot a falling tank level", "tank.jpg", "Read the level", "Compare the limit", "Notify the team", "A site manager can see the last reading and decide whether someone needs to visit the tank.", "I want to monitor water levels remotely and alert our site team when levels fall."],
+      ["Equipment", "Notice a silent machine", "pump.jpg", "Check the signal", "Detect a gap", "Request a check", "When a device stops reporting, its dashboard shows the last contact time instead of treating an old reading as current.", "I want to see which machines stopped reporting and when they last connected."],
+      ["Lighting", "Check lighting across sites", "lighting.jpg", "Set a schedule", "Check the state", "Report exceptions", "The facilities team sees where lights remain on after closing and can check whether a local override is active.", "I want scheduled lighting with local overrides and a dashboard for exceptions."],
     ],
     steps: [
       ["Survey the site", "Identify equipment, available power, network coverage and the people who should respond to alerts."],

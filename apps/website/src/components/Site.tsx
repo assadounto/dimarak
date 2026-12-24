@@ -16,14 +16,15 @@ function Brand() {
 }
 function Cover({ path }: { path: Exclude<Path, "/"> }) {
   const [label, title, text, image, links] = intros[path];
-  const originalWidth = {work:1200,desk:1200,advisor:879,planning:879,infrastructure:1400,review:879,bench:879}[image];
+  const coverWidths: Partial<Record<typeof image, number>> = { "work.jpg": 1200, "advisor.jpg": 879, "review.jpg": 879 };
+  const width = coverWidths[image];
   const [line, second] = title.split("<br>");
   return (
     <>
       <section className={"cover " + path.slice(1)}>
-        <img src={"/assets/" + image + ".jpg"} alt="" fetchPriority="high"
-          srcSet={`/assets/${image}-cover.webp 768w, /assets/${image}.jpg ${originalWidth}w`}
-          sizes="(max-width: 760px) 100vw, 64vw" />
+        <img src={"/assets/" + image} alt="" fetchPriority="high"
+          srcSet={width ? `/assets/${image.slice(0,-4)}-cover.webp 768w, /assets/${image} ${width}w` : undefined}
+          sizes={width ? "(max-width: 760px) 100vw, 64vw" : undefined} />
         <div className="wrap">
           <small>{label}</small>
           <h1>

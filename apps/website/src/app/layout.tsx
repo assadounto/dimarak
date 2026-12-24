@@ -1,3 +1,4 @@
+import { NavigationProgress } from "../components/NavigationProgress";
 import type { Metadata } from "next";
 import { business } from "../lib/trust";
 import { contact } from "../lib/content";
@@ -19,8 +20,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" style={{ backgroundColor: "#293fae" }}>
       <head>
+        {/* Avoid painting an empty shell before the static page has been parsed. */}
+        <link rel="expect" href="#page-ready" blocking="render" />
         <link rel="preload" href="/assets/quicksand.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body id="top">
@@ -34,7 +37,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               publisher:{"@id":"https://dimarak.com/#organization"}}
           ]
         })}}/>
+        <NavigationProgress />
         {children}
+        <span hidden id="page-ready" />
       </body>
     </html>
   );

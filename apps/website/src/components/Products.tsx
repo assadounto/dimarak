@@ -40,7 +40,7 @@ export function EmailProduct() {
           <Dashboard email/>
         </div>
         <div className="browser">
-          <img loading="lazy" src="/assets/review.jpg" alt="" />
+          <img loading="lazy" src="/assets/art-mail.svg" alt="" />
         </div>
         <svg className="icon" aria-hidden="true" viewBox="0 0 100 100">
           <rect x="12" y="27" width="76" height="52" rx="8" fill="#89e1ff"></rect>
@@ -83,7 +83,7 @@ export function LaunchProduct() {
             <Dashboard/>
           </div>
           <div className="browser">
-            <img loading="lazy" src="/assets/infrastructure.jpg" alt="" />
+            <img loading="lazy" src="/assets/art-deploy.svg" alt="" />
           </div>
           <svg className="icon" aria-hidden="true" viewBox="0 0 100 100">
             <rect x="13" y="12" width="74" height="23" rx="6" fill="#7060ff"></rect>
@@ -118,7 +118,7 @@ export function Devices() {
       </div>
       <div className="phones" aria-hidden="true">
         <div>
-          <img loading="lazy" src="/assets/planning.jpg" alt="" />
+          <img loading="lazy" src="/assets/art-mail.svg" alt="" />
           <small>Workspace</small>
           <strong>EmailPad</strong>Delivery activity
           <span>
@@ -135,7 +135,7 @@ export function Devices() {
           </span>
         </div>
         <div>
-          <img loading="lazy" src="/assets/infrastructure.jpg" alt="" />
+          <img loading="lazy" src="/assets/art-deploy.svg" alt="" />
           <small>Workspace</small>
           <strong>Launchpad</strong>Project overview
           <span>
@@ -152,7 +152,7 @@ export function Devices() {
           </span>
         </div>
         <div>
-          <img loading="lazy" src="/assets/electronics.jpg" alt="" />
+          <img loading="lazy" src="/assets/art-products.svg" alt="" />
           <small>Workspace</small>
           <strong>Dimarak</strong>Your apps
           <span>

@@ -103,7 +103,7 @@ export function ProductPage({ email }: { email: boolean }) {
       </div>
       <section className="wrap pd-tools">
         <div className="pd-photo">
-          <img src={email?"/assets/work.jpg":"/assets/desk.jpg"} loading="lazy" alt=""/>
+          <img src={email?"/assets/art-mail.svg":"/assets/art-deploy.svg"} loading="lazy" alt=""/>
           <span><Workflow/>{email?"Checkout → Receipt":"GitHub → VPS"}</span>
         </div>
         <div>

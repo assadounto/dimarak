@@ -245,7 +245,7 @@ export function Examples() {
                     tabIndex={-1}
                     onClick={() => open(i)}
                   >
-                    <img loading="lazy" src={"/assets/" + image + ".jpg"} alt="" />
+                    <img loading="lazy" src={"/assets/" + image} alt="" />
                     <span className="phone-body">
                       <small>{name}</small>
                       <b>{title}</b>
@@ -321,7 +321,7 @@ export function Examples() {
               </button>
             </div>
             <div className="example" id="example">
-              <img src={"/assets/" + image + ".jpg"} alt="" />
+              <img src={"/assets/" + image} alt="" />
               <div className="case-content" inert={workflow}>
                 <small>{name}</small>
                 <h3>{title}</h3>

@@ -44,7 +44,7 @@ export function ServicePage({ slug }: { slug: Service }) {
           {service.examples.map(([name],i)=><button key={name} aria-pressed={index===i} onClick={()=>choose(i)}>{name}</button>)}
         </div>
         <div className="sv-case" aria-live="polite" aria-atomic="true">
-          <img key={image} loading="lazy" src={"/assets/"+image+".jpg"} alt=""/>
+          <img key={image} loading="lazy" src={"/assets/"+image} alt=""/>
           <div>
             <h3>{title}</h3>
             <p>{description}</p>

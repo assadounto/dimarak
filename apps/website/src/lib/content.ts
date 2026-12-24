@@ -39,7 +39,7 @@ export const intros = {
     "Our products",
     "Tools for<br>developers",
     "Send email from your domain and deploy apps to your own server with one Dimarak account.",
-    "desk",
+    "art-products.svg",
     [
       ["EmailPad", "#emailpad"],
       ["VPS Launchpad", "#vpspad"],
@@ -50,7 +50,7 @@ export const intros = {
     "For businesses",
     "Engineering<br>for your business",
     "Explore software, electronics, AI and connected systems. Bring us an early idea or a system your team already uses.",
-    "bench",
+    "art-services.svg",
     [
       ["Our services", "#expertise"],
       ["How we work", "#process"],
@@ -61,7 +61,7 @@ export const intros = {
     "Developer guides",
     "Build with<br>Dimarak",
     "Set up transactional email, connect a server and troubleshoot your first deployment.",
-    "infrastructure",
+    "art-developers.svg",
     [
       ["Email setup", "#guide-emailpad"],
       ["Email API", "#email-api"],
@@ -72,18 +72,18 @@ export const intros = {
   "/pricing": [
     "Pricing & enquiries","Find the right<br>starting point",
     "We haven’t published fixed rates yet. Choose a product or service and tell us what you need so we can discuss pricing with you.",
-    "planning",[["Products","#tools"],["Projects","#projects"],["Enterprise","#enterprise"]],
+    "art-pricing.svg",[["Products","#tools"],["Projects","#projects"],["Enterprise","#enterprise"]],
   ],
   "/portfolio": [
     "Selected work","Our portfolio",
     "See how we’ve approached different challenges, from everyday shopping to connecting communities across borders.",
-    "work",[["Case studies","#work"],["Our services","/services"],["Discuss a project","/contact#brief"]],
+    "work.jpg",[["Case studies","#work"],["Our services","/services"],["Discuss a project","/contact#brief"]],
   ],
   "/about": [
     "About Dimarak",
     "From circuits<br>to software",
     "We build the software people use, the electronics behind it and the tools developers use to keep it running.",
-    "review",
+    "review.jpg",
     [
       ["Our work", "#work"],
       ["How we build", "#process"],
@@ -94,7 +94,7 @@ export const intros = {
     "Contact Dimarak",
     "Let’s talk",
     "Tell us what you want to build, ask about a product or get help with an existing setup.",
-    "advisor",
+    "advisor.jpg",
     [
       ["Send an enquiry", "#brief"],
       ["Other enquiries", "#topics"],
@@ -127,7 +127,7 @@ export const scenarios = [
     "software",
     "/products/emailpad",
     "Explore EmailPad",
-    "inventory",
+    "inventory.jpg",
     "I want to sync stock across my shop and website.",
   ],
   [
@@ -139,7 +139,7 @@ export const scenarios = [
     "ai",
     "/services/ai",
     "Explore AI services",
-    "advisor",
+    "art-advisor.svg",
     "I want to help my team review and answer returns requests.",
   ],
   [
@@ -151,7 +151,7 @@ export const scenarios = [
     "scale",
     "/services/software",
     "Explore dashboards",
-    "data",
+    "art-sales.svg",
     "I want a live sales dashboard for all our locations.",
   ],
   [
@@ -163,7 +163,7 @@ export const scenarios = [
     "automation",
     "/services/connected",
     "Explore connected systems",
-    "farm",
+    "farm.jpg",
     "I want to control irrigation using soil sensors and a phone.",
   ],
   [
@@ -175,7 +175,7 @@ export const scenarios = [
     "electronics",
     "/services/connected",
     "Explore connected systems",
-    "sensor",
+    "sensor.jpg",
     "I want leak alerts that tell our maintenance team exactly where to go.",
   ],
   [
@@ -187,7 +187,7 @@ export const scenarios = [
     "software",
     "/products/emailpad",
     "Explore EmailPad",
-    "booking",
+    "art-booking.svg",
     "I want a booking system that offers cancelled slots to my waiting list.",
   ],
   [
@@ -199,7 +199,7 @@ export const scenarios = [
     "electronics",
     "/services/connected",
     "Explore connected systems",
-    "logger",
+    "logger.jpg",
     "I want to monitor freezer temperatures and get alerts when limits are exceeded.",
   ],
   [
@@ -211,7 +211,7 @@ export const scenarios = [
     "ai",
     "/services/ai",
     "Explore AI services",
-    "invoice",
+    "art-invoice.svg",
     "I want to extract invoice details and flag duplicates for review.",
   ],
   [
@@ -223,7 +223,7 @@ export const scenarios = [
     "scale",
     "/products/vpspad",
     "Explore VPS Launchpad",
-    "infrastructure",
+    "art-deploy.svg",
     "I want a reliable way to deploy from GitHub to our VPS.",
   ],
   [
@@ -235,7 +235,7 @@ export const scenarios = [
     "automation",
     "/services/connected",
     "Explore connected systems",
-    "pump",
+    "pump.jpg",
     "I want to track equipment downtime and report the causes by shift.",
   ],
 ] as const;
