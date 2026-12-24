@@ -44,7 +44,11 @@ test('dashboard and API send, idempotency, suppression and key revocation', asyn
   assert.doesNotMatch(policy, /unsafe-inline/);
   const html = await home.text();
   assert.match(html,/EmailPad/);
-  const chunk = html.match(/src="(\/_next\/static\/chunks\/app\/page-[^"]+\.js)"/);
+  assert.match(html,/href="\/dashboard"/);
+  const dashboard = await fetch(url+"/dashboard");
+  assert.equal(dashboard.status,200);
+  assert.match(dashboard.headers.get("x-robots-tag"),/noindex/);
+  const chunk = (await dashboard.text()).match(/src="(\/_next\/static\/chunks\/app\/page-[^"]+\.js)"/);
   assert.ok(chunk);
   assert.equal((await fetch(url+chunk[1])).status,200);
   const key=await (await post('/api/keys',{name:'Test'})).json();

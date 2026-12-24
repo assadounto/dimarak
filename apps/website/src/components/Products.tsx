@@ -31,7 +31,7 @@ export function EmailProduct() {
           <li>Complaint events</li>
           <li>Suppression list</li>
         </ul>
-        <a className="pill" href="/products/emailpad">
+        <a className="pill" href="https://emailpad.dimarak.com/">
           Explore EmailPad →
         </a>
       </div>
@@ -74,7 +74,7 @@ export function LaunchProduct() {
             <li>Project import</li>
             <li>Manual deploys</li>
           </ul>
-          <a className="pill" href="/products/vpspad">
+          <a className="pill" href="https://vps.dimarak.com/">
           Explore VPS Launchpad →
           </a>
         </div>

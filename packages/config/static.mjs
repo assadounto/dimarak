@@ -13,6 +13,7 @@ const types = {
   ".woff2": "font/woff2",
   ".ttf": "font/ttf",
   ".svg": "image/svg+xml",
+  ".xml": "application/xml; charset=utf-8",
   ".txt": "text/plain",
 };
 // App Router embeds hydration data in inline scripts. Only trust the exact
@@ -59,6 +60,20 @@ export function warmPublicFiles() {
       representations.set(key, { content, etag });
     }
   }
+}
+
+// Public marketing routes share the product server with private APIs.
+export function serveProduct(req, res, path) {
+  if (path === "/dashboard" || path === "/dashboard/") {
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    return serve(req, res, "/dashboard", "no-store");
+  }
+  const asset = /^\/product-[a-f0-9]{12}\.(css|js)$/.test(path);
+  const page = ["/", "/robots.txt", "/sitemap.xml"].includes(path);
+  const cache = asset ? "public, max-age=31536000, immutable" :
+    path === "/body.woff2" ? "public, max-age=86400" :
+    page && !req.url.includes("?") ? "public, max-age=60" : undefined;
+  return serve(req, res, path, cache);
 }
 
 export function serve(req, res, path, cacheControl) {

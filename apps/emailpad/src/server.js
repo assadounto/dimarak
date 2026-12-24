@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { serve } from '../web-dist/static.mjs';
+import { serveProduct } from '../web-dist/static.mjs';
 import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { resolveTxt } from 'node:dns/promises';
 import { openStore, now, hash, LEGACY } from './store.js';
@@ -118,9 +118,9 @@ const server = createServer(async (req, res) => {
     if(platform.enabled && method==='GET' && path==='/sso/consume') {
       const code=url.searchParams.get('code');
       const valid=typeof code==='string'&&await platform.consume(code,res);
-      res.writeHead(303,{Location:valid?'/':platform.portal,'Cache-Control':'no-store'});return res.end();
+      res.writeHead(303,{Location:valid?'/dashboard':platform.portal,'Cache-Control':'no-store'});return res.end();
     }
-    if (serve(req,res,path)) return;
+    if (serveProduct(req,res,path)) return;
     if (path === '/api/session' && method === 'GET') {
       const access=platform.enabled?await platform.context(req):null;
       return json(res,200,{authenticated:platform.enabled?Boolean(access):isAdmin(req),mode,integrated:platform.enabled,portal:platform.portal,workspace:access});

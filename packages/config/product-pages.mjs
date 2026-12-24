@@ -1,0 +1,158 @@
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+
+const email = {
+  name: "EmailPad", slug: "emailpad", host: "emailpad", guide: "email-api",
+  title: "EmailPad – Transactional Email API & Delivery Tracking",
+  description: "Send receipts, password resets and account alerts from your own domain. Use EmailPad’s transactional email API to trace deliveries, bounces and complaints.",
+  category: "Transactional email API", headline: "Send the email.<br><em>See what happened.</em>",
+  intro: "Send receipts, reset links and alerts from your app. Follow each message from your API request to the receiving mail server.",
+  prompt: "Try a delivery", guideText: "API reference", label: "Message activity",
+  item: "Order receipt #1042", detail: "orders@studio.example", sample: "Delivery example",
+  steps: [
+    ["Verify", "Domain verified", "EmailPad checks your DNS records so your app can send from studio.example.", "DKIM verified"],
+    ["Send", "Message accepted", "Your checkout calls POST /v1/emails. EmailPad accepts the request and returns a message ID.", "Accepted"],
+    ["Trace", "Delivery confirmed", "The receiving server accepted the receipt. If delivery fails, open the message to inspect the bounce.", "Delivered"]
+  ],
+  heading: "Answer “Did my email go through?”",
+  features: [
+    ["domain","Send from your domain","Add the DNS records EmailPad gives you, then check verification before sending your first message."],
+    ["code","Connect your application","Create an API key for your workspace and send transactional email from your backend."],
+    ["pulse","Investigate failed sends","Find a message in Activity and check its delivery events. Review permanent bounces and complaints in Suppressions."]
+  ],
+  faq: [
+    ["Do I need a domain?","Yes, to send from your own address you’ll need access to its DNS records. The dashboard shows the verification records to add."],
+    ["Does delivered mean the email was opened?","Delivered means the receiving mail server accepted the message. It doesn’t confirm inbox placement or that the recipient opened it."],
+    ["Where do I find my API key?","Open EmailPad in your Dimarak workspace and choose API keys. Create a key and store it on your server, away from browser code."]
+  ],
+  cta: "Send your first receipt", cross:"VPS Launchpad", other:"vps"
+};
+const vps = {
+  name: "VPS Launchpad", slug: "vpspad", host: "vps", guide: "guide-vpspad",
+  title: "VPS Launchpad – Deploy from GitHub to Your Own VPS",
+  description: "Deploy applications from GitHub to your own virtual private server. Connect domains, inspect build logs and manage releases with VPS Launchpad by Dimarak.",
+  category: "GitHub to VPS deployment", headline: "From commit<br>to <em>your own VPS.</em>",
+  intro: "Connect a GitHub repository, build on your server and publish to your domain. Follow each release from one dashboard.",
+  prompt: "Try a deployment", guideText: "Setup guide", label: "Deployment pipeline",
+  item: "studio / booking", detail: "main · a71f2c9", sample: "Release example",
+  steps: [
+    ["Connect","Source connected","Choose your GitHub repository and branch, then select the server that will run the app.","Connected"],
+    ["Build","Build completed","Follow the build logs on your VPS. Check any errors before sending traffic to a new version.","Built"],
+    ["Deploy","Release is live","The health check passed. Open the app at booking.example and review the deployment history.","Live"]
+  ],
+  heading: "Keep your infrastructure in your hands.",
+  features: [
+    ["branch","Choose your source","Connect GitHub, select a branch and check the revision you’re about to deploy."],
+    ["server","Use your existing VPS","Connect a supported server, configure the build and set the environment variables your application needs."],
+    ["pulse","Follow each release","Watch deployment logs, check the app’s health and review past releases when something changes."]
+  ],
+  faq: [
+    ["Does this include a server?","You bring a VPS you control. Launchpad connects to that server so you can deploy and manage projects from your Dimarak workspace."],
+    ["Can I use my own domain?","Yes. Add your domain to the project, point its DNS records to your server and check the routing status in Launchpad."],
+    ["Where can I see a failed build?","Open your project and choose Deployments. Select the release to review its build output and identify the step that failed."]
+  ],
+  cta: "Deploy your first project", cross:"EmailPad", other:"emailpad"
+};
+
+const icons = {
+  mail:'<rect x="2" y="4" width="20" height="16" rx="4"/><path d="m3 6 9 7 9-7"/>',
+  rocket:'<path d="M9 16 3 15l4-4h3c3-5 7-8 12-9-1 6-3 9-9 12v3l-4 4zM6 18l-3 3"/><circle cx="16" cy="8" r="1.6"/>',
+  branch:'<path d="M6 3v13m0-2c0-5 12-1 12-7"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/>',
+  server:'<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h1M6 17.5h1"/>',
+  pulse:'<path d="M2 12h5l3-9 4 18 3-9h5"/>',
+  code:'<path d="m6 7-5 5 5 5M18 7l5 5-5 5M15 3l-6 18"/>',
+  domain:'<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/>',
+  check:'<path d="m5 12 4 4L19 6"/>',
+  play:'<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/>',
+};
+const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[key]}</svg>`;
+
+function preview(p) {
+  const mail = p === email;
+  const visual = mail ? `<div class="letter"><div><b>Studio</b><span>Receipt</span></div>
+    <strong>Thanks for your order.</strong><div><span>Workshop pass × 1</span><b>GHS 240</b></div>
+    <div class="total"><b>Total paid</b><b>GHS 240</b></div></div>` :
+    `<div class="logs"><div><i></i><i></i><i></i> build.log</div>
+    <code><b>$</b> npm run build<br><b>✓</b> Compiled successfully<br><b>✓</b> Health check passed<br><b>↳</b> https://booking.example</code></div>`;
+  const examples = mail ? [
+    ["Sender domain","studio.example","DKIM","Verified","Sending","Enabled"],
+    ["Email API","POST /v1/emails","Subject","Order #1042","Response","202 Accepted"]
+  ].map(([label,name,a,b,c,d])=>`<div class="letter"><div><b>${label}</b></div><strong>${name}</strong><div><span>${a}</span><b>${b}</b></div><div class="total"><b>${c}</b><b>${d}</b></div></div>`) : [
+    ["source","Repository: studio/booking","Branch: main","Commit: a71f2c9","Server connected"],
+    ["build","npm ci","Dependencies installed","npm run build","Compiled successfully"]
+  ].map(([name,...lines])=>`<div class="logs"><div><i></i><i></i><i></i> ${name}.log</div><code>${lines.map(line=>"<b>&gt;</b> "+line).join("<br>")}</code></div>`);
+  return `<div class="stage" id="preview">
+    <div class="panel">
+      <div class="bar">${icon(mail?"mail":"rocket")}${p.label}<span>Demo</span></div>
+      <div class="panel-body">
+        <div class="subject"><div><b>${p.item}</b><small>${p.detail}</small></div><span class="badge">${icon("check")}<span id="status">${p.steps[2][3]}</span></span></div>
+        <div class="frames">${[...examples,visual].map((view,i)=>`<div id="view-${i}" aria-hidden="${i!==2}">${view}</div>`).join("")}</div>
+        <div class="track" role="group" aria-label="${p.sample} steps">${p.steps.map(([label,title,desc,status],i)=>`<button data-status="${status}" aria-pressed="${i===2}" aria-controls="step-${i}"><span>${icon("check")}</span>${label}</button>`).join("")}</div>
+      </div>
+    </div>
+    <div class="note" aria-live="polite">${p.steps.map(([,title,desc],i)=>`<div id="step-${i}" ${i!==2?"hidden":""}><strong>${title}</strong><p>${desc}</p></div>`).join("")}</div>
+  </div>`;
+}
+
+export function productPage(app, output) {
+  const p = app === "emailpad" ? email : vps;
+  const url = "https://" + p.host + ".dimarak.com/";
+  const main = "https://dimarak.com";
+  const login = "https://apps.dimarak.com/?open=" + p.slug;
+  const guide = main + "/developers#" + p.guide;
+  const title = p.title + " | Dimarak";
+  const image = main + "/assets/" + (p === email ? "work" : "infrastructure") + ".jpg";
+  const brand = `<a class="brand" href="/">${icon(p === email?"mail":"rocket")}${p.name}</a>`;
+  const schema = {
+    "@context":"https://schema.org", "@type":"WebApplication", name:p.name,
+    url, description:p.description, applicationCategory:"DeveloperApplication", operatingSystem:"Web",
+    publisher:{"@type":"Organization", name:"Dimarak", url:main+"/"},
+    featureList:p.features.map(([,name])=>name)
+  };
+  // Preserve the complete exported application at a stable, private dashboard URL.
+  if (readFileSync(output+"index.html","utf8").includes("self.__next_f")) {
+    renameSync(output+"index.html",output+"dashboard.html");
+  } else if (!readFileSync(output+"dashboard.html","utf8").includes("self.__next_f")) {
+    throw new Error("Missing dashboard export");
+  }
+  const asset = ext => {
+    const data=readFileSync(new URL("./product."+ext,import.meta.url));
+    const name="product-"+createHash("sha256").update(data).digest("hex").slice(0,12)+"."+ext;
+    writeFileSync(output+name,data);
+    return "/"+name;
+  };
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${title}</title><meta name="description" content="${p.description}">
+  <link rel="canonical" href="${url}"><link rel="icon" href="/favicon.ico">
+  <meta property="og:title" content="${p.title}"><meta property="og:type" content="website">
+  <meta property="og:site_name" content="${p.name}"><meta property="og:url" content="${url}">
+  <meta property="og:description" content="${p.description}"><meta property="og:image" content="${image}">
+  <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${p.title}">
+  <meta name="twitter:description" content="${p.description}"><meta name="twitter:image" content="${image}">
+  <meta name="theme-color" content="${p===email?'#f5fbfa':'#0b1024'}">
+  <link rel="preload" as="font" type="font/woff2" href="/body.woff2" crossorigin>
+  <link rel="stylesheet" href="${asset("css")}"><script defer src="${asset("js")}"></script>
+  <script type="application/ld+json">${JSON.stringify(schema)}</script>
+  </head><body class="${app}">
+  <header class="wrap">${brand}<nav><a href="#features">Features</a><a href="${guide}">${p.guideText}</a><a href="#questions">FAQ</a></nav>
+  <a class="dash" href="/dashboard">Dashboard ↗</a></header>
+  <main><div class="wrap hero"><div class="copy">
+  <a class="by" href="${main}/">Dimarak</a><span class="category"> / &nbsp; ${p.category}</span>
+  <h1>${p.headline}</h1><p>${p.intro}</p>
+  <div class="actions"><a class="primary" href="${login}">Get started <span>→</span></a>
+  <a id="try" href="#preview">${icon("play")}${p.prompt}</a></div>
+  <small>Already connected? <a href="/dashboard">Open your dashboard ↗</a></small></div>
+  ${preview(p)}</div>
+  <section id="features"><div class="wrap"><span class="eyebrow">How it works</span><h2>${p.heading}</h2>
+  <div class="features">${p.features.map(([key,name,desc])=>`<article>${icon(key)}<h3>${name}</h3><p>${desc}</p></article>`).join("")}</div>
+  <a class="more" href="${main}/products/${p.slug}">Explore the full ${p.name} walkthrough →</a></div></section>
+  <section class="wrap questions" id="questions"><div><span class="eyebrow">FAQ</span><h2>Before you start</h2></div>
+  <div>${p.faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div></section>
+  <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div></main>
+  <footer class="wrap">${brand}<a href="${guide}">${p.guideText}</a><a href="https://${p.other}.dimarak.com/">${p.cross} ↗</a><a href="${main}/pricing">Pricing</a><a href="${main}/contact">Support</a><a href="${main}/privacy">Privacy</a><a href="${main}/terms">Terms</a><a href="${main}/">Dimarak ↗</a></footer>
+  </body></html>`;
+  writeFileSync(output+"index.html",html);
+  writeFileSync(output+"robots.txt","User-agent: *\nAllow: /\nSitemap: "+url+"sitemap.xml\n");
+  writeFileSync(output+"sitemap.xml",`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url}</loc></url></urlset>`);
+}

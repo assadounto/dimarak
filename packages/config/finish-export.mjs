@@ -8,14 +8,22 @@ copyFileSync("packages/config/static.mjs", output + "static.mjs");
 copyFileSync("packages/ui/favicon.ico", output + "favicon.ico");
 
 if (app !== "website") {
+  const { productPage } = await import("./product-pages.mjs");
+  productPage(app, output);
   for (const file of ["body.woff2", "rocket.svg"]) {
     copyFileSync("packages/ui/brand/" + file, output + file);
   }
 }
 
 if (app === "website") {
+  const { lightPages } = await import("./light-pages.mjs");
+  await lightPages(output);
+}
+
+{
   // Precompress static responses once. Keep originals for clients requesting identity.
   for (const file of readdirSync(output, { recursive: true })) {
+    if (app !== "website" && file !== "index.html" && !file.startsWith("product-")) continue;
     if (!/\.(html|js|css|svg)$/.test(file)) continue;
     const content = readFileSync(output + file);
     if (content.length < 512) continue;

@@ -16,8 +16,8 @@ export function Portfolio(){
     <section className="wrap block work-own">
       <small>Our own products</small>
       <div className="work-pair">
-        <a href="/products/emailpad"><Mail/><div><h3>EmailPad ↗</h3><p>Send customer emails from your app and trace delivery events.</p></div></a>
-        <a href="/products/vpspad"><Server/><div><h3>VPS Launchpad ↗</h3><p>Deploy from GitHub and manage applications on your own server.</p></div></a>
+        <a href="https://emailpad.dimarak.com/"><Mail/><div><h3>EmailPad ↗</h3><p>Send customer emails from your app and trace delivery events.</p></div></a>
+        <a href="https://vps.dimarak.com/"><Server/><div><h3>VPS Launchpad ↗</h3><p>Deploy from GitHub and manage applications on your own server.</p></div></a>
       </div>
     </section>
   </>;

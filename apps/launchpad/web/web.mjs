@@ -3,7 +3,7 @@ import {monitor} from './monitor.mjs';
 import {policies} from './policy.mjs';
 import { automation,buildProfile,rollbackCommit,promotionCandidates } from './releases.mjs';
 import { providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
-import { serve } from '../web-dist/static.mjs';
+import { serveProduct } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -187,11 +187,11 @@ const server = createServer(async (req, res) => {
       return res.end(readFileSync(new URL('../server/vps-agent.py', import.meta.url)));
     }
     if (req.method === 'GET' && path === '/github/installed') {
-      res.writeHead(303,{Location:'/#github','Cache-Control':'no-store'}); return res.end();
+      res.writeHead(303,{Location:'/dashboard#github','Cache-Control':'no-store'}); return res.end();
     }
     if (req.method === 'GET' && ['/github/callback','/github/registered'].includes(path)) {
       const workspace = await access(req), query = new URL(req.url, origin).searchParams;
-      let location = '/#github';
+      let location = '/dashboard#github';
       try {
         const manager=['owner','admin'].includes(workspace?.role);
         if(!workspace||(!manager&&(path!=='/github/callback'||!workspace.permissions?.includes('authorize'))))throw Error('Access denied.');
@@ -205,11 +205,11 @@ const server = createServer(async (req, res) => {
         } else {
           const project=await projectGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'),authorize)||
             await stackGit.authorize(workspace.workspaceId,sessionKey(req),query.get('state'),query.get('code'),authorize);
-          if(project)location=project;
+          if(project)location=project.startsWith('/#') ? '/dashboard'+project.slice(1) : project;
           else if(manager)await github.complete(workspace.workspaceId,query.get('state'),query.get('code'),sessionKey(req));
         }
       } catch {
-        location = '/?github=' + (path === '/github/registered' ? 'registration' : 'authorization') + '#github';
+        location = '/dashboard?github=' + (path === '/github/registered' ? 'registration' : 'authorization') + '#github';
       }
       res.writeHead(303,{Location:location,'Cache-Control':'no-store'});return res.end();
     }
@@ -261,10 +261,10 @@ const server = createServer(async (req, res) => {
         sessions.set(key, { grant: grant.grant, expires: Date.parse(grant.expiresAt) });
         res.setHeader('Set-Cookie', `${cookieName}=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200${env.COOKIE_SECURE === 'true' ? '; Secure' : ''}`);
       }
-      res.writeHead(303, { Location: grant ? '/' : portal, 'Cache-Control': 'no-store' });
+      res.writeHead(303, { Location: grant ? '/dashboard' : portal, 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (serve(req,res,path)) return;
+    if (serveProduct(req,res,path)) return;
     if (!path.startsWith('/api/')) return json(res, 404, { error: 'Not found.' });
     const workspace = await access(req);
     if (req.method === 'GET' && path === '/api/session') return json(res, 200, { authenticated: Boolean(workspace), workspace, portal });

@@ -68,8 +68,8 @@ function Cover({ path }: { path: Exclude<Path, "/"> }) {
 }
 const groups = {
   Products: [
-    ["EmailPad", "/products/emailpad"],
-    ["VPS Launchpad", "/products/vpspad"],
+    ["EmailPad", "https://emailpad.dimarak.com/"],
+    ["VPS Launchpad", "https://vps.dimarak.com/"],
     ["Dimarak Apps ↗", consoleUrl],
     ["Try the demos", "/#products"],
   ],

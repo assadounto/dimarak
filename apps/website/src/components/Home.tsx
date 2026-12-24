@@ -19,7 +19,7 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
  const [step,show]=useState(-1);
  const steps=email?mailSteps:deploySteps;
  const title=email?"EmailPad":"VPS Launchpad",Icon=email?Mail:Server;
- const url="/products/"+(email?"emailpad":"vpspad");
+ const url=email?"https://emailpad.dimarak.com/":"https://vps.dimarak.com/";
  return <article className={"tour "+(email?"delivery":"release")}>
    <div className="demo-window">
      <div className="frame" style={{visibility:step>=0?"hidden":"visible"}}>{children}</div>
@@ -85,7 +85,7 @@ export function DeveloperLinks(){
   <div className="guide-list">{[
    {Icon:GitBranch,text:"Deploy a GitHub repository",url:"/developers#guide-vpspad"},
    {Icon:Globe,text:"Verify a sending domain",url:"/developers#guide-emailpad"},
-   {Icon:Send,text:"Send transactional email",url:"/products/emailpad"},
+   {Icon:Send,text:"Send transactional email",url:"https://emailpad.dimarak.com/"},
    {Icon:Terminal,text:"Troubleshoot a deployment",url:"/developers#help"}
   ].map(({Icon,text,url})=><a key={text} href={url}><Icon/>{text}<ArrowUpRight/></a>)}</div>
  </div></section>

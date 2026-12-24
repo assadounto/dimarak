@@ -5,7 +5,7 @@ import "../../../../packages/ui/console-shell.css";
 import "../../../../packages/ui/console-overview.css";
 import "../../../../packages/ui/shell.css";
 
-export const metadata: Metadata = { title: "EmailPad | Dimarak" };
+export const metadata: Metadata = { robots: { index: false, follow: false }, title: "EmailPad | Dimarak" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

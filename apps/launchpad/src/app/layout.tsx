@@ -7,7 +7,7 @@ import "../../../../packages/ui/shell.css";
 
 import "../styles/project.css";
 
-export const metadata: Metadata = { title: "VPS Launchpad | Dimarak" };
+export const metadata: Metadata = { robots: { index: false, follow: false }, title: "VPS Launchpad | Dimarak" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
