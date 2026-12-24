@@ -47,7 +47,21 @@ function preferredEncoding(header = "") {
     .sort((a,b) => quality(b) - quality(a))[0];
 }
 
-export function serve(req, res, path) {
+// Only the public website opts in. Its exported files are immutable for the
+// lifetime of the container. Keep other services on their existing policy.
+const representations = new Map();
+export function warmPublicFiles() {
+  for (const {url, compressed} of files.values()) {
+    for (const suffix of compressed ? ["", ".br", ".gz"] : [""]) {
+      const key = url.href + suffix;
+      const content = readFileSync(new URL(key));
+      const etag = '"' + createHash("sha256").update(content).digest("base64url") + '"';
+      representations.set(key, { content, etag });
+    }
+  }
+}
+
+export function serve(req, res, path, cacheControl) {
   if (!["GET", "HEAD"].includes(req.method) || !files.has(path)) return false;
   const { url, type, hashes, compressed } = files.get(path);
   const policy = res.getHeader("Content-Security-Policy");
@@ -56,15 +70,25 @@ export function serve(req, res, path) {
   }
   const encoding = compressed && preferredEncoding(req.headers["accept-encoding"]);
   const suffix = encoding === "br" ? ".br" : encoding === "gzip" ? ".gz" : "";
-  const content = readFileSync(suffix ? new URL(url.href + suffix) : url);
+  const cached = representations.get(url.href + suffix);
+  const content = cached?.content ?? readFileSync(suffix ? new URL(url.href + suffix) : url);
+  const cache = cacheControl ?? (path.startsWith("/_next/static/")
+    ? "public, max-age=31536000, immutable" : "no-store");
+  if (cached && cache !== "no-store") {
+    res.setHeader("ETag", cached.etag);
+    const tags = req.headers["if-none-match"]?.split(",") ?? [];
+    if (tags.some(tag => tag.trim() === "*" || tag.trim().replace(/^W\//, "") === cached.etag)) {
+      res.writeHead(304, { "Cache-Control": cache, ...(compressed && { Vary: "Accept-Encoding" }) });
+      res.end();
+      return true;
+    }
+  }
   res.writeHead(200, {
     "Content-Type": type,
     ...(compressed && { Vary: "Accept-Encoding" }),
     ...(suffix && { "Content-Encoding": encoding }),
     "Content-Length": content.length,
-    "Cache-Control": path.startsWith("/_next/static/")
-      ? "public, max-age=31536000, immutable"
-      : "no-store",
+    "Cache-Control": cache,
   });
   res.end(req.method === "HEAD" ? undefined : content);
   return true;

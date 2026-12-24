@@ -136,28 +136,22 @@ function Header({path}:{path:SitePath}){
 }
 export function Site({ path, children, cover = true }: { path: SitePath; cover?: boolean; children: ReactNode }) {
   const footer = useRef<HTMLElement>(null);
-  const [up, setUp] = useState(false);
+  const topLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     const watch = new IntersectionObserver(
       ([entry]) => entry.target.classList.toggle("in-view", entry.isIntersecting),
       { rootMargin: "0px 0px -90px" },
     );
     if (footer.current) watch.observe(footer.current);
-    const motion=matchMedia("(prefers-reduced-motion: reduce)");
-    const appear = new IntersectionObserver(entries=>{
-      for(const entry of entries)if(entry.isIntersecting){
-        if(!motion.matches)entry.target.classList.add("arrived");
-        appear.unobserve(entry.target);
-      }
-    },{rootMargin:"0px 0px -20px"});
-    document.querySelectorAll("main :is(.steps article,.sv-card,.offer,.service-cards>a,.road-line>div,.sv-feature,.pd-feature,.work-own>a,.signal-board,.guide-list a,.dev-console)").forEach(el=>appear.observe(el));
-    const scroll = () => setUp(scrollY >= 500);
-    scroll();
-    window.addEventListener("scroll", scroll, { passive: true });
+    const back = topLink.current;
+    const header = document.querySelector(".main-head");
+    const threshold = new IntersectionObserver(([entry]) => {
+      if (back) back.hidden = entry.isIntersecting;
+    }, { rootMargin: "400px 0px 0px" });
+    if (header) threshold.observe(header);
     return () => {
-      appear.disconnect();
+      threshold.disconnect();
       watch.disconnect();
-      window.removeEventListener("scroll", scroll);
     };
   }, []);
   return (
@@ -222,7 +216,7 @@ export function Site({ path, children, cover = true }: { path: SitePath; cover?:
         <a href={path === "/contact" ? "mailto:" + contact : "/contact"} aria-label="Contact Dimarak">
           <MessagesSquare size={21}/>
         </a>
-        <a href="#top" aria-label="Back to top" hidden={!up}>
+        <a ref={topLink} href="#top" aria-label="Back to top" hidden>
           <ArrowUp size={20}/>
         </a>
       </aside>

@@ -1,6 +1,18 @@
 import { createServer } from "node:http";
 import { readFileSync, readdirSync, accessSync } from "node:fs";
-import { serve } from "./web-dist/static.mjs";
+import { serve, warmPublicFiles } from "./web-dist/static.mjs";
+
+warmPublicFiles();
+
+// Only anonymous, query-free public documents are shared-cache candidates.
+// Keep lifetimes short because each release replaces the static chunk set.
+function publicCache(url) {
+  if (url.search || url.pathname === "/portfolio/project") return "no-store";
+  if (pages.has(url.pathname)) return "public, max-age=30, s-maxage=90, stale-while-revalidate=15";
+  if (url.pathname.startsWith("/assets/") || url.pathname === "/favicon.ico")
+    return "public, max-age=86400, stale-while-revalidate=3600";
+  return undefined; // fingerprinted Next assets retain their immutable policy
+}
 
 const root = new URL("./web-dist/", import.meta.url);
 const origin = "https://dimarak.com";
@@ -56,14 +68,9 @@ createServer((req,res)=>{
       return res.end();
     }
     if(pages.has(path) || path.startsWith("/assets/") || path.startsWith("/_next/static/") || path==="/favicon.ico"){
-      const response=path.startsWith("/assets/") ? {
-        getHeader:key=>res.getHeader(key),
-        writeHead:(status,headers)=>res.writeHead(status,{...headers,"Cache-Control":"public, max-age=86400"}),
-        end:body=>res.end(body)
-      } : res;
       // Next encodes brackets in chunk URLs for statically generated dynamic routes.
       const file=path.startsWith("/_next/static/") ? path.replace(/%5b/gi,"[").replace(/%5d/gi,"]") : path;
-      if(serve(req,response,file)){
+      if(serve(req,res,file,publicCache(url))){
         if(pages.has(path) && req.method==="GET" && req.headers.dnt!=="1" && req.headers["sec-gpc"]!=="1" && !req.headers.purpose)
           counts.set(path,(counts.get(path)||0)+1);
         return;

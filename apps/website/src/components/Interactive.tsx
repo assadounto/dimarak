@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft,ArrowRight,Pause,Play,X } from "lucide-react";
-import { useEffect, useState, useRef } from "react";
+import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { services, type Service } from "../lib/services";
 import { offers, type Offer } from "../lib/pricing";
 import { consoleUrl } from "../lib/content";
@@ -167,12 +167,88 @@ export function Brief() {
   );
 }
 
+const previewColumns = Array.from({ length: 5 }, (_, index) => {
+  const lanes = Array.from({ length: index + 1 }, (): number[] => []);
+  scenarios.forEach((_, i) => lanes[i % lanes.length].push(i));
+  return lanes;
+});
+
+const Preview = memo(function Preview({i, open}: {i: number; open: (i: number) => void}) {
+  const [name, title, , screen, steps, , , , image] = scenarios[i];
+  return (
+    <button
+      type="button"
+      className="sample-phone"
+      data-case={i}
+      tabIndex={-1}
+      onClick={() => open(i)}
+    >
+      <img width="360" height="216" loading="lazy" decoding="async" src={"/assets/" + (image.endsWith(".jpg") ? image.replace(".jpg", "-preview.webp") : image)} alt="" />
+      <span className="phone-body">
+        <small>{name}</small>
+        <b>{title}</b>
+        <strong>{screen}</strong>
+        {steps.map((step) => (
+          <span key={step}>{step}</span>
+        ))}
+        <em>See how it works ↗</em>
+      </span>
+    </button>
+  );
+});
+
+const PreviewWall = memo(function PreviewWall({open}: {open: (i: number) => void}) {
+  const wall = useRef<HTMLDivElement>(null);
+  const [columns, resize] = useState(0);
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    const el = wall.current!;
+    let frame = 0;
+    let mounted = 0;
+    // Build one pair per frame before the wall enters view. A full track is
+    // required before starting its seamless two-copy loop.
+    const append = () => {
+      mounted += 1;
+      setCount(mounted);
+      if (mounted < scenarios.length) frame = requestAnimationFrame(append);
+    };
+    const measure = () => resize(Number(getComputedStyle(el).getPropertyValue("--columns")) || 1);
+    const sizes = new ResizeObserver(measure);
+    const prepare = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      prepare.disconnect();
+      measure();
+      sizes.observe(el);
+      frame = requestAnimationFrame(append);
+    }, { rootMargin: "1500px 0px" });
+    const visibility = new IntersectionObserver(([entry]) => {
+      el.classList.toggle("visible", entry.isIntersecting);
+    });
+    prepare.observe(el);
+    visibility.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      prepare.disconnect();
+      visibility.disconnect();
+      sizes.disconnect();
+    };
+  }, []);
+
+  return <div ref={wall} className="phone-wall" aria-hidden="true">
+    {previewColumns[columns - 1]?.map((ids, col) => {
+      return <div className="phone-track" key={col}
+        style={{ animationDuration: ids.length * 19 + "s", animationName: count < scenarios.length ? "none" : undefined }}>
+        {ids.concat(ids).map((i, k) => i < count && <Preview key={k} i={i} open={open} />)}
+      </div>;
+    })}
+  </div>;
+});
+
 export function Examples() {
-  const wall = useRef<HTMLDivElement>(null),
-    dialog = useRef<HTMLDialogElement>(null);
-  const [nearby, setNearby] = useState(false);
-  const [paused, pause] = useState(false),
-    [columns, resize] = useState(3);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [paused, pause] = useState(false);
+  const [opened, setOpened] = useState(false);
   const [active, setActive] = useState(0),
     [workflow, expand] = useState(false);
   const touch = useRef<Pick<Touch, "clientX" | "clientY"> | null>(null);
@@ -181,38 +257,25 @@ export function Examples() {
     const sync = () => pause(pref.matches);
     sync();
     pref.addEventListener("change", sync);
-    const el = wall.current!;
-    const observer = new ResizeObserver(() =>
-      resize(Number(getComputedStyle(el).getPropertyValue("--columns")) || 1),
-    );
-    observer.observe(el);
-    // Reserve the wall height in CSS, but mount its repeated previews only as it approaches.
-    const visibility = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setNearby(true);
-      visibility.disconnect();
-    }, { rootMargin: "650px" });
-    visibility.observe(el);
-    return () => {
-      visibility.disconnect();
-      observer.disconnect();
-      pref.removeEventListener("change", sync);
-    };
+    return () => pref.removeEventListener("change", sync);
   }, []);
-  function select(index: number) {
+  const select = useCallback((index: number) => {
     expand(false);
     setActive((index + scenarios.length) % scenarios.length);
-  }
-  function open(i: number) {
+  }, []);
+  const open = useCallback((i: number) => {
     select(i);
-    dialog.current?.showModal();
-  }
+    setOpened(true);
+  }, [select]);
+  useEffect(() => {
+    if (opened) dialog.current?.showModal();
+  }, [opened]);
   useEffect(() => {
     if (dialog.current?.open)
       dialog.current
         .querySelector("[aria-pressed=true]")
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active]);
+  }, [active, opened]);
   const [name, title, solution, screen, steps, project, href, label, image] = scenarios[active];
   return (
     <section className={"project-wall" + (paused ? " paused" : "")} id="use-cases">
@@ -238,40 +301,9 @@ export function Examples() {
           </button>
         </div>
       </div>
-      <div ref={wall} className="phone-wall" aria-hidden="true">
-        {nearby && Array.from({ length: columns }, (_, col) => {
-          const ids = scenarios.map((_, i) => i).filter((i) => i % columns === col);
-          return (
-            <div className="phone-track" key={col} style={{ animationDuration: ids.length * 19 + "s" }}>
-              {ids.concat(ids).map((i, k) => {
-                const [name, title, , screen, steps, , , , image] = scenarios[i];
-                return (
-                  <button
-                    type="button"
-                    key={k}
-                    className="sample-phone"
-                    data-case={i}
-                    tabIndex={-1}
-                    onClick={() => open(i)}
-                  >
-                    <img width="360" height="216" loading="lazy" src={"/assets/" + (image.endsWith(".jpg") ? image.replace(".jpg", "-preview.webp") : image)} alt="" />
-                    <span className="phone-body">
-                      <small>{name}</small>
-                      <b>{title}</b>
-                      <strong>{screen}</strong>
-                      {steps.map((step) => (
-                        <span key={step}>{step}</span>
-                      ))}
-                      <em>See how it works ↗</em>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-      <dialog
+      <PreviewWall open={open} />
+      {opened && <dialog
+        onClose={() => setOpened(false)}
         ref={dialog}
         className="examples"
         aria-label="Example projects"
@@ -365,7 +397,7 @@ export function Examples() {
             </div>
           </div>
         </div>
-      </dialog>
+      </dialog>}
     </section>
   );
 }

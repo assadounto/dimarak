@@ -152,7 +152,6 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
  @keyframes route-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
  @keyframes mark-in{from{scale:.82;opacity:.5}to{scale:1;opacity:1}}
  @keyframes veil{50%{opacity:.52}}
- .arrived{animation:glide-up .42s ease-out}
  .signal-chart rect{transform-origin:center bottom;transform-box:fill-box;animation:dash-grow .55s cubic-bezier(.2,.7,.2,1) backwards}
  .trace{stroke-dasharray:1;animation:route-draw 1.25s ease-out backwards}
  .sky-mail .dash-ring .trace{stroke-dasharray:.986 1}
