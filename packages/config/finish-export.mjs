@@ -23,7 +23,7 @@ if (app === "website") {
 {
   // Precompress static responses once. Keep originals for clients requesting identity.
   for (const file of readdirSync(output, { recursive: true })) {
-    if (app !== "website" && file !== "index.html" && !file.startsWith("product-")) continue;
+    if (app !== "website" && !file.endsWith(".html") && !file.startsWith("product-")) continue;
     if (!/\.(html|js|css|svg)$/.test(file)) continue;
     const content = readFileSync(output + file);
     if (content.length < 512) continue;

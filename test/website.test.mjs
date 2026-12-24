@@ -37,3 +37,27 @@ for (const app of ["website", "emailpad", "launchpad"]) {
     });
   }
 }
+
+for (const [app, host] of [["emailpad","emailpad"],["launchpad","vps"]]) {
+  test(app + " keeps public resources on its own domain", () => {
+    const dir = new URL("../apps/" + app + "/web-dist/", import.meta.url);
+    const read = file => readFileSync(new URL(file, dir), "utf8");
+    const sitemap = read("sitemap.xml");
+    const home = read("index.html");
+    const titles = new Set();
+    for (const path of ["docs","walkthrough","pricing","faq","support","privacy","terms"]) {
+      const html = read(path + ".html");
+      const url = "https://" + host + ".dimarak.com/" + path;
+      assert.ok(home.includes('href="/' + path + '"'), path);
+      assert.ok(html.includes('rel="canonical" href="' + url + '"'), path);
+      assert.ok(sitemap.includes("<loc>" + url + "</loc>"), path);
+      assert.doesNotMatch(html, /href="https:\/\/dimarak\.com\/[^"]/);
+      assert.match(html, /href="\/dashboard"/);
+      assert.equal(html.match(/<h1\b/g)?.length, 1);
+      titles.add(html.match(/<title>(.+?)<\/title>/)[1]);
+    }
+    assert.equal(titles.size, 7);
+    assert.doesNotMatch(sitemap, /dashboard/);
+    assert.match(read("pricing.html"), /mailto:hello@dimarak\.com/);
+  });
+}

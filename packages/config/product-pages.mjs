@@ -1,3 +1,4 @@
+import { resources } from "./resources.mjs";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 
@@ -99,7 +100,7 @@ export function productPage(app, output) {
   const url = "https://" + p.host + ".dimarak.com/";
   const main = "https://dimarak.com";
   const login = "https://apps.dimarak.com/?open=" + p.slug;
-  const guide = main + "/developers#" + p.guide;
+  const guide = "/docs";
   const title = p.title + " | Dimarak";
   const image = main + "/assets/" + (p === email ? "work" : "infrastructure") + ".jpg";
   const brand = `<a class="brand" href="/"><img width="20" height="39" src="/mark.svg" alt="">${p.name}</a>`;
@@ -129,24 +130,36 @@ export function productPage(app, output) {
     `<div class="release">${icon("branch")}<div><b>studio / booking</b><small>main · a71f2c9</small></div><span>● Live</span></div>`;
   const sketch = `<svg class="sketch" aria-hidden="true" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
     <path d="${mail?'M7 33Q21 21 36 17M15 54Q43 32 73 31':'M41 5L39 75M6 39L75 41M17 13L64 67M14 63L65 16'}"/></svg>`;
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  const pages = resources(p,preview(p));
+  const links = { "":"Overview", docs:"Docs", walkthrough:"Walkthrough", pricing:"Pricing", faq:"FAQ" };
+  const render = (slug,body) => {
+  const pageTitle = slug ? pages[slug][0]+" | "+p.name+" | Dimarak" : title;
+  const description = slug ? pages[slug][1] : p.description;
+  const canonical = url + slug;
+  const meta = slug ? {"@context":"https://schema.org","@type":"WebPage",url:canonical,name:pageTitle,description,isPartOf:{"@type":"WebSite",name:p.name,url}} : schema;
+  const navigation = Object.entries(links).map(([path,label])=>`<a href="/${path}"${path===slug?' aria-current="page"':''}>${label}</a>`).join("");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${title}</title><meta name="description" content="${p.description}">
-  <link rel="canonical" href="${url}"><link rel="icon" href="/favicon.ico">
-  <meta property="og:title" content="${p.title}"><meta property="og:type" content="website">
-  <meta property="og:site_name" content="${p.name}"><meta property="og:url" content="${url}">
-  <meta property="og:description" content="${p.description}"><meta property="og:image" content="${image}">
-  <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${p.title}">
-  <meta name="twitter:description" content="${p.description}"><meta name="twitter:image" content="${image}">
+  <title>${pageTitle}</title><meta name="description" content="${description}">
+  <link rel="canonical" href="${canonical}"><link rel="icon" href="/favicon.ico">
+  <meta property="og:title" content="${pageTitle}"><meta property="og:type" content="website">
+  <meta property="og:site_name" content="${p.name}"><meta property="og:url" content="${canonical}">
+  <meta property="og:description" content="${description}"><meta property="og:image" content="${image}">
+  <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${pageTitle}">
+  <meta name="twitter:description" content="${description}"><meta name="twitter:image" content="${image}">
   <meta name="theme-color" content="${p===email?'#dbf2ff':'#0c0d0f'}">
   <link rel="preload" as="font" type="font/woff2" href="/body.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="/quicksand.woff2" crossorigin>
   <link rel="stylesheet" href="${asset("css")}"><script defer src="${asset("js")}"></script>
-  <script type="application/ld+json">${JSON.stringify(schema)}</script>
+  <script type="application/ld+json">${JSON.stringify(meta)}</script>
   </head><body id="top" class="${app}">
-  <header class="wrap">${brand}<nav><a href="#top">Overview</a><a href="#features">${mail?"Delivery":"Deployments"}</a><a href="${guide}">Docs</a><a href="#questions">FAQ</a></nav>
+  <header class="wrap">${brand}<nav aria-label="Product">${navigation}</nav><details class="menu"><summary>Menu</summary><div>${navigation}<a href="/support">Support</a></div></details>
   <a class="dash" href="/dashboard">Open dashboard ↗</a></header>
-  <main><div class="sky"><div class="wrap hero"><div class="copy">
+  <main>${body}</main>
+  <footer class="wrap">${brand}<a href="${guide}">${p.guideText}</a><a href="/walkthrough">Walkthrough</a><a href="/faq">FAQ</a><a href="https://${p.other}.dimarak.com/">${p.cross} ↗</a><a href="/pricing">Pricing</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="${main}/">Dimarak ↗</a></footer>
+  </body></html>`;
+  };
+  const landing = `<div class="sky"><div class="wrap hero"><div class="copy">
   <h1><span>${p.headline}${sketch}</span></h1><p>${p.intro}</p>
   <div class="actions"><a class="primary" href="${login}">Get started <span>→</span></a>
   <a id="try" href="#preview">${icon("play")}${p.prompt}</a></div>
@@ -156,14 +169,20 @@ export function productPage(app, output) {
   <div class="wrap ribbon">${p.features.map(([key],i)=>`<a href="#preview" data-step="${i}">${icon(key)}${(mail?["Domain setup","Email API","Delivery events"]:["Connect GitHub","Build on your VPS","Deploy"])[i]}</a>`).join('<span aria-hidden="true">→</span>')}</div></div>
   <section id="features"><div class="wrap workflow"><div><span class="eyebrow">Interactive demo</span><h2>${p.heading}</h2>
   <div class="features">${p.features.map(([key,name,desc],i)=>`<article>${icon(key)}<div><h3>${name}</h3><p>${desc}</p></div></article>`).join("")}</div>
-  <a class="more" href="${main}/products/${p.slug}">Explore the full ${p.name} walkthrough →</a></div>
+  <a class="more" href="/walkthrough">Explore the full ${p.name} walkthrough →</a></div>
   ${preview(p)}</div></section>
-  <section class="wrap questions" id="questions"><div><span class="eyebrow">FAQ</span><h2>Before you start</h2></div>
+  <section class="wrap questions" id="questions"><div><span class="eyebrow">FAQ</span><h2>Before you start</h2><a class="more" href="/faq">All questions →</a></div>
   <div>${p.faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join("")}</div></section>
-  <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div></main>
-  <footer class="wrap">${brand}<a href="${guide}">${p.guideText}</a><a href="https://${p.other}.dimarak.com/">${p.cross} ↗</a><a href="${main}/pricing">Pricing</a><a href="${main}/contact">Support</a><a href="${main}/privacy">Privacy</a><a href="${main}/terms">Terms</a><a href="${main}/">Dimarak ↗</a></footer>
-  </body></html>`;
-  writeFileSync(output+"index.html",html);
+  <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div>`;
+  writeFileSync(output+"index.html",render("",landing));
+  for (const [slug,[name,description,content]] of Object.entries(pages)) {
+    const body = `<div class="sky sub"><div class="wrap"><a href="/">${p.name}</a> / ${links[slug] || name}
+      <h1>${name}</h1><p>${description}</p></div></div>
+      <div class="wrap resource ${slug}">${content}</div>
+      <div class="wrap end"><h2>${p.cta}</h2><a class="primary" href="${login}">Open ${p.name} →</a></div>`;
+    writeFileSync(output+slug+".html",render(slug,body));
+  }
   writeFileSync(output+"robots.txt","User-agent: *\nAllow: /\nSitemap: "+url+"sitemap.xml\n");
-  writeFileSync(output+"sitemap.xml",`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url}</loc></url></urlset>`);
+  const locations = ["",...Object.keys(pages)].map(path=>`<url><loc>${url}${path}</loc></url>`);
+  writeFileSync(output+"sitemap.xml",`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${locations.join("")}</urlset>`);
 }

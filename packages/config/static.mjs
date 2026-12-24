@@ -69,7 +69,9 @@ export function serveProduct(req, res, path) {
     return serve(req, res, "/dashboard", "no-store");
   }
   const asset = /^\/product-[a-f0-9]{12}\.(css|js)$/.test(path);
-  const page = ["/", "/robots.txt", "/sitemap.xml"].includes(path);
+  if (path.endsWith("/") && files.get(path.slice(0,-1))?.type.startsWith("text/html")) path=path.slice(0,-1);
+  const page = ["/", "/robots.txt", "/sitemap.xml"].includes(path) ||
+    (path !== "/dashboard" && path !== "/404" && files.get(path)?.type.startsWith("text/html"));
   const cache = asset ? "public, max-age=31536000, immutable" :
     ["/body.woff2","/quicksand.woff2","/mark.svg","/work-cover.webp","/desk-cover.webp"].includes(path) ? "public, max-age=86400" :
     page && !req.url.includes("?") ? "public, max-age=60" : undefined;
