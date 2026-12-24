@@ -158,7 +158,7 @@ export function Brief() {
             onChange={(e) => edit(e.target.value)}
           />
         </label>
-        <p className="ask-privacy">Dimarak stores your details so platform administrators can review and respond. Leave out passwords, API keys and confidential data.</p>
+        <p className="ask-privacy">Dimarak Limited Company stores your details so our team can review and reply. Leave out passwords, API keys and confidential data. See our <a href="/privacy#contact" target="_blank" rel="noopener">privacy policy (opens in a new tab)</a> for access and correction rights.</p>
         {error&&<p className="ask-error" role="alert">{error}</p>}
         <button className="pill" type="submit">{pending?"Sending…":"Send enquiry →"}</button>
         </fieldset>

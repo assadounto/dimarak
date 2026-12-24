@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { business } from "../lib/trust";
+import { contact } from "../lib/content";
 import "../styles/globals.css";
 import "../styles/site.css";
 import "../styles/home.css";
@@ -8,6 +10,7 @@ import "../styles/developers.css";
 import "../styles/company.css";
 import "../styles/business.css";
 import "../styles/motion.css";
+import "../styles/trust.css";
 
 export const metadata: Metadata = {
   title: { default: "Dimarak", template: "%s | Dimarak" },
@@ -24,7 +27,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify({
           "@context":"https://schema.org",
           "@graph":[
-            {"@type":"Organization","@id":"https://dimarak.com/#organization",name:"Dimarak",url:"https://dimarak.com/"},
+            {"@type":"Organization","@id":"https://dimarak.com/#organization",name:"Dimarak",url:"https://dimarak.com/",
+              legalName:business.name,email:contact,telephone:business.phone,
+              address:{"@type":"PostalAddress",streetAddress:"Achimota Mile 7",addressLocality:"Accra",addressCountry:"GH"}},
             {"@type":"WebSite",name:"Dimarak",url:"https://dimarak.com/",inLanguage:"en",
               publisher:{"@id":"https://dimarak.com/#organization"}}
           ]

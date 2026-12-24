@@ -5,6 +5,7 @@ import {ArrowDown,ArrowUp,ArrowUpRight,Boxes,BriefcaseBusiness,ChevronDown,CodeX
 import { pages, intros, consoleUrl, contact } from "../lib/content";
 
 type Path = keyof typeof pages;
+type SitePath = Path | "/trust";
 function Brand() {
   return (
     <a className="brand" href="/">
@@ -84,11 +85,11 @@ const groups = {
 };
 const shortcuts:Record<string,string[][]>={
   Products:groups.Products,Services:groups.Services,
-  About:[["Portfolio","/portfolio"],["How we build","/about#process"]],
+  About:[["Portfolio","/portfolio"],["How we build","/about#process"],["Trust Center","/trust"]],
   Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Email API reference","/developers#email-api"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
 };
 const navIcons:Record<string,typeof Tag>={Products:Boxes,Services:BriefcaseBusiness,Developers:CodeXml,Pricing:Tag,About:Info,Contact};
-function Header({path}:{path:Path}){
+function Header({path}:{path:SitePath}){
   const [mobile,toggle]=useState(false),[open,expand]=useState("");
   const root=useRef<HTMLElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
@@ -129,7 +130,7 @@ function Header({path}:{path:Path}){
     <button ref={trigger} className="menu-trigger" aria-expanded={mobile} aria-controls="primary-nav" aria-label={mobile?"Close menu":"Open menu"} onClick={()=>{toggle(!mobile);expand("")}}>{mobile?<X/>:<Menu/>}</button>
   </header>
 }
-export function Site({ path, children, cover = true }: { path: Path; cover?: boolean; children: ReactNode }) {
+export function Site({ path, children, cover = true }: { path: SitePath; cover?: boolean; children: ReactNode }) {
   const footer = useRef<HTMLElement>(null);
   const [up, setUp] = useState(false);
   useEffect(() => {
@@ -160,7 +161,7 @@ export function Site({ path, children, cover = true }: { path: Path; cover?: boo
       <a className="skip-content" href="#content">Skip to content</a>
       <Header path={path}/>
       <main id="content">
-        {cover && path !== "/" && <Cover path={path} />}
+        {cover && path !== "/" && path !== "/trust" && <Cover path={path} />}
         {children}
       </main>
       <footer ref={footer} id="footer">
@@ -199,6 +200,14 @@ export function Site({ path, children, cover = true }: { path: Path; cover?: boo
               </div>
             ))}
           </div>
+          <nav aria-label="Legal and trust" className="trust-footer">
+            <a href="/trust">Trust Center</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+            <a href="/cookies">Cookies</a>
+            <a href="/security">Security</a>
+            <a href="/company">Company</a>
+          </nav>
           <div className="foot-base">
             <span>© {new Date().getFullYear()} Dimarak</span>
             <a href="#top">Back to top <ArrowUp size={16}/></a>
