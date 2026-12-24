@@ -27,7 +27,8 @@ const robots = "User-agent: *\nAllow: /\nSitemap: "+origin+"/sitemap.xml\n";
 const dependencies = ["index.html","contact.html","products.html","trust.html","privacy.html","404.html","assets/work-small.webp","assets/desk-small.webp"];
 const index = readFileSync(new URL("index.html",root),"utf8");
 for (const match of index.matchAll(/(?:href|src)="\/(_next\/static\/[^"?]+)/g)) dependencies.push(match[1]);
-const policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://apps.dimarak.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const appOrigin = process.env.NODE_ENV === "development" ? "http://127.0.0.1:3040" : "https://apps.dimarak.com";
+const policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "+appOrigin+"; font-src 'self'; connect-src 'self' "+appOrigin+"; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 // Hourly counts of page requests only. No visitors, referrers, identifiers or query strings.
 const counts = new Map();

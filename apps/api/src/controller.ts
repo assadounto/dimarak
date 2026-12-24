@@ -28,6 +28,7 @@ export type Response = {
   redirect(url: string): void;
   status(code: number): Response;
   json(data: unknown): void;
+  end(data: Buffer): void;
 };
 const cookies = (req: Request) => parse(req.headers.cookie || "");
 const sessionCookie = (token: string, maxAge = 43200) =>
@@ -133,6 +134,19 @@ export class PlatformController {
     await this.accounts.logout(cookies(req)[cookieName]);
     res.setHeader("Set-Cookie", sessionCookie("", 0));
     return { redirect: mode === "oidc" ? await this.oidc.logoutUrl() : null };
+  }
+  @Get("team") publishedTeam() { return this.accounts.team.published(); }
+  @Get("team/:id/photo") async portrait(@Param("id") id:string, @Res() res:Response) {
+    const data = await this.accounts.team.photo(id);
+    res.setHeader("Content-Type","image/webp");
+    res.end(data);
+  }
+  @Get("admin/team") async teamDrafts(@Req() req:Request) {
+    return this.accounts.team.drafts(await this.user(req));
+  }
+  @Post("admin/team") async editTeam(@Req() req:Request, @Body() body:unknown) {
+    if (req.headers.origin !== origin) throw new BadRequestException("Invalid request origin.");
+    return this.accounts.team.edit(await this.user(req), objectBody(body));
   }
   @Get("portfolio") portfolio() { return this.accounts.publicPortfolio(); }
   @Get("admin/portfolio") async drafts(@Req() req:Request) {

@@ -15,6 +15,7 @@ import {
 } from "node:crypto";
 import type { Database, Queryable } from "./database.js";
 import {assignment,directory,managers,roles} from "./permissions.js";
+import { Team } from "./team.js";
 import { products } from "./catalog.js";
 
 export type Account = {
@@ -78,7 +79,8 @@ async function newWorkspace(db: Queryable, accountId: string, name: string) {
 }
 
 export class Accounts {
-  constructor(private readonly db: Database) {}
+  readonly team: Team;
+  constructor(private readonly db: Database) { this.team = new Team(db); }
 
   async ensureIdentity(
     issuer: string,

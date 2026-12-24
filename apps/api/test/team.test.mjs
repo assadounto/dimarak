@@ -1,0 +1,36 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import sharp from "sharp";
+import { openDatabase } from "../dist/database.js";
+import { Team } from "../dist/team.js";
+
+test("team drafts and photos stay private until published", async t => {
+  delete process.env.DATABASE_URL;
+  process.env.DEMO_DATABASE = "memory://";
+  const db = await openDatabase();
+  t.after(() => db.close());
+  const team = new Team(db);
+  const admin = {platform_role:"admin"};
+  assert.throws(() => team.drafts({platform_role:"user"}), /Admin/);
+  const jpeg = await sharp({create:{width:200,height:200,channels:3,background:"red"}}).jpeg().toBuffer();
+  const body = {action:"save",revision:0,id:"",name:"Example",role:"Designer",position:1};
+  await assert.rejects(team.edit(admin,{...body,github:"https://example.org/x"}), /github/);
+  const {id} = await team.edit(admin,{...body,photo:"data:image/jpeg;base64,"+jpeg.toString("base64")});
+  assert.deepEqual(await team.published(), []);
+  await assert.rejects(team.photo(id));
+  await team.edit(admin,{action:"publish",id,revision:1});
+  const photo = await team.photo(id);
+  assert.equal((await sharp(photo).metadata()).format,"webp");
+  await assert.rejects(team.edit(admin,{action:"delete",id,revision:2}));
+  await team.edit(admin,{...body,id,revision:2,name:"Private"});
+  await assert.rejects(team.edit(admin,{...body,id,revision:2}), /changed/);
+  const [live] = await team.published();
+  assert.equal(live.profile.name,"Example");
+  assert.equal(live.profile.photo,undefined);
+  assert.ok((await team.drafts(admin))[0].draft.photo);
+  await team.edit(admin,{action:"unpublish",id,revision:3});
+  assert.deepEqual(await team.published(), []);
+  await assert.rejects(team.photo(id));
+  await team.edit(admin,{action:"delete",id,revision:4});
+  assert.deepEqual(await team.drafts(admin), []);
+});

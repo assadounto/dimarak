@@ -15,6 +15,10 @@ export interface Database extends Queryable {
 }
 
 const schema = `
+CREATE TABLE IF NOT EXISTS team_members (
+  id text PRIMARY KEY, draft jsonb NOT NULL, published jsonb,
+  revision integer NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS portfolio_projects (
   slug text PRIMARY KEY, draft jsonb NOT NULL, published jsonb,
   revision integer NOT NULL DEFAULT 1, updated_at timestamptz NOT NULL DEFAULT now()

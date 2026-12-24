@@ -8,6 +8,7 @@ import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
 import { Logo, Status, date, initials, iconMap } from "../components/ui";
 import { request } from "../request";
 import type { Account } from "../types";
+import { TeamEditor } from "./TeamEditor";
 import { PortfolioEditor } from "./PortfolioEditor";
 import { Enquiries } from "./Enquiries";
 import { Auth } from "./Auth";
@@ -19,6 +20,7 @@ const sections = [
   ["applications","Applications",Grid2X2,"Applications","See which products are enabled across workspaces."],
   ["enquiries","Enquiries",Inbox,"Website enquiries","Review messages from dimarak.com and follow up by email."],
   ["portfolio","Portfolio",Briefcase,"Portfolio","Save drafts and publish case studies to dimarak.com."],
+  ["team","Team",Users,"Team profiles","Manage the people shown on Dimarak’s About page."],
   ["admins","Administrators",ShieldCheck,"Administrators","Only the platform owner can grant or revoke admin access."],
   ["sessions","Sessions",Activity,"Active sessions","View signed-in accounts and end their Dimarak app sessions."],
   ["audit","Audit log",History,"Audit log","Review role changes and session actions across the platform."],
@@ -82,7 +84,7 @@ export function Admin() {
         <button className="platform-ui-mobile" aria-label="Close menu" onClick={()=>setOpen(false)}><X/></button></div>
       <nav aria-label="Administration">
         {sections.map(([id,text,Icon],i)=><div key={id}>
-          {(i===0||i===6)&&<p className="platform-ui-label">{i===0?"Platform":"Access & security"}</p>}
+          {(i===0||id==="admins")&&<p className="platform-ui-label">{i===0?"Platform":"Access & security"}</p>}
           <a href={"#"+id} aria-current={section===id?"page":undefined} onClick={()=>setOpen(false)}>
             <Icon size={18}/>{text}{section===id&&<ChevronRight size={15}/>}</a>
         </div>)}
@@ -102,7 +104,7 @@ export function Admin() {
       <div className="platform-ui-content">
         <div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>
         {error && <p className="alert" role="alert">{error}</p>}
-        {section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
+        {section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
     </main>
   </div>;

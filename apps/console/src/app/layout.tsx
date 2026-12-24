@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./views/enquiries.css";
+import "./views/team.css";
+import "../../../../packages/ui/member-card.css";
 import "../../../../packages/ui/console-shell.css";
 import "../../../../packages/ui/console-overview.css";
 
