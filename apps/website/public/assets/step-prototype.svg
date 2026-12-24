@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 224" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="blue" x2=".28" y2="1"><stop stop-color="#67caff"/><stop offset="1" stop-color="#2542db"/></linearGradient>
+<linearGradient id="navy" x2=".28" y2="1"><stop stop-color="#435aa9"/><stop offset="1" stop-color="#14204f"/></linearGradient>
+<linearGradient id="mint" x2=".28" y2="1"><stop stop-color="#75ffe3"/><stop offset="1" stop-color="#00acb6"/></linearGradient>
+<linearGradient id="gold" x2=".28" y2="1"><stop stop-color="#ffe886"/><stop offset="1" stop-color="#ff932d"/></linearGradient>
+<linearGradient id="paper" x2=".28" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cfe6ff"/></linearGradient>
+<linearGradient id="iris" x2=".28" y2="1"><stop stop-color="#b290ff"/><stop offset="1" stop-color="#643dd8"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#1939a7" stop-opacity=".24"/><stop offset="1" stop-color="#1939a7" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="180" cy="191" rx="112" ry="16" fill="url(#shadow)"/>
+<ellipse cx="180" cy="117" rx="137" ry="63" transform="rotate(-15 180 117)" stroke="#9cceff" stroke-dasharray="4 6" stroke-width="1.6"/>
+<path fill="url(#gold)" d="M70 52q1 12 11 13-10 1-11 13-1-12-11-13 10-1 11-13"/>
+<path fill="url(#mint)" d="M289 124q1 13 12 14-11 1-12 14-1-13-12-14 11-1 12-14"/>
+<circle cx="92" cy="174" r="4" fill="url(#iris)"/><circle cx="245" cy="40" r="4" fill="url(#blue)"/>
+<g transform="translate(86 62) rotate(-6)">
+<rect width="181" height="122" rx="19" fill="#1c368a"/><rect width="181" height="116" rx="19" fill="url(#navy)"/>
+<rect x="42" y="25" width="95" height="66" rx="12" stroke="#8db7ff" stroke-width="3"/>
+<path d="M0 43h24l18 16h14m69-11h24l18-20h13M0 86h26l14-12h15m68 0h29l19 16h8" stroke="#69f5df" stroke-width="4"/>
+<rect x="58" y="34" width="65" height="50" rx="9" fill="url(#blue)"/>
+<path d="M73 59h9l7-14 7 26 6-12h7" stroke="white" stroke-width="4"/>
+<g fill="url(#gold)"><circle cx="18" cy="18" r="6"/><circle cx="163" cy="98" r="6"/></g></g>
+<g transform="translate(185 118) rotate(7)">
+<rect width="84" height="56" rx="13" fill="#8bb0f6" y="5"/><rect width="84" height="56" rx="13" fill="url(#paper)"/>
+<path d="M16 39V29M33 39V17M50 39V26M67 39V12" stroke="url(#iris)" stroke-width="8"/></g>
+</svg>

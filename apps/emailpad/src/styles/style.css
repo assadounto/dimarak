@@ -553,3 +553,40 @@ select {
   margin: 12vh auto;
   padding: 24px;
 }
+
+
+@font-face{font-family:MailRound;src:url(/quicksand.woff2) format("woff2");font-weight:300 700;font-display:swap}
+.mail-entry{
+  min-height:100vh;min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;
+  background:radial-gradient(ellipse at 95% 95%,#e9e3ff,transparent 51%),linear-gradient(140deg,#bce7ff,#fff 66%);
+  color:#12273e;font:500 16px/1.55 BodyText,system-ui,sans-serif;
+}
+.mail-entry>header,.mail-entry>footer,.mail-connect{width:min(88%,1240px);margin-inline:auto}
+.mail-entry>header,.mail-entry>footer,.mail-entry a,.mail-kicker{display:flex;align-items:center}
+.mail-entry>header,.mail-entry>footer{gap:24px;padding-block:28px;font-size:15px}
+.mail-entry>header{justify-content:space-between}
+.mail-entry a{gap:6px;min-height:44px;font-weight:650}
+.mail-entry a:hover{color:#0062a7;text-decoration:underline;text-underline-offset:5px}
+.mail-entry .mail-wordmark{font:700 29px/1.1 MailRound,Arial,sans-serif;letter-spacing:-.06em}
+.mail-connect{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:7%;padding:54px 0}
+.mail-connect>img{width:100%;height:auto}
+.mail-kicker{gap:8px;color:#0066a8;font:700 13px MailRound,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.mail-connect h1{font:700 clamp(46px,5.3vw,78px)/1.02 MailRound,Arial,sans-serif;letter-spacing:-.063em;margin:22px 0}
+.mail-connect p{font-size:clamp(17px,1.4vw,20px);max-width:42ch;color:#435973;margin:0}
+.mail-entry .mail-continue{display:inline-flex;justify-content:center;gap:14px;padding:16px 25px;background:#006fbe;color:white;border-radius:40px;margin:32px 0 0;box-shadow:0 12px 30px #006abd26;font:700 16px/1.4 MailRound,Arial,sans-serif}
+.mail-continue svg{flex:none}
+.mail-entry .mail-continue:hover{color:white;background:#123762;text-decoration:none}
+.mail-connect [role=alert]{margin-top:16px;color:#9b2644}
+.mail-entry>footer{border-top:1px solid #45608730;color:#435973}
+.mail-entry>footer a:first-child{margin-right:auto}
+@media(max-width:830px){
+  .mail-connect{grid-template-columns:1fr;gap:14px;text-align:center;align-content:center;padding:26px 0 44px}
+  .mail-connect>img{width:min(66vw,300px);margin:auto}
+  .mail-connect p{margin:auto;font-size:16px}
+  .mail-connect h1{font-size:clamp(39px,10vw,58px);margin:16px 0}
+  .mail-kicker{justify-content:center;font-size:11px}
+  .mail-entry .mail-continue{font-size:14px;padding:15px 16px;gap:8px;margin-top:22px}
+  .mail-entry>header,.mail-entry>footer{padding-block:14px;gap:12px;font-size:13px;flex-wrap:wrap}
+  .mail-entry .mail-wordmark{font-size:23px}
+  .mail-wordmark img{width:15px;height:29px}
+}

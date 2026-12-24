@@ -107,14 +107,6 @@ export { EmailGuide } from "./Products";
 
 export { LaunchGuide } from "./Products";
 
-export function Banner() {
-  return (
-    <div className="banner">
-      <div>Software　✳　Electronics　✳　Dimarak　✳　Software　✳　Electronics</div>
-    </div>
-  );
-}
-
 export function Topics() {
   return (
     <div className="mist">

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 224" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="blue" x2=".28" y2="1"><stop stop-color="#67caff"/><stop offset="1" stop-color="#2542db"/></linearGradient>
+<linearGradient id="navy" x2=".28" y2="1"><stop stop-color="#435aa9"/><stop offset="1" stop-color="#14204f"/></linearGradient>
+<linearGradient id="mint" x2=".28" y2="1"><stop stop-color="#75ffe3"/><stop offset="1" stop-color="#00acb6"/></linearGradient>
+<linearGradient id="gold" x2=".28" y2="1"><stop stop-color="#ffe886"/><stop offset="1" stop-color="#ff932d"/></linearGradient>
+<linearGradient id="paper" x2=".28" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cfe6ff"/></linearGradient>
+<linearGradient id="iris" x2=".28" y2="1"><stop stop-color="#b290ff"/><stop offset="1" stop-color="#643dd8"/></linearGradient>
+<radialGradient id="shadow"><stop stop-color="#1939a7" stop-opacity=".24"/><stop offset="1" stop-color="#1939a7" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="180" cy="191" rx="112" ry="16" fill="url(#shadow)"/>
+<ellipse cx="180" cy="117" rx="137" ry="63" transform="rotate(-15 180 117)" stroke="#9cceff" stroke-dasharray="4 6" stroke-width="1.6"/>
+<path fill="url(#gold)" d="M70 52q1 12 11 13-10 1-11 13-1-12-11-13 10-1 11-13"/>
+<path fill="url(#mint)" d="M289 124q1 13 12 14-11 1-12 14-1-13-12-14 11-1 12-14"/>
+<circle cx="92" cy="174" r="4" fill="url(#iris)"/><circle cx="245" cy="40" r="4" fill="url(#blue)"/>
+<g transform="translate(98 49) rotate(-9)">
+<rect width="126" height="153" rx="18" fill="#293eb0"/><rect width="126" height="148" rx="18" fill="url(#blue)"/>
+<rect x="10" y="11" width="106" height="126" rx="10" fill="url(#paper)"/>
+<rect x="37" y="-4" width="52" height="23" rx="8" fill="url(#navy)"/>
+<path d="M28 42h66M28 56h41M28 115l23-26 17 12 15-15" stroke="#7f9de5" stroke-width="7"/>
+<circle cx="90" cy="79" r="9" fill="url(#mint)"/></g>
+<g transform="translate(242 65) rotate(31)">
+<rect width="25" height="108" rx="6" fill="url(#gold)"/><path fill="#ffdbad" d="M0 103h25l-12.5 26Z"/><path fill="#23387b" d="M7 118h11l-5.5 11Z"/>
+<path stroke="white" stroke-width="7" d="M1 19h23"/><path stroke="#fffbdd" stroke-width="4" d="M7 29v63"/></g>
+</svg>

@@ -1,4 +1,5 @@
 "use client";
+import { ArrowRight, LockKeyhole, ArrowUpRight } from "lucide-react";
 import { ProductShell } from "../../../../packages/ui/ProductShell";
 
 import { useState } from "react";
@@ -39,6 +40,29 @@ export default function EmailPad() {
     } catch (e) {
       notify((e as Error).message);
     }
+  }
+  if (!data && session?.integrated && !session.authenticated && session.portal) {
+    const portal = new URL(session.portal, location.href);
+    portal.searchParams.set("open", "emailpad");
+    return (
+      <main className="mail-entry">
+        <header>
+          <a href="/" className="mail-wordmark"><img src="/mark.svg" alt="" width="19" height="36"/>EmailPad</a>
+          <a href="/support">Get help <ArrowUpRight size={17} aria-hidden="true"/></a>
+        </header>
+        <div className="mail-connect">
+          <img alt="" width="600" height="460" src="/emailpad-hero.svg"/>
+          <div>
+            <span className="mail-kicker"><LockKeyhole size={16} aria-hidden="true"/> Workspace sign-in</span>
+            <h1>Connect your<br/>workspace</h1>
+            <p>Sign in with your Dimarak account to manage your team’s domains, inboxes and email delivery.</p>
+            <a className="mail-continue" href={portal.href}>Continue with Dimarak Accounts <ArrowRight size={20} aria-hidden="true"/></a>
+            {error && <p role="alert">{error} <button onClick={()=>void refresh()}>Try again</button></p>}
+          </div>
+        </div>
+        <footer><a href="/">← Back to EmailPad</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
+      </main>
+    );
   }
   return (
     <>
