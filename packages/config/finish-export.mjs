@@ -16,6 +16,9 @@ if (app !== "website") {
 }
 
 if (app === "website") {
+  for (const name of ["emailpad-hero.svg", "launchpad-hero.svg"]) {
+    copyFileSync("packages/ui/brand/" + name, output + "assets/" + name);
+  }
   const { lightPages } = await import("./light-pages.mjs");
   await lightPages(output);
 }

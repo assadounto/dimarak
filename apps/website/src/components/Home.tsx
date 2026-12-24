@@ -40,7 +40,7 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
        {step<0?<CirclePlay/>:step===2?<RotateCcw/>:<ArrowRight/>}{step<0?"Try demo":step===2?"Replay":"Next step"}
      </button>
    </div>
-   <p>{email?"Send receipts and password resets from your domain, then check what happened to each email.":"Deploy from GitHub, connect domains and manage databases on a virtual private server you own."}</p>
+   <p>{email?"Verify your domain, send email through the API and see which messages were delivered or bounced.":"Deploy a GitHub project on your own VPS, connect your domain and follow the build logs."}</p>
  </article>
 }
 

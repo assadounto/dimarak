@@ -6,8 +6,8 @@ import { consoleUrl } from "../lib/content";
 export function Showcase() {
   return (
     <section className="wrap pair" id="products" aria-label="Explore Dimarak products">
-      <ProductDemo email><EmailPreview /></ProductDemo>
-      <ProductDemo><LaunchPreview /></ProductDemo>
+      <ProductDemo email><ProductPreview email /></ProductDemo>
+      <ProductDemo><ProductPreview /></ProductDemo>
     </section>
   );
 }
@@ -251,73 +251,36 @@ export function LaunchGuide() {
   );
 }
 
-function EmailPreview() {
+// The entire miniature is a single link to the live product. Its controls are illustrative.
+function ProductPreview({ email = false }: { email?: boolean }) {
+  const name = email ? "EmailPad" : "VPS Launchpad";
+  const steps = email ? ["Domain setup", "Email API", "Delivery events"] : ["Connect GitHub", "Build on your VPS", "Deploy"];
   return (
-    <div className="mini " aria-hidden="true">
+    <div className={email ? "mini" : "mini night"} aria-hidden="true">
       <div className="toolbar">
-        <span className="brand-mark" aria-hidden="true"></span>EmailPad
-        <span>Overview　 Domains　 Activity　 Docs　　 ◯</span>
-        <em>Open console</em>
+        <span className="brand-mark" />{name}
+        <span className="preview-links">Overview　 Docs　 Walkthrough　 Pricing　 FAQ</span>
+        <em><span>Open </span>Dashboard<span> ↗</span></em>
+        <svg className="mini-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
       </div>
       <div className="stage">
         <div className="scene">
-          <img width="1200" height="801" src="/assets/work.jpg" srcSet="/assets/work-small.webp 480w, /assets/work.jpg 1200w" sizes="(max-width: 760px) 46vw, 24vw" alt="" />
-          <div className="chart">
-            <strong>Weekly delivery</strong>
-            <div>
-              <i style={{ "--h": "42%" } as CSSProperties}></i>
-              <i style={{ "--h": "76%" } as CSSProperties}></i>
-              <i style={{ "--h": "64%" } as CSSProperties}></i>
-              <i style={{ "--h": "39%" } as CSSProperties}></i>
-              <i style={{ "--h": "91%" } as CSSProperties}></i>
-              <i style={{ "--h": "72%" } as CSSProperties}></i>
-              <i style={{ "--h": "29%" } as CSSProperties}></i>
-              <span>
-                Delivered<b>98.6%</b>Messages<b>1,562</b>
-              </span>
-            </div>
-          </div>
+          <img width="600" height="460" src={email ? "/assets/emailpad-hero.svg" : "/assets/launchpad-hero.svg"} alt="" />
         </div>
         <div className="pitch">
-          <strong>
-            Email built for
-            <br />
-            your app
+          <strong>{email ? <>Email built for<br />your app</> : <>Deploy apps<br />on your own<br />server</>}
+            <svg aria-hidden="true" viewBox="0 0 80 80" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round">
+              <path d={email ? "M7 33Q21 21 36 17M15 54Q43 32 73 31" : "M41 5L39 75M6 39L75 41M17 13L64 67M14 63L65 16"} />
+            </svg>
           </strong>
-          <p>Send receipts, account alerts and verification messages from your domain.</p>
-          <em>Get started</em> <em>Learn more</em>
+          <p>{email
+            ? "Send receipts, account alerts and verification emails from your domain. Track every message from API request to delivery."
+            : "Connect GitHub, build on your VPS and publish to your own domain. Follow each release from one dashboard."}</p>
+          <div className="pitch-actions"><em>Get started →</em><em>▷ {email ? "Try a delivery" : "Try a deployment"}</em></div>
+          <span>By Dimarak ↗</span>
         </div>
       </div>
-      <div className="micro">Domain setup　　 Delivery events　　 API keys</div>
-    </div>
-  );
-}
-
-function LaunchPreview() {
-  return (
-    <div className="mini night" aria-hidden="true">
-      <div className="toolbar">
-        <span className="brand-mark" aria-hidden="true"></span>VPS Launchpad
-        <span>Overview　 Projects　 Servers　 Docs　　 ◯</span>
-        <em>Open console</em>
-      </div>
-      <div className="stage">
-        <div className="scene">
-          <img width="1200" height="800" src="/assets/desk.jpg" srcSet="/assets/desk-small.webp 480w, /assets/desk.jpg 1200w" sizes="(max-width: 760px) 46vw, 24vw" alt="" />
-        </div>
-        <div className="pitch">
-          <strong>
-            Deploy apps
-            <br />
-            on your own
-            <br />
-            server
-          </strong>
-          <i>✳</i>
-          <em>Get started</em> <em>Learn more</em>
-        </div>
-      </div>
-      <div className="micro">Connect a VPS　 →　 Select a repository　 →　 Deploy</div>
+      <div className="micro">{steps.map(step => <span key={step}>{step}</span>)}</div>
     </div>
   );
 }

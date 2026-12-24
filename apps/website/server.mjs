@@ -24,7 +24,7 @@ const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://w
   [...pages].sort().filter(path=>path!=="/portfolio/project")
     .map(path=>"<url><loc>"+origin+path+"</loc></url>").join("\n")+"\n</urlset>";
 const robots = "User-agent: *\nAllow: /\nSitemap: "+origin+"/sitemap.xml\n";
-const dependencies = ["index.html","contact.html","products.html","trust.html","privacy.html","404.html","assets/work-small.webp","assets/desk-small.webp"];
+const dependencies = ["index.html","contact.html","products.html","trust.html","privacy.html","404.html","assets/emailpad-hero.svg","assets/launchpad-hero.svg"];
 const index = readFileSync(new URL("index.html",root),"utf8");
 // Only real resource URLs are dependencies. Inline Next styles have a space-separated data-href.
 for (const match of index.matchAll(/\s(?:href|src)="\/(_next\/static\/[^"?]+)/g)) dependencies.push(match[1]);
