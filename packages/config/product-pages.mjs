@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { resources } from "./resources.mjs";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -95,18 +96,26 @@ function preview(p) {
   </div>`;
 }
 
-export function productPage(app, output) {
+export async function productPage(app, output) {
   const p = app === "emailpad" ? email : vps;
   const url = "https://" + p.host + ".dimarak.com/";
   const main = "https://dimarak.com";
   const login = "https://apps.dimarak.com/?open=" + p.slug;
   const guide = "/docs";
   const title = p.title + " | Dimarak";
-  const image = main + "/assets/" + (p === email ? "work" : "infrastructure") + ".jpg";
+  const mail = p === email;
+  const art = readFileSync(new URL("../ui/brand/"+app+"-hero.svg",import.meta.url),"utf8").trim();
+  // Use the same artwork for link previews without making browsers download the JPEG.
+  const card = await sharp(Buffer.from(art),{density:180}).resize(1200,630,{fit:"contain",background:mail?"#dcf3ff":"#0c1020"})
+    .flatten({background:mail?"#dcf3ff":"#0c1020"}).jpeg({quality:89}).toBuffer();
+  const cover = "product-"+createHash("sha256").update(card).digest("hex").slice(0,12)+".jpg";
+  writeFileSync(output+cover,card);
+  const image = url + cover;
+  const css = readFileSync(new URL("./product.css",import.meta.url),"utf8").trim();
   const brand = `<a class="brand" href="/"><img width="20" height="39" src="/mark.svg" alt="">${p.name}</a>`;
   const schema = {
     "@context":"https://schema.org", "@type":"WebApplication", name:p.name,
-    url, description:p.description, applicationCategory:"DeveloperApplication", operatingSystem:"Web",
+    url, image, description:p.description, applicationCategory:"DeveloperApplication", operatingSystem:"Web",
     publisher:{"@type":"Organization", name:"Dimarak", url:main+"/"},
     featureList:p.features.map(([,name])=>name)
   };
@@ -122,35 +131,32 @@ export function productPage(app, output) {
     writeFileSync(output+name,data);
     return "/"+name;
   };
-  const mail = p === email;
-  const art = mail ? `<div class="weekly"><div>Weekly delivery <small>Sample</small></div>
-    <div class="plot"><svg viewBox="0 0 210 108" role="img" aria-label="Sample daily delivery volumes, highest on Friday">
-    ${[42,76,64,39,91,72,29].map((n,i)=>`<rect x="${30*i}" width="20" height="96" rx="10" fill="#eaf0f6"/><rect x="${30*i}" y="${96-n}" width="20" height="${n}" rx="10" fill="${i===4?'#008bf0':'#68c7ff'}"/>`).join("")}</svg>
-    <div>Delivered<b>98.6%</b>Messages<b>1,562</b></div></div></div>` :
-    `<div class="release">${icon("branch")}<div><b>studio / booking</b><small>main · a71f2c9</small></div><span>● Live</span></div>`;
   const sketch = `<svg class="sketch" aria-hidden="true" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
     <path d="${mail?'M7 33Q21 21 36 17M15 54Q43 32 73 31':'M41 5L39 75M6 39L75 41M17 13L64 67M14 63L65 16'}"/></svg>`;
+  const script = asset("js");
+  const sheet = asset("css");
   const pages = resources(p,preview(p));
   const links = { "":"Overview", docs:"Docs", walkthrough:"Walkthrough", pricing:"Pricing", faq:"FAQ" };
   const render = (slug,body) => {
   const pageTitle = slug ? pages[slug][0]+" | "+p.name+" | Dimarak" : title;
   const description = slug ? pages[slug][1] : p.description;
   const canonical = url + slug;
-  const meta = slug ? {"@context":"https://schema.org","@type":"WebPage",url:canonical,name:pageTitle,description,isPartOf:{"@type":"WebSite",name:p.name,url}} : schema;
+  const meta = slug ? {"@context":"https://schema.org","@type":"WebPage",url:canonical,name:pageTitle,description,image,isPartOf:{"@type":"WebSite",name:p.name,url}} : schema;
   const navigation = Object.entries(links).map(([path,label])=>`<a href="/${path}"${path===slug?' aria-current="page"':''}>${label}</a>`).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${pageTitle}</title><meta name="description" content="${description}">
-  <link rel="canonical" href="${canonical}"><link rel="icon" href="/favicon.ico">
+  <link rel="canonical" href="${canonical}"><link rel="icon" href="/mark.svg" type="image/svg+xml">
   <meta property="og:title" content="${pageTitle}"><meta property="og:type" content="website">
   <meta property="og:site_name" content="${p.name}"><meta property="og:url" content="${canonical}">
   <meta property="og:description" content="${description}"><meta property="og:image" content="${image}">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${p.name} · ${p.category}">
   <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${pageTitle}">
   <meta name="twitter:description" content="${description}"><meta name="twitter:image" content="${image}">
   <meta name="theme-color" content="${p===email?'#dbf2ff':'#0c0d0f'}">
-  <link rel="preload" as="font" type="font/woff2" href="/body.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="/quicksand.woff2" crossorigin>
-  <link rel="stylesheet" href="${asset("css")}"><script defer src="${asset("js")}"></script>
+  ${slug ? `<link rel="stylesheet" href="${sheet}">` : `<style>${css}</style>`}<script defer src="${script}"></script>
   <script type="application/ld+json">${JSON.stringify(meta)}</script>
   </head><body id="top" class="${app}">
   <header class="wrap">${brand}<nav aria-label="Product">${navigation}</nav><details class="menu"><summary>Menu</summary><div>${navigation}<a href="/support">Support</a></div></details>
@@ -164,8 +170,7 @@ export function productPage(app, output) {
   <div class="actions"><a class="primary" href="${login}">Get started <span>→</span></a>
   <a id="try" href="#preview">${icon("play")}${p.prompt}</a></div>
   <a class="by" href="${main}/">By Dimarak ↗</a></div>
-  <div class="photo"><img fetchpriority="high" src="/${mail?'work':'desk'}-cover.webp" width="768" height="${mail?513:512}" alt="">
-  ${art}</div></div>
+  <div class="illustration">${art}</div></div>
   <div class="wrap ribbon">${p.features.map(([key],i)=>`<a href="#preview" data-step="${i}">${icon(key)}${(mail?["Domain setup","Email API","Delivery events"]:["Connect GitHub","Build on your VPS","Deploy"])[i]}</a>`).join('<span aria-hidden="true">→</span>')}</div></div>
   <section id="features"><div class="wrap workflow"><div><span class="eyebrow">Interactive demo</span><h2>${p.heading}</h2>
   <div class="features">${p.features.map(([key,name,desc],i)=>`<article>${icon(key)}<div><h3>${name}</h3><p>${desc}</p></div></article>`).join("")}</div>

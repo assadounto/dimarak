@@ -18,8 +18,8 @@ const types = {
 };
 // App Router embeds hydration data in inline scripts. Only trust the exact
 // scripts from the exported HTML, keeping the product servers’ CSP intact.
-function scriptHashes(html) {
-  return Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi), ([, code]) => code)
+function inlineHashes(html, tag) {
+  return Array.from(html.matchAll(tag === "style" ? /<style\b[^>]*>([\s\S]*?)<\/style>/gi : /<script\b[^>]*>([\s\S]*?)<\/script>/gi), ([, code]) => code)
     .filter(Boolean)
     .map(code => "'sha256-" + createHash("sha256").update(code.replace(/\r\n?/g, "\n")).digest("base64") + "'")
     .join(" ");
@@ -32,9 +32,11 @@ for (const file of entries) {
   if (!type) continue;
   const route = file === "index.html" ? "/" : "/" + file.replace(/\.html$/, "");
   const url = new URL(file, import.meta.url);
-  const hashes = file.endsWith(".html") ? scriptHashes(readFileSync(url, "utf8")) : "";
+  const html = file.endsWith(".html") ? readFileSync(url, "utf8") : "";
+  const hashes = inlineHashes(html, "script");
+  const styles = file === "index.html" ? inlineHashes(html, "style") : "";
   const compressed = entries.has(file + ".br") && entries.has(file + ".gz");
-  files.set(route, { url, type, hashes, compressed });
+  files.set(route, { url, type, hashes, styles, compressed });
 }
 function preferredEncoding(header = "") {
   const weights = new Map();
@@ -68,22 +70,24 @@ export function serveProduct(req, res, path) {
     res.setHeader("X-Robots-Tag", "noindex, nofollow");
     return serve(req, res, "/dashboard", "no-store");
   }
-  const asset = /^\/product-[a-f0-9]{12}\.(css|js)$/.test(path);
+  const asset = /^\/product-[a-f0-9]{12}\.(css|js|jpg)$/.test(path);
   if (path.endsWith("/") && files.get(path.slice(0,-1))?.type.startsWith("text/html")) path=path.slice(0,-1);
   const page = ["/", "/robots.txt", "/sitemap.xml"].includes(path) ||
     (path !== "/dashboard" && path !== "/404" && files.get(path)?.type.startsWith("text/html"));
   const cache = asset ? "public, max-age=31536000, immutable" :
-    ["/body.woff2","/quicksand.woff2","/mark.svg","/work-cover.webp","/desk-cover.webp"].includes(path) ? "public, max-age=86400" :
+    ["/body.woff2","/quicksand.woff2","/mark.svg"].includes(path) ? "public, max-age=86400" :
     page && !req.url.includes("?") ? "public, max-age=60" : undefined;
   return serve(req, res, path, cache);
 }
 
 export function serve(req, res, path, cacheControl) {
   if (!["GET", "HEAD"].includes(req.method) || !files.has(path)) return false;
-  const { url, type, hashes, compressed } = files.get(path);
+  const { url, type, hashes, styles, compressed } = files.get(path);
   const policy = res.getHeader("Content-Security-Policy");
-  if (hashes && typeof policy === "string") {
-    res.setHeader("Content-Security-Policy", policy.replace("script-src 'self'", "script-src 'self' " + hashes));
+  if ((styles || hashes) && typeof policy === "string") {
+    res.setHeader("Content-Security-Policy", policy
+      .replace("script-src 'self'", "script-src 'self' " + hashes)
+      .replace("style-src 'self'", styles ? "style-src 'self' " + styles : "style-src 'self'"));
   }
   const encoding = compressed && preferredEncoding(req.headers["accept-encoding"]);
   const suffix = encoding === "br" ? ".br" : encoding === "gzip" ? ".gz" : "";

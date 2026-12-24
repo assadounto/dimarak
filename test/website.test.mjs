@@ -16,7 +16,12 @@ for (const app of ["website", "emailpad", "launchpad"]) {
         assert.ok(readFileSync(new URL("sitemap.xml", dir), "utf8").includes("<loc>" + url + "</loc>"));
         assert.match(html, /href="\/dashboard"/);
         assert.match(html, /<h1\b/);
-        assert.match(html, /href="\/product-[\da-f]+\.css"/);
+        assert.ok(html.includes("<style>"));
+        assert.ok(html.includes('class="illustration"><svg'));
+        assert.ok(!html.includes("-cover.webp"));
+        const preview = html.match(/property="og:image" content="([^"]+)"/)[1];
+        assert.ok(preview.startsWith(url));
+        assert.ok(existsSync(new URL(preview.slice(url.length), dir)));
         assert.doesNotMatch(html, /self\.__next_f/);
       } else if (app === "website" && ["index", "about"].includes(page)) {
         assert.match(html, /<h1\b/);
