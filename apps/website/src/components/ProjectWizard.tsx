@@ -230,7 +230,7 @@ export function ProjectWizard(){
       {mode==="edit" && <div className="wizard-panel">
         <div className="plan-rail">
           <img src="/assets/step-sketch.svg" width="360" height="224" alt=""/>
-          <ol>{steps.map((label,i)=><li key={label}><button disabled={pending||i>step} aria-label={(i<step?'':(i+1)+' ')+label} aria-current={i===step?"step":undefined} onClick={()=>move(i)}>
+          <ol>{steps.map((label,i)=><li key={label}><button disabled={pending||i>step} aria-current={i===step?"step":undefined} onClick={()=>move(i)}>
             <span>{i<step?<Check size={17}/>:i+1}</span>{label}</button></li>)}</ol>
           {d.id && <p className="rail-project">{title(d)}</p>}
           <p role="status">{!storage?warning:d.id?"✓ Saved in this browser":"Progress saves in this browser as you go."}</p>
