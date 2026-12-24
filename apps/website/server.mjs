@@ -40,7 +40,28 @@ function flush() {
 setInterval(flush,3600000).unref();
 process.once("exit",flush);
 
-createServer((req,res)=>{
+// Probe a fixed set of service routes once per minute, sharing concurrent requests.
+const checks = [
+  ["Dimarak Apps","http://console:3040/"],
+  ["Accounts API","http://api:4100/api/health"],
+  ["EmailPad","http://emailpad:3042/dashboard"],
+  ["VPS Launchpad","http://launchpad:3044/dashboard"]
+];
+let latestCheck, nextCheck=0;
+function checkServices(){
+  if(!latestCheck||Date.now()>=nextCheck){
+    nextCheck=Date.now()+60000;
+    latestCheck=Promise.all(checks.map(async ([name,url])=>{
+      try{
+        const response=await fetch(url,{method:"HEAD",redirect:"error",signal:AbortSignal.timeout(4500)});
+        return {name,ok:response.ok};
+      }catch{return {name,ok:false}}
+    })).then(services=>({checked:new Date().toISOString(),services}));
+  }
+  return latestCheck;
+}
+
+createServer(async(req,res)=>{
   res.setHeader("Content-Security-Policy",policy);
   res.setHeader("X-Content-Type-Options","nosniff");
   res.setHeader("Referrer-Policy","strict-origin-when-cross-origin");
@@ -60,6 +81,7 @@ createServer((req,res)=>{
     const path=url.pathname;
     // The home export uses a hashed stylesheet and no style attributes.
     if(path==="/") res.setHeader("Content-Security-Policy",policy.replace(" 'unsafe-inline'", ""));
+    if(path==="/service-health")return send(200,"application/json",JSON.stringify(await checkServices()));
     if(path==="/health"){
       for(const file of dependencies) accessSync(new URL(file,root));
       return send(200,"application/json",'{"status":"ok"}');
