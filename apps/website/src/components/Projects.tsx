@@ -49,9 +49,48 @@ export function Projects({featured=false}:{featured?:boolean}){
   </div>;
 }
 
+const tours = {
+  xonbay: [
+    ["Find a product","Search by name or browse categories. The breadcrumb above the product gives shoppers a way back to the wider collection."],
+    ["See the details","A large photo and smaller gallery images let shoppers inspect the design. The mobile layout puts the photo before the description."],
+    ["Choose a seller","The shop link sits beside the product information, so a shopper can explore more from the same business."]
+  ],
+  homeland: [
+    ["Meet the project","The skyline and opening message introduce the idea of connecting people abroad with development back home."],
+    ["Understand the mission","The mission statement explains how the platform would connect communities and investment."],
+    ["Explore the next step","Visitors can read how the platform works before signing up. The desktop view also shows the country selector."]
+  ]
+};
+function Walkthrough({image,name}:{image:keyof typeof tours;name:string}){
+  const [mobile,toggle]=useState(false);
+  const [step,select]=useState(0);
+  const points=tours[image];
+  return <>
+    <div role="group" aria-label="Website preview" className="study-switch">
+      <button aria-pressed={!mobile} onClick={()=>toggle(false)}><Monitor size={17}/>Desktop</button>
+      <button aria-pressed={mobile} onClick={()=>toggle(true)}><Smartphone size={17}/>Mobile web</button>
+    </div>
+    <figure className={"study-screen guided "+image+(mobile?" mobile":"")}>
+      <div className="tour-image">
+        <img width={mobile?375:image==="xonbay"?1280:1265} height={mobile?812:image==="xonbay"?820:810}
+          src={asset(image,mobile)} alt={name+" website on "+(mobile?"mobile":"desktop")}/>
+        {points.map(([title],i)=><button key={title} type="button" className={"tour-pin pin-"+i}
+          aria-label={title} aria-pressed={step===i} onClick={()=>select(i)}>{i+1}</button>)}
+      </div>
+      <figcaption>
+        <small>{name} · {step+1} of {points.length}</small>
+        <div aria-live="polite" aria-atomic="true"><h2>{points[step][0]}</h2><p>{points[step][1]}</p></div>
+        <div className="tour-controls">
+          <button onClick={()=>select(step-1)} disabled={!step}>← Back</button>
+          <button onClick={()=>select((step+1)%points.length)}>{step===points.length-1?"Start again":"Next →"}</button>
+        </div>
+      </figcaption>
+    </figure>
+  </>;
+}
+
 export function CaseStudy({slug}:{slug:string}){
   const {items,status}=usePortfolio();
-  const [mobile,toggle]=useState(false);
   const [selected,pick]=useState(slug);
   useEffect(()=>{if(slug==="project")pick(new URLSearchParams(location.search).get("slug")||"")},[slug]);
   const c=items?.find(item=>item.slug===selected)?.content;
@@ -63,20 +102,15 @@ export function CaseStudy({slug}:{slug:string}){
       {c?<><small>{c.category}</small><p>{c.summary}</p></>:items?<p>This case study is currently unavailable.</p>:<div className="case-wait">{status}</div>}
     </div></div>
     {c&&<div className="wrap">
-      {screenshot(c.image)&&<div role="group" aria-label="Website preview" className="study-switch">
-        <button aria-pressed={!mobile} onClick={()=>toggle(false)}><Monitor size={17}/>Desktop</button>
-        <button aria-pressed={mobile} onClick={()=>toggle(true)}><Smartphone size={17}/>Mobile web</button>
-      </div>}
-      <figure className={"study-screen "+c.image+(mobile?" mobile":"")}>
-        <img width={mobile?390:1280} height={mobile?844:820} style={{height:"auto"}} src={asset(c.image,mobile)} alt={screenshot(c.image)?c.name+" website on "+(mobile?"mobile":"desktop"):""}/>
-        {screenshot(c.image)&&<figcaption>{c.name} · {mobile?"Mobile website":"Desktop website"} preview</figcaption>}
-      </figure>
+      {c.image==="xonbay"||c.image==="homeland"?
+        <Walkthrough key={c.image} image={c.image} name={c.name}/>:
+        <figure className={"study-screen "+c.image}><img src={asset(c.image)} alt=""/></figure>}
       <div className="work-intro block">
         <div><small>01 · The challenge</small><h2>What mattered</h2><p>{c.challenge}</p></div>
         <div><small>02 · The solution</small><h2>What we built</h2><p>{c.solution}</p></div>
       </div>
       <div className="sv-more"><a href={c.url} rel="noreferrer">Visit {c.name} ↗</a>
-        <a href="/pricing#projects">Discuss a similar project →</a></div>
+        <a href="/plan">Plan a similar project →</a></div>
     </div>}
   </div>;
 }

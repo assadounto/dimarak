@@ -136,3 +136,21 @@
  .sample{padding:3cqi 5cqi}
 }
 @media(prefers-reduced-motion:reduce){.home *, .main-head *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.nav-drop a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;text-align:left}
+.nav-drop a svg{flex:none;color:#4666b4}
+.nav-drop a[href="/plan"]{color:#1e48b4;background:#edf5ff}
+@media(min-width:931px){
+ .main-head .nav-drop:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));width:min(470px,49vw);left:50%;translate:-50% 0;gap:4px;padding:12px;font-size:15px;max-height:calc(100dvh - 120px);overflow:auto}
+ .nav-drop a{white-space:normal;line-height:1.3}
+}
+@media(max-width:930px){
+ .main-head .quick-plan{color:#214bbc}
+ .main-head nav.expanded .nav-drop a{padding:.65em .75em}
+}
+
+/* Preserve the sky colours without the turbulence filter on small screens. */
+@media(max-width:760px){:root{--dimarak-grain:none}}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+ .service-cards a .service-art{transition:transform .22s ease-out}
+}

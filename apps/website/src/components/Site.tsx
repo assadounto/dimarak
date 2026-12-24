@@ -5,7 +5,7 @@ import {ArrowDown,ArrowUp,ArrowUpRight,Boxes,BriefcaseBusiness,ChevronDown,CodeX
 import { pages, intros, consoleUrl, contact } from "../lib/content";
 
 type Path = keyof typeof pages;
-type SitePath = Path | "/trust" | "/plan";
+type SitePath = Path | "/trust" | "/plan" | "/status";
 const footerWaves = Array.from({ length: 30 }, (_, i) =>
   `M0 ${203 + i * 2} C185 ${230 - i * 7} 195 ${-110 + i * 11} 360 ${96 + i * 3} S580 ${260 - i * 6} 690 ${12 + i * 4}`,
 ).join(" ");
@@ -92,8 +92,8 @@ const groups = {
   ],
 };
 const shortcuts:Record<string,string[][]>={
-  Products:groups.Products,Services:groups.Services,
-  About:[["Portfolio","/portfolio"],["How we build","/about#process"],["Trust Center","/trust"]],
+  Products:groups.Products,Services:[...groups.Services,["View portfolio","/portfolio"],["Plan your project","/plan"]],
+  About:[["Portfolio","/portfolio"],["How we build","/about#process"],["Trust Center","/trust"],["Plan your project","/plan"]],
   Developers:[["Set up EmailPad","/developers#guide-emailpad"],["Email API reference","/developers#email-api"],["Deploy an app","/developers#guide-vpspad"],["Troubleshooting","/developers#help"]],
 };
 const navIcons:Record<string,typeof Tag>={Products:Boxes,Services:BriefcaseBusiness,Developers:CodeXml,Pricing:Tag,About:Info,Contact};
@@ -128,10 +128,11 @@ function Header({path}:{path:SitePath}){
         {shortcuts[title]&&<>
           <button className="more-links" aria-label={title+" links"} aria-expanded={open===title} aria-controls={"links-"+title} onClick={()=>expand(open===title?"":title)}><ChevronDown size={15}/></button>
           <div hidden={open!==title} className="nav-drop" id={"links-"+title}>
-            {shortcuts[title].map(([text,href])=><a key={href} href={href}>{text}</a>)}
+            {shortcuts[title].map(([text,href])=><a key={href} href={href}>{text}<ArrowUpRight size={15} aria-hidden="true"/></a>)}
           </div>
         </>}
       </div>})}
+      <a className="quick-work quick-plan" href="/plan"><MessagesSquare size={19}/>Plan your project<ArrowUpRight size={17}/></a>
       <a className="quick-work" href="/portfolio"><BriefcaseBusiness size={19}/>Portfolio<ArrowUpRight size={17}/></a>
     </nav>
     <a className="pill" href={consoleUrl}>Open Console</a>
@@ -163,7 +164,7 @@ export function Site({ path, children, cover = true }: { path: SitePath; cover?:
       <a className="skip-content" href="#content">Skip to content</a>
       <Header path={path}/>
       <main id="content">
-        {cover && path !== "/" && path !== "/trust" && path !== "/plan" && <Cover path={path} />}
+        {cover && path !== "/" && path !== "/trust" && path !== "/plan" && path !== "/status" && <Cover path={path} />}
         {children}
       </main>
       <footer ref={footer} id="footer">
@@ -199,6 +200,7 @@ export function Site({ path, children, cover = true }: { path: SitePath; cover?:
           </div>
           <nav aria-label="Legal and trust" className="trust-footer">
             <a href="/trust">Trust Center</a>
+            <a href="/status">Service status</a>
             <a href="/privacy">Privacy</a>
             <a href="/terms">Terms</a>
             <a href="/cookies">Cookies</a>
