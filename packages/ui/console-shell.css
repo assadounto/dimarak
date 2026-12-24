@@ -729,3 +729,39 @@ html:has(.console) {
     from { opacity: 0; transform: translateX(-12px); }
   }
 }
+
+.console .page-shortcuts { margin: 9px 0 0; font-size: 13px; }
+.page-shortcuts > div, .console .page-shortcuts button {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.console .page-shortcuts button {
+  border:0;
+  border-radius:7px;
+  background:transparent;
+  color:var(--muted);
+  font:inherit;
+  padding:8px 10px;
+  min-height:36px;
+  text-align:left;
+}
+.page-shortcuts button:first-child { flex:1; }
+.page-shortcuts button svg:last-child:not(:only-child) { margin-left:auto; }
+.console .page-shortcuts button:hover { color:var(--ink); background:var(--soft); }
+.console .page-shortcuts [aria-pressed=true] { color:var(--blue); }
+.page-shortcuts [aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.console .page-shortcuts section {
+  margin:4px 0 6px 14px;
+  border-left:1px solid var(--line);
+  padding:0 0 0 5px;
+}
+.console .page-shortcuts section button { width:100%; color:var(--ink); }
+.console .page-shortcuts p { font-size:12px; margin:5px 8px; color:var(--muted); }
+@media(min-width:961px){.compact .page-shortcuts{display:none}}
+@media(max-width:960px){.console .page-shortcuts button{min-height:44px}}
+
+.console button[aria-label="Activity"]{position:relative}
+.console .activity-unread{position:absolute;right:6px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--blue);border:2px solid var(--surface)}
+.console .header-popover button.activity-read{display:block;text-align:center;color:var(--blue);padding:10px}
+.console .header-popover button.activity-read:disabled{cursor:default;color:var(--muted)}

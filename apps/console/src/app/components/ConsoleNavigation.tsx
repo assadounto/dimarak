@@ -20,9 +20,9 @@ import {
   Settings2,
   ShieldCheck,
 } from "lucide-react";
-import { Sidebar, RailProfile } from "../../../../../packages/ui/Sidebar";
+import { Sidebar, RailProfile, PageShortcuts } from "../../../../../packages/ui/Sidebar";
 import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import type { ConsoleProps, Activity, Dashboard, View } from "../types";
 import { request } from "../request";
 import { groups } from "../navigation";
@@ -72,6 +72,21 @@ export function ConsoleNavigation({
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState("");
   const [activityItems, setActivityItems] = useState<Activity[] | null>(null);
+  const seenKey="dimarak.activity."+account.id+"."+workspace.id;
+  const [seen,markSeen]=useState("");
+  useEffect(()=>{
+    activityRequest.current++;
+    setActivityItems(null);
+    try {markSeen(localStorage.getItem(seenKey)||"")} catch {markSeen("")}
+  },[seenKey]);
+  const activity=activityItems??data.recent;
+  const latest=activity[0]?.id;
+  const unread=!!latest&&latest!==seen;
+  function markRead(){
+    if(!latest)return;
+    markSeen(latest);
+    try {localStorage.setItem(seenKey,latest)} catch {}
+  }
   const activityRequest = useRef(0);
   async function refreshActivity(workspaceId: string) {
     const id = ++activityRequest.current;
@@ -175,7 +190,7 @@ export function ConsoleNavigation({
                 toggle("activity");
               }}
             >
-              <Bell size={19} />
+              <Bell size={19} />{unread&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
             </button>
             {menu === "activity" && (
               <div className="header-popover activity-popover">
@@ -198,7 +213,10 @@ export function ConsoleNavigation({
                     <button onClick={() => void refreshActivity(workspace.id)}>Retry</button>
                   </div>
                 ) : (
-                  <ActivityList items={activityItems ?? []} limit={4} />
+                  <>
+                    <ActivityList items={activity} limit={6} />
+                    {!!latest&&<button className="activity-read" disabled={!unread} onClick={markRead}>{unread?"Mark all as read":"All caught up"}</button>}
+                  </>
                 )}
               </div>
             )}
@@ -288,6 +306,8 @@ export function ConsoleNavigation({
             )}
           </div>
         </div>
+        <PageShortcuts product="console" page={view} links={groups.flatMap(group=>group.items.map(item=>[item.id,item.label] as [string,string]))}
+          navigate={id=>navigate(id as View)}/>
         {groups.map((group) => (
           <div className="nav-group" key={group.label}>
             <div className="sidebar-label">{group.label}</div>

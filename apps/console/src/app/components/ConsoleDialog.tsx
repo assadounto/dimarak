@@ -261,6 +261,10 @@ export function ConsoleDialog({
               autoFocus
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={event=>{
+                if(event.key==="Enter"&&!event.nativeEvent.isComposing)
+                  event.currentTarget.closest(".dialog-form")?.querySelector<HTMLButtonElement>(".search-results button")?.click();
+              }}
               placeholder="Search apps or console pages"
             />
           </label>

@@ -21,7 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { Sidebar, RailProfile } from "./Sidebar";
+import { Sidebar, RailProfile, PageShortcuts } from "./Sidebar";
 import { AppBar, names } from "./Dashboard";
 import { ThemeSwitch } from "./ThemeSwitch";
 import type { Product, Workspace } from "../types/dashboard";
@@ -146,6 +146,7 @@ export function ProductShell({
             <small>{workspace?.role ? "Workspace " + workspace.role : mode}</small>
           </span>
         </div>
+        <PageShortcuts product={product} page={page} links={links} navigate={id=>{show(false);location.hash=id}}/>
         <nav aria-label="Workspace">
           {groups.map(([heading,keys])=>{
             const visible=links.filter(([key])=>keys.includes(key));
@@ -189,6 +190,9 @@ export function ProductShell({
         <div>
           <input
             autoFocus
+            onKeyDown={e=>{
+              if(e.key==="Enter"&&!e.nativeEvent.isComposing)dialog.current?.querySelector<HTMLAnchorElement>("a")?.click()
+            }}
             placeholder="Search pages"
             aria-label="Search pages"
             type="search"
