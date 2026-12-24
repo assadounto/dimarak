@@ -88,9 +88,13 @@ body:has(.product-shell),
   align-items: center;
   gap: 10px;
 }
-.console .topbar {
-  position: relative;
+.console .topbar,
+.console .platform-ui-top {
+  position: sticky;
+  top: 0;
   z-index: 10;
+}
+.console .topbar {
   gap: 9px;
   min-height: 62px;
   padding: 10px var(--page-inset);
@@ -653,9 +657,9 @@ body:has(.product-shell),
   .console
     :is(.panel, .sidebar, .icon-button, .global-search, .nav-item, .theme-switch, .header-apps) {
     transition:
-      background-color 0.24s,
-      color 0.2s,
-      border-color 0.2s;
+      background-color 120ms ease-out,
+      color 120ms ease-out,
+      border-color 120ms ease-out;
   }
 }
 .console :is(.workspace-icon, .rail-profile > span, .nav-item.selected svg) { color: var(--ink); }
@@ -684,4 +688,44 @@ body:has(.product-shell),
 .console .global-search kbd { font-family: inherit; }
 @media (max-width: 960px) {
   .console .sidebar .nav-item { min-height: 44px; }
+}
+
+/* Keep focus targets clear of the header, including after keyboard navigation. */
+html:has(.console) {
+  scrollbar-gutter: stable;
+}
+.console :is(.main, .platform-ui-content, .sidebar nav, .platform-ui-rail nav) :is(:focus, [id]) {
+  scroll-margin-block: 82px 16px;
+}
+.console :is(.sidebar, .platform-ui-rail) {
+  overscroll-behavior: contain;
+}
+.console :is(.rail-brand, .platform-ui-brand) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--rail);
+}
+.console .topbar :is(.header-popover, .ds-menu) {
+  max-height: calc(100dvh - 88px);
+  max-width: calc(100vw - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.console :is(.mobile-menu, .rail-dismiss, .platform-ui-mobile, .nav-item) {
+  touch-action: manipulation;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .console .topbar :is(.header-popover, .ds-menu:not([hidden])) {
+    animation: open-dashboard-menu 120ms ease-out;
+  }
+  .console :is(.sidebar-open, .platform-ui-rail.is-open) {
+    animation: open-dashboard-rail 150ms ease-out;
+  }
+  @keyframes open-dashboard-menu {
+    from { opacity: 0; transform: translateY(-4px); }
+  }
+  @keyframes open-dashboard-rail {
+    from { opacity: 0; transform: translateX(-12px); }
+  }
 }
