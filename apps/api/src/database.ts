@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS accounts (
   email text NOT NULL, name text NOT NULL, password_hash text,
   created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(issuer, subject)
 );
+CREATE TABLE IF NOT EXISTS project_drafts (
+  account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  id uuid NOT NULL, content jsonb NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(account_id,id)
+);
+ALTER TABLE website_enquiries ADD COLUMN IF NOT EXISTS planner_account text REFERENCES accounts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS planner_enquiries ON website_enquiries(planner_account,created_at DESC) WHERE planner_account IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS local_account_email ON accounts(lower(email)) WHERE issuer = 'local';
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS platform_role text NOT NULL DEFAULT 'user'
   CHECK (platform_role IN ('user','admin','owner'));

@@ -74,6 +74,35 @@ test(
     assert.equal((await call("/admin")).status, 401);
     assert.equal((await call("/admin", "GET", undefined, a.cookie)).status, 403);
     assert.equal(b.status, 201);
+    const planner=(cookie,body,origin="http://127.0.0.1:3050")=>fetch(base+"/planner",{
+      method:"POST",headers:{"Content-Type":"application/json",Origin:origin,Cookie:cookie||""},body:JSON.stringify(body)
+    });
+    const list={action:"list"};
+    assert.equal((await planner("",list)).status,401);
+    assert.equal((await planner(a.cookie,list,"https://other.example")).status,403);
+    const first=await planner(a.cookie,list);
+    assert.equal(first.headers.get("access-control-allow-credentials"),"true");
+    assert.equal(first.headers.get("cache-control"),"no-store");
+    const {account}=await first.json();
+    const other=(await (await planner(b.cookie,list)).json()).account;
+    const idA=crypto.randomUUID();
+    const draft={step:2,goal:1,name:"First draft",stage:"Idea",audience:"",details:"",features:[],when:"",budget:"",note:"",override:null,email:"omitted@example.test"};
+    const save={action:"save",account,id:idA,draft};
+    assert.equal((await planner(b.cookie,save)).status,409);
+    assert.equal((await planner(a.cookie,{...save,draft:{...draft,step:33}})).status,400);
+    assert.equal((await planner(a.cookie,save)).status,201);
+    await planner(b.cookie,{action:"delete",account:other,id:idA});
+    assert.equal((await (await planner(b.cookie,list)).json()).drafts.length,0);
+    const saved=(await (await planner(a.cookie,list)).json()).drafts[0];
+    assert.equal(saved.content.name,draft.name);
+    assert.equal(saved.content.email,undefined);
+    const send={action:"send",account,id:crypto.randomUUID(),name:"Alice",email:"alice@example.test",company:"",topic:"Custom software",description:"Please scope a new project."};
+    assert.equal((await planner(a.cookie,send)).status,201);
+    assert.equal((await planner(b.cookie,{...send,account:other})).status,409);
+    assert.equal((await (await planner(b.cookie,list)).json()).enquiries.length,0);
+    assert.equal((await (await planner(a.cookie,list)).json()).enquiries[0].status,"New");
+    await planner(a.cookie,{action:"delete",account,id:idA});
+    assert.equal((await (await planner(a.cookie,list)).json()).drafts.length,0);
     const workspace = await call(
       "/workspaces",
       "POST",

@@ -82,3 +82,27 @@
   .wizard .rail-project+p{text-align:center}
   .plan-work h2{text-wrap:initial}
 }
+
+.plan-account,.cost-check{border:1px solid #dbe5f4;background:white;color:#173259;padding:18px 22px;border-radius:20px;overflow-wrap:anywhere}
+.plan-account{display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin-bottom:18px}
+.plan-account>div:first-child{flex:1 1 300px}
+.plan-account p,.wizard .cost-check p{font-size:14px;margin:4px 0}
+.plan-account>p,.plan-account details{width:100%}
+.account-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.account-actions a{color:#1645ae;text-decoration:underline;padding:8px 0}
+.plan-account button{font-size:14px;padding:9px 14px}
+.plan-account summary,.cost-check summary{color:#174aa3;cursor:pointer;padding:5px 0}
+.cost-check{margin-top:18px;background:#f6faff}
+.cost-check>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cost-check select{display:block;margin-top:8px;padding:13px 10px;border-radius:10px;width:100%;font:inherit;border:1px solid #bfd1e6}
+.cost-check button{margin-top:8px}
+.cost-check button:disabled{opacity:.6}
+.brief-print{display:none}
+@media(max-width:480px){.cost-check>div{grid-template-columns:1fr}.plan-account,.cost-check{padding:14px}}
+@media print{
+ body:has(.brief-print) :is(.main-head,.wizard-wrap,footer,aside,.skip-content,.navigation-progress,.back-top){display:none!important}
+ html:has(.brief-print),body:has(.brief-print),.wizard:has(.brief-print){background:white;color:#11213a;margin:0;padding:0;min-height:0}
+ .brief-print{display:block;padding:8mm;font:12pt/1.6 BodyText,sans-serif}
+ .brief-print strong{color:#1952bd;font:700 23pt Round,sans-serif}
+ .brief-print div{border-block:1px solid #ccd7eb;white-space:pre-wrap;overflow-wrap:anywhere;margin:1.5em 0;padding:1em 0}
+}

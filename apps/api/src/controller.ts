@@ -156,6 +156,14 @@ export class PlatformController {
     if(req.headers.origin!==origin) throw new BadRequestException("Invalid request origin.");
     return this.accounts.editPortfolio(await this.user(req),objectBody(body));
   }
+  @Post("planner") async planner(@Req() req: Request, @Body() body:unknown) {
+    const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
+    if(req.originalUrl!=="/api/planner" || req.headers.origin!==allowed ||
+       req.headers["content-type"]?.split(";")[0]!=="application/json")
+      throw new BadRequestException("Invalid planner request.");
+    const source=req.headers["x-forwarded-for"]?.split(",").at(-1)?.trim() || "local";
+    return this.accounts.planner(await this.user(req),objectBody(body),source);
+  }
   @Post("enquiries") async enquire(@Req() req: Request, @Body() body: unknown) {
     const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
     if (req.originalUrl !== "/api/enquiries" || req.headers.origin !== allowed ||

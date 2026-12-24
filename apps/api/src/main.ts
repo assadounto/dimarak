@@ -34,7 +34,8 @@ async function bootstrap() {
     if (["/api/portfolio","/api/team"].includes(req.originalUrl) && req.method === "GET") {
       res.setHeader("Access-Control-Allow-Origin",mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com");
     }
-    if (req.originalUrl === "/api/enquiries" && ["POST","OPTIONS"].includes(req.method)) {
+    const planner=req.originalUrl==="/api/planner";
+    if ((planner || req.originalUrl === "/api/enquiries") && ["POST","OPTIONS"].includes(req.method)) {
       const allowed = mode === "demo" ? "http://127.0.0.1:3050" : "https://dimarak.com";
       res.setHeader("Vary", "Origin");
       if (req.headers.origin !== allowed) {
@@ -42,6 +43,7 @@ async function bootstrap() {
         return;
       }
       res.setHeader("Access-Control-Allow-Origin", allowed);
+      if(planner) res.setHeader("Access-Control-Allow-Credentials","true");
       res.setHeader("Access-Control-Allow-Methods", "POST");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type");
       if (req.method === "OPTIONS") {

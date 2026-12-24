@@ -18,7 +18,7 @@ const topics = {
   "Other project": "Other project",
 };
 type Plan = {
-  topic:string; description:string; onMessage:(value:string)=>void;
+  account?:string; topic:string; description:string; onMessage:(value:string)=>void;
   onSent:(reference:string)=>void; onPending:(value:boolean)=>void;
 };
 export function Brief({plan}:{plan?:Plan} = {}) {
@@ -37,15 +37,16 @@ export function Brief({plan}:{plan?:Plan} = {}) {
       name:form.get("name"),email:form.get("email"),company:form.get("company"),website:form.get("website"),
       topic:topics[topic as keyof typeof topics],description,
     };
-    const signature = JSON.stringify(payload);
+    const signature = JSON.stringify([plan?.account,payload]);
     if (description.trim().length<10) { report("Please add a few more details about your request.");return; }
     setPending(true); plan?.onPending(true); report("");
     try {
       if (signature!==retry.current.signature) retry.current={signature,id:crypto.randomUUID()};
-      const response=await fetch(new URL("/api/enquiries",consoleUrl),{
-        method:"POST",headers:{"Content-Type":"application/json"},credentials:"omit",
-        body:JSON.stringify({...payload,id:retry.current.id}),signal:AbortSignal.timeout(18000)
+      const response=await fetch(new URL(plan?.account?"/api/planner":"/api/enquiries",consoleUrl),{
+        method:"POST",headers:{"Content-Type":"application/json"},credentials:plan?.account?"include":"omit",
+        body:JSON.stringify({...payload,id:retry.current.id,account:plan?.account,action:plan?.account?"send":undefined}),signal:AbortSignal.timeout(18000)
       });
+      if(plan?.account && [401,409].includes(response.status)){report("Reconnect to the same Dimarak account before sending.");return;}
       if(response.status===429){report("Too many attempts. Please wait ten minutes or use the email link.");return;}
       if(response.status===400){report("Check your name, email address and message, then try again.");return;}
       if(!response.ok || (await response.json()).id!==retry.current.id) throw new Error();

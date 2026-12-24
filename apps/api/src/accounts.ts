@@ -170,7 +170,43 @@ export class Accounts {
   private readonly enquiriesBySource = new Map<string,number>();
   private enquiryWindow = Date.now();
   private submissions = 0;
-  async submitEnquiry(body:Record<string,unknown>, source:string) {
+  async planner(actor:Account,body:Record<string,unknown>,source:string){
+    const action=body.action;
+    if(action==="list"){
+      const drafts=await this.db.query("SELECT id,content,saved_at FROM project_drafts WHERE account_id=$1 ORDER BY saved_at DESC",[actor.id]);
+      const enquiries=await this.db.query("SELECT left(id::text,8) AS reference,topic,status,created_at FROM website_enquiries WHERE planner_account=$1 ORDER BY created_at DESC LIMIT 50",[actor.id]);
+      return {account:actor.id,email:actor.email,drafts,enquiries};
+    }
+    if(body.account!==actor.id)throw new ConflictException("Reconnect to your account.");
+    if(action==="send")return this.submitEnquiry(body,source,actor.id);
+    const id=body.id;
+    if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
+      throw new BadRequestException("Invalid draft ID.");
+    if(action==="delete"){
+      await this.db.query("DELETE FROM project_drafts WHERE account_id=$1 AND id=$2",[actor.id,id]);
+      return {id};
+    }
+    if(action!=="save"||!body.draft||typeof body.draft!=="object"||Array.isArray(body.draft))
+      throw new BadRequestException("Invalid project.");
+    const d=body.draft as Record<string,unknown>;
+    const text=(value:unknown,max:number)=>typeof value==="string"&&value.length<=max&&!value.includes("\0");
+    if(typeof d.step!=="number"||!Number.isInteger(d.step)||d.step<0||d.step>4||
+       typeof d.goal!=="number"||!Number.isInteger(d.goal)||d.goal<(d.step===0?-1:0)||d.goal>5||
+       !Array.isArray(d.features)||d.features.length>8||!d.features.every(v=>text(v,100))||
+       !(d.override===null||text(d.override,900))||
+       !Object.entries({name:55,stage:160,audience:75,details:260,when:60,budget:45,note:110}).every(([k,n])=>text(d[k],n)))
+      throw new BadRequestException("Check your project details.");
+    const {step,goal,name,stage,audience,details,features,when,budget,note,override}=d;
+    const content=JSON.stringify({step,goal,name,stage,audience,details,features,when,budget,note,override});
+    return this.db.transaction(async db=>{
+      await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE",[actor.id]);
+      const [row]=await db.query("SELECT count(*) AS total FROM project_drafts WHERE account_id=$1",[actor.id]);
+      if(Number(row.total)>=25)throw new ConflictException("Delete an account copy before saving another.");
+      await db.query("INSERT INTO project_drafts(account_id,id,content) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",[actor.id,id,content]);
+      return {id};
+    });
+  }
+  async submitEnquiry(body:Record<string,unknown>, source:string, plannerAccount:string|null=null) {
     if (Date.now() - this.enquiryWindow >= 600000) {
       this.enquiriesBySource.clear();
       this.enquiryWindow = Date.now();
@@ -195,10 +231,10 @@ export class Accounts {
       throw new BadRequestException("Check your email and enquiry details.");
     this.enquiriesBySource.set(source,count+1);
     this.submissions++;
-    const rows = await this.db.query(`INSERT INTO website_enquiries (id,name,email,company,topic,description)
-      VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO NOTHING RETURNING id`,[id,name,email,company,topic,description]);
+    const rows = await this.db.query(`INSERT INTO website_enquiries (id,name,email,company,topic,description,planner_account)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING RETURNING id`,[id,name,email,company,topic,description,plannerAccount]);
     if (!rows.length) {
-      const existing=await this.db.query(`SELECT id FROM website_enquiries WHERE id=$1 AND name=$2 AND email=$3 AND company=$4 AND topic=$5 AND description=$6`,[id,name,email,company,topic,description]);
+      const existing=await this.db.query(`SELECT id FROM website_enquiries WHERE id=$1 AND name=$2 AND email=$3 AND company=$4 AND topic=$5 AND description=$6 AND planner_account IS NOT DISTINCT FROM $7`,[id,name,email,company,topic,description,plannerAccount]);
       if (!existing.length) throw new ConflictException("Start a new enquiry.");
     }
     return {id};
