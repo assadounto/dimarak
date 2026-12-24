@@ -16,7 +16,7 @@ function Brand() {
 }
 function Cover({ path }: { path: Exclude<Path, "/"> }) {
   const [label, title, text, image, links] = intros[path];
-  const originalWidth = {work:1200,desk:1200,team:1100,studio:1100,infrastructure:1400,engineering:1400}[image];
+  const originalWidth = {work:1200,desk:1200,advisor:879,planning:879,infrastructure:1400,review:879,bench:879}[image];
   const [line, second] = title.split("<br>");
   return (
     <>

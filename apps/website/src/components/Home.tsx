@@ -45,10 +45,10 @@ export function ProductDemo({email=false,children}:{email?:boolean;children:Reac
 }
 
 const paths=[
- ["Businesses","Make daily work easier","Give customers a place to book appointments, pay for an order or track a repair. Your team can see each request in one place.","desk","Explore our services","/services"],
- ["Startups","Test your idea with real users","Start with the smallest useful version of your product. Test an app, a circuit board or both before committing to a larger build.","lab","Plan a prototype","#plan"],
+ ["Businesses","Make daily work easier","Give customers a place to book appointments, pay for an order or track a repair. Your team can see each request in one place.","booking","Explore our services","/services"],
+ ["Startups","Test your idea with real users","Start with the smallest useful version of your product. Test an app, a circuit board or both before committing to a larger build.","bench","Plan a prototype","#plan"],
  ["Developers","Go from a commit to a live app","Deploy from GitHub to your own server, verify your domain and send the first welcome email from your app.","coding","Read the setup guides","/developers"],
- ["Enterprises","Connect systems across sites","Bring equipment readings and business records together. Give teams a shared view of stock levels, maintenance needs and changes across locations.","engineering","Discuss an integration","/contact?project=Connected%20system#brief"]
+ ["Enterprises","Connect systems across sites","Bring equipment readings and business records together. Give teams a shared view of stock levels, maintenance needs and changes across locations.","pump","Discuss an integration","/contact?project=Connected%20system#brief"]
 ];
 export function Paths(){
  const [active,set]=useState(0);

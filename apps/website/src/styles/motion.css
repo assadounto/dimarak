@@ -144,11 +144,9 @@ main :is(.pd-window,.dev-console,.signal-dash,.signal-board){font-variant-numeri
  .tour .try-demo{min-width:0}
 }
 @media(prefers-reduced-motion:no-preference){
- @view-transition{navigation:auto}
- ::view-transition-old(root){animation:fade-out .14s ease-out both}
- ::view-transition-new(root){animation:fade-in .19s ease-out both}
  @keyframes fade-in{from{opacity:0}to{opacity:1}}
- @keyframes fade-out{to{opacity:0}}
+ @keyframes enter-cover{from{transform:translateY(5px)}}
+ .cover .wrap{animation:enter-cover .22s ease-out}
  @keyframes glide-up{from{opacity:.44;translate:0 10px}to{opacity:1;translate:0 0}}
  @keyframes dash-grow{from{transform:scaleY(.05)}to{transform:scaleY(1)}}
  @keyframes route-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}

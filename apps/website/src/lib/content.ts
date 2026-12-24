@@ -50,7 +50,7 @@ export const intros = {
     "For businesses",
     "Engineering<br>for your business",
     "Explore software, electronics, AI and connected systems. Bring us an early idea or a system your team already uses.",
-    "studio",
+    "bench",
     [
       ["Our services", "#expertise"],
       ["How we work", "#process"],
@@ -72,7 +72,7 @@ export const intros = {
   "/pricing": [
     "Pricing & enquiries","Find the right<br>starting point",
     "We haven’t published fixed rates yet. Choose a product or service and tell us what you need so we can discuss pricing with you.",
-    "studio",[["Products","#tools"],["Projects","#projects"],["Enterprise","#enterprise"]],
+    "planning",[["Products","#tools"],["Projects","#projects"],["Enterprise","#enterprise"]],
   ],
   "/portfolio": [
     "Selected work","Our portfolio",
@@ -83,7 +83,7 @@ export const intros = {
     "About Dimarak",
     "From circuits<br>to software",
     "We build the software people use, the electronics behind it and the tools developers use to keep it running.",
-    "engineering",
+    "review",
     [
       ["Our work", "#work"],
       ["How we build", "#process"],
@@ -94,7 +94,7 @@ export const intros = {
     "Contact Dimarak",
     "Let’s talk",
     "Tell us what you want to build, ask about a product or get help with an existing setup.",
-    "team",
+    "advisor",
     [
       ["Send an enquiry", "#brief"],
       ["Other enquiries", "#topics"],
@@ -127,7 +127,7 @@ export const scenarios = [
     "software",
     "/products/emailpad",
     "Explore EmailPad",
-    "support",
+    "inventory",
     "I want to sync stock across my shop and website.",
   ],
   [
@@ -139,7 +139,7 @@ export const scenarios = [
     "ai",
     "/services/ai",
     "Explore AI services",
-    "agent",
+    "advisor",
     "I want to help my team review and answer returns requests.",
   ],
   [
@@ -187,7 +187,7 @@ export const scenarios = [
     "software",
     "/products/emailpad",
     "Explore EmailPad",
-    "team",
+    "booking",
     "I want a booking system that offers cancelled slots to my waiting list.",
   ],
   [
@@ -199,7 +199,7 @@ export const scenarios = [
     "electronics",
     "/services/connected",
     "Explore connected systems",
-    "electronics",
+    "logger",
     "I want to monitor freezer temperatures and get alerts when limits are exceeded.",
   ],
   [
@@ -211,7 +211,7 @@ export const scenarios = [
     "ai",
     "/services/ai",
     "Explore AI services",
-    "desk",
+    "invoice",
     "I want to extract invoice details and flag duplicates for review.",
   ],
   [
@@ -235,7 +235,7 @@ export const scenarios = [
     "automation",
     "/services/connected",
     "Explore connected systems",
-    "machine",
+    "pump",
     "I want to track equipment downtime and report the causes by shift.",
   ],
 ] as const;

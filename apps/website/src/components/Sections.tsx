@@ -126,7 +126,7 @@ export function Topics() {
             Choose a topic to start an enquiry, or write to{" "}
             <a href={"mailto:" + contact}>{contact}</a>.
           </p>
-          <img loading="lazy" src="/assets/team.jpg" alt="A team gathered around a desk" />
+          <img loading="lazy" src="/assets/planning.jpg" alt="Two designers reviewing a prototype and sketches" />
         </div>
         <div>
           <a className="topic" href="/contact?project=support#brief">

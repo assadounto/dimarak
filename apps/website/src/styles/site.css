@@ -98,7 +98,7 @@ li:before{content:"✓";background:#00a3ef;color:white;font:700 .78em/1.55 sans-
 .stack img{aspect-ratio:1.95}
 .stack svg{width:17%;left:0;top:13%;filter:drop-shadow(0 7px 11px #25246624)}
 .dark{background:#0d0e10;color:white}
-.banner{background:linear-gradient(transparent,#0009),url('/assets/studio.jpg') center 42%/cover;height:max(300px,37vw);display:flex;align-items:end;overflow:hidden;color:white}
+.banner{background:linear-gradient(transparent,#0009),url('/assets/bench.jpg') center 42%/cover;height:max(300px,37vw);display:flex;align-items:end;overflow:hidden;color:white}
 .banner div{white-space:nowrap;font-size:max(48px,5vw);padding:2vw 0;border-top:1px solid #ffffff66;letter-spacing:-.05em;transform:translateX(-8%)}
 .devices{height:49vw;overflow:clip}
 .phones{display:flex;gap:1vw;align-items:center}
@@ -207,6 +207,7 @@ nav{gap:1.2vw}
 @media(max-width:760px){
 nav{gap:0;font-size:clamp(11px,3.2vw,15px)}
 .cover>img{width:100%}
+.cover.services>img{object-position:67% center}
 .cover:before{background:linear-gradient(#140d4777,transparent 45%),linear-gradient(45deg,var(--tone) 10%,transparent 100%),linear-gradient(0deg,var(--glow),#15143950 85%)}
 .cover .wrap{padding:165px 0 50px}
 .cover h1{font-size:clamp(41px,11vw,64px)}
