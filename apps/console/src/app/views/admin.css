@@ -247,7 +247,6 @@
 }
 .company-admin .admin-group-title[aria-expanded=false] svg{transform:rotate(-90deg)}
 .console.company-admin .platform-ui-rail .admin-group a{min-height:37px;margin-block:1px;padding:8px 11px;gap:10px}
-.company-admin .platform-ui-rail nav a[aria-current]{box-shadow:inset 3px 0 0 var(--blue)}
 .company-admin .platform-ui-bottom{padding:8px 0 14px;border-top:1px solid var(--line)}
 .company-admin .platform-ui-profile{padding:10px 6px 0;border:0}
 .admin-portals :is(summary,a){display:flex;align-items:center;gap:10px;cursor:pointer;padding:9px 10px;border-radius:8px;color:var(--muted);font-weight:550}
@@ -311,7 +310,6 @@
 .company-admin .cp .cp-filter select{min-height:42px}
 .company-admin .cp .cp-title nav{padding-top:12px;border-top:1px solid var(--line)}
 .company-admin .cp .cp-title nav button{background:transparent;border:0;color:var(--muted)}
-.company-admin .cp .cp-title nav button[aria-pressed=true]{background:var(--selected);color:var(--blue)}
 .company-admin .deal-board>section{background:var(--soft);border-radius:14px;padding:10px;box-shadow:none}
 .company-admin .deal-board>section article{box-shadow:var(--elevation);border-radius:10px}
 .company-admin .deal-board>section h3{font-size:14px}
@@ -340,7 +338,6 @@
 .company-admin .portfolio-admin{display:grid;grid-template-columns:minmax(190px,1fr) minmax(0,3fr);gap:var(--gap);align-items:start}
 .company-admin .portfolio-admin>.enquiry-bar{flex-direction:column;align-items:stretch;gap:9px}
 .company-admin .portfolio-admin>.enquiry-bar .button{text-align:left;justify-content:flex-start;padding:12px}
-.company-admin .portfolio-admin>.enquiry-bar [aria-pressed=true]{color:var(--blue);background:var(--selected);border-color:transparent}
 .company-admin .portfolio-admin form{max-width:none}
 .company-admin .team-editor{background:transparent;box-shadow:none;border:0}
 .company-admin .team-workspace{gap:var(--gap);margin-top:var(--gap);max-width:none}
@@ -386,4 +383,30 @@
  .company-admin .platform-ui-pages button{padding:8px;font-size:13px}
  .company-admin .platform-ui-main :is(input[type=search],select,textarea){font-size:16px}
  .company-admin .portfolio-admin>.enquiry-bar{align-items:stretch;flex-direction:column}
+}
+
+/* Keep emphasis consistent across Admin, including embedded tools. */
+.console.company-admin .platform-ui-content :is(h1,h2,h3,b,strong,legend,.cp-total),
+.console.company-admin .platform-ui-identity b,.console.company-admin .platform-ui-top>strong{font-weight:700}
+.console.company-admin #admin-rail nav a{font-weight:550;color:var(--ink);box-shadow:none}
+.console.company-admin #admin-rail nav a svg{color:var(--muted)}
+.console.company-admin #admin-rail nav a[aria-current]{background:var(--selected)}
+.console.company-admin :is(.platform-inbox,.portfolio-admin)>.enquiry-bar button[aria-pressed],
+.console.company-admin .cp .cp-title nav button[aria-pressed],
+.console.company-admin .team-choice[aria-pressed]{
+  background:transparent;color:var(--ink);border-color:transparent;box-shadow:none;font-weight:600
+}
+.console.company-admin .platform-ui-content :is(.enquiry-bar,.cp-title nav,.team-picker) button[aria-pressed]:hover{background:var(--soft)}
+.console.company-admin .platform-ui-content :is(.enquiry-bar,.cp-title nav,.team-picker) button[aria-pressed=true],
+.console.company-admin .platform-ui-content .team-choice[aria-pressed=true]{background:var(--selected)}
+.company-admin .directory-reset{justify-content:space-between;gap:8px;color:var(--muted);font-size:14px;flex-wrap:wrap}
+.company-admin .admin-reset{background:transparent;border:none;color:var(--blue);font:inherit;font-size:14px;font-weight:600;min-height:40px;cursor:pointer}
+.company-admin .admin-reset:hover{text-decoration:underline}
+.portal-results>div:first-child{position:sticky;top:calc(-1 * var(--panel-space));z-index:1;background:var(--surface)}
+.portal-results #portal-options{display:block;padding:0;border:0;margin:0}
+.portal-results #portal-options a{scroll-margin-block:78px 8px;color:var(--ink)}
+.portal-results #portal-options a[aria-selected=true]{background:var(--selected)}
+.portal-results #portal-options small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+@media(max-width:800px){
+ body:has(.company-admin .platform-ui-rail.is-open){overflow:hidden}
 }

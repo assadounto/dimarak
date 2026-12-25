@@ -103,8 +103,12 @@ export function Directory({refresh}:{refresh:number}){
       <select aria-label="Department filter" value={department} onChange={e=>choose(e.target.value)}><option value="">All departments</option>{[...new Set(members.map(m=>m.department))].map(v=><option key={v}>{v}</option>)}</select>
       <select aria-label="Access filter" value={scope} onChange={e=>limit(e.target.value)}><option value="">All access</option><option value="support">Support</option><option value="work">Assigned only</option></select>
     </div>
+    {data&&(filter||department||scope)&&<div className="cp-line directory-reset">
+      <small role="status">Showing {visible.length} of {members.length}</small>
+      <button type="button" className="dir-switch" onClick={()=>{find("");choose("");limit("")}}>Clear filters</button>
+    </div>}
     <div className="dir-labels"><span>Staff</span><span>Department</span><span>Open tasks</span><span>Access</span></div>
-    {!data?<p role="status">Loading staff…</p>:!members.length?<div className="dir-empty"><Users size={28}/><h3>Build your team</h3><p>Add an existing account to assign work and manage access.</p><button onClick={()=>open("add")}>Add your first staff member</button></div>:!visible.length?<p>No staff match your filters.</p>:null}
+    {!data?(!error&&<p role="status">Loading staff…</p>):!members.length?<div className="dir-empty"><Users size={28}/><h3>Build your team</h3><p>Add an existing account to assign work and manage access.</p><button onClick={()=>open("add")}>Add your first staff member</button></div>:!visible.length?<p>No staff match your filters.</p>:null}
     {visible.map(m=><button className="dir-person" key={m.account} onClick={()=>open("staff-"+m.account)}>
       <span className="dir-name"><span className="dir-avatar">{initials(m.name)}</span><span><b>{m.name}</b><small>{m.job}</small></span></span>
       <span className="dir-dept"><Layers size={15}/>{m.department}</span>
@@ -114,7 +118,7 @@ export function Directory({refresh}:{refresh:number}){
    </article>
    <article className="cp-box">
     <div className="cp-line"><h3>{history?"Internal tasks":"Due soon"}</h3><button className="dir-switch" onClick={()=>show(!history)}>{history?"Open only":"View all"}</button></div>
-    {!data?<p>Loading tasks…</p>:!(history?tasks:pending).length?<div className="dir-empty"><CircleCheck size={27}/><p>No {history?"recent":"open"} internal tasks.</p></div>:null}
+    {!data?(!error&&<p>Loading tasks…</p>):!(history?tasks:pending).length?<div className="dir-empty"><CircleCheck size={27}/><p>No {history?"recent":"open"} internal tasks.</p></div>:null}
     {(history?tasks:pending.slice(0,6)).map(t=><button className="dir-task" key={t.id} onClick={()=>open("todo-"+t.id)}>
       <span><b>{t.title}</b><small>{t.name} · {t.state}</small><small data-overdue={t.state!=="Done"&&t.due<today}><CalendarDays size={14}/> Due {new Date(t.due+"T00:00:00").toLocaleDateString("en",{day:"numeric",month:"short",year:"numeric"})}</small></span>
       <span className="dir-avatar">{initials(t.name)}</span><ChevronRight size={15}/>

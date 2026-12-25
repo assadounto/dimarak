@@ -39,7 +39,7 @@ export function Enquiries({refresh}:{refresh:number}) {
 
   return <div className="platform-inbox">
     <div className="enquiry-bar">{["All",...statuses].map(s=>
-      <button className={"button "+(s===filter?"primary":"secondary")} key={s} aria-pressed={filter===s}
+      <button className="button secondary" key={s} aria-pressed={filter===s}
         onClick={()=>{go(1);select(s)}}>{s}</button>)}</div>
     {error&&<p role="alert">{error}</p>}
     {!data&&!error&&<p role="status">Loading enquiries…</p>}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {PortalSearch} from "./PortalSearch";
 import {Directory} from "./Directory";
 import {Operations} from "./Operations";
@@ -65,11 +65,21 @@ function currentSection() {
   return sections.find(([id])=>id===location.hash.slice(1))?.[0] ?? "overview";
 }
 
+const railPreference="dimarak-admin-groups-v1";
+function savedGroups(){
+  try{
+    const value:unknown=JSON.parse(sessionStorage.getItem(railPreference)||"null");
+    if(Array.isArray(value))return groups.map(([name])=>name).filter(name=>value.includes(name));
+  }catch{/* Private browsing can block storage. */}
+  return ["Products","Website","Access & security"];
+}
+
 export function Admin() {
   const [session,setSession] = useState<Session>();
   const [error,setError] = useState("");
   const [section,setSection] = useState<Section>("overview");
   const [collapsed,collapse]=useState<string[]>(["Products","Website","Access & security"]);
+  const toggleRef=useRef<HTMLButtonElement>(null);
   const [open,setOpen] = useState(false);
   const [refresh,setRefresh] = useState(0);
   async function load(){
@@ -87,7 +97,8 @@ export function Admin() {
       window.scrollTo(0,0);
       document.title=sections.find(([key])=>key===next)![1]+" · Dimarak Admin";
     };
-    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape")setOpen(false);};
+    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))setOpen(false);};
+    collapse(savedGroups());
     change();
     window.addEventListener("hashchange",change);
     window.addEventListener("keydown",escape);
@@ -96,6 +107,23 @@ export function Admin() {
   useEffect(()=>{
     if(session?.account) document.querySelector('#admin-rail a[aria-current]')?.scrollIntoView({block:"nearest"});
   },[section,open,session]);
+  useEffect(()=>{
+    if(!open)return;
+    const desktop=window.matchMedia("(min-width:801px)");
+    const closeOnResize=()=>{if(desktop.matches)setOpen(false)};
+    const button=toggleRef.current;
+    desktop.addEventListener("change",closeOnResize);
+    document.querySelector<HTMLButtonElement>('#admin-rail [aria-label="Close menu"]')?.focus({preventScroll:true});
+    return ()=>{
+      desktop.removeEventListener("change",closeOnResize);
+      button?.focus({preventScroll:true});
+    };
+  },[open]);
+  function toggleGroup(name:string){
+    const next=collapsed.includes(name)?collapsed.filter(n=>n!==name):[...collapsed,name];
+    collapse(next);
+    try{sessionStorage.setItem(railPreference,JSON.stringify(next))}catch{/* Keep in memory. */}
+  }
   async function logout(){
     try {
       const result=await request<{redirect:string|null}>("/auth/logout","POST",{});
@@ -121,7 +149,7 @@ export function Admin() {
           const expanded=!collapsed.includes(name);
           return <div key={name} className="admin-group">
             <button className="admin-group-title" aria-expanded={expanded} aria-controls={"group-"+index}
-              onClick={()=>collapse(old=>expanded?[...old,name]:old.filter(n=>n!==name))}>
+              onClick={()=>toggleGroup(name)}>
               {name}<ChevronDown size={14}/>
             </button>
             <div id={"group-"+index} hidden={!expanded}>
@@ -144,11 +172,11 @@ export function Admin() {
           <button title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button></div>
       </div>
     </aside>
-    <main className="platform-ui-main">
-      <header className="platform-ui-top"><button aria-label="Open admin navigation" className="platform-ui-mobile" aria-expanded={open}
+    <main className="platform-ui-main" inert={open}>
+      <header className="platform-ui-top"><button ref={toggleRef} aria-label="Open admin navigation" className="platform-ui-mobile" aria-expanded={open}
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
         <strong>Admin</strong><span className="admin-crumb"><ChevronRight size={14}/>{groupFor(section)}<ChevronRight size={14}/>{label}</span>
-        <div className="platform-ui-tools"><PortalSearch pages={sections}/><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
+        <div className="platform-ui-tools"><PortalSearch pages={sections} current={section} groupName={id=>groupFor(id as Section)}/><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
           <RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={account.name}>{initials(account.name)}</span></div>
       </header>
       <div className="platform-ui-content">
@@ -207,7 +235,8 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
   return <>
     {directory&&<div className="platform-ui-filter"><label><Search size={17}/><input aria-label={placeholder} placeholder={placeholder} type="search"
       maxLength={254} value={query} onChange={e=>{setPage(1);setQuery(e.target.value);}}/></label>
-      {report&&!("apps" in report)&&<small aria-live="polite">{("users" in report?report.users:report.items).length} on this page</small>}
+      {query&&<button className="admin-reset" onClick={()=>{setQuery("");setPage(1)}}>Clear search</button>}
+      <small aria-live="polite">{loading?"Updating…":report&&!("apps" in report)?("users" in report?report.users:report.items).length+" on this page":""}</small>
       {section==="admins"&&account.platformRole==="owner"&&<a className="button secondary" href="#accounts">Manage roles <ArrowUpRight size={15}/></a>}</div>}
     {message&&<p className="platform-ui-message" role="status">{message}</p>}
     {error&&<div className="alert" role="alert">{error}</div>}
@@ -232,9 +261,9 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
           {(report.items as Event[]).map(e=><tr key={e.id}><td>{e.action}</td><td>{e.target}</td><td>{e.actor}</td><td>{stamp(e.created_at)}</td></tr>)}
         </DataTable>}
         {!("users" in report?report.users:report.items).length&&<p className="platform-ui-empty">{query?"No matches. Try a different search.":"No records yet."}</p>}
-        <div className="platform-ui-pages"><button className="button compact secondary" disabled={busy||loading||page===1} onClick={()=>setPage(page-1)}>Previous</button>
+        {(page>1||report.more)&&<div className="platform-ui-pages"><button className="button compact secondary" disabled={busy||loading||page===1} onClick={()=>setPage(page-1)}>Previous</button>
           <span aria-live="polite">{loading?"Updating…":"Page "+page}</span>
-          <button className="button compact secondary" disabled={busy||loading||!report.more} onClick={()=>setPage(page+1)}>Next</button></div>
+          <button className="button compact secondary" disabled={busy||loading||!report.more} onClick={()=>setPage(page+1)}>Next</button></div>}
       </div>)}
   </>;
 }
