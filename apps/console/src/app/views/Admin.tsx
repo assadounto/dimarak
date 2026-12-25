@@ -5,7 +5,7 @@ import {PortalSearch} from "./PortalSearch";
 import {Directory} from "./Directory";
 import {Operations} from "./Operations";
 import {Pipeline,Finance} from "./Business";
-import { Settings2,Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
+import { ChevronDown,ContactRound,ChartColumn,Headphones,ReceiptText,CreditCard,Monitor,Images,IdCard, Settings2,Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
   Briefcase, Inbox, LogOut, Menu, RefreshCw, Search, ShieldCheck, Users, X, type LucideIcon } from "lucide-react";
 import { DataTable, Panel } from "../../../../../packages/ui/Panel";
 import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
@@ -19,26 +19,36 @@ import { Enquiries } from "./Enquiries";
 import { Auth } from "./Auth";
 
 const sections = [
-  ["overview","Dashboard",LayoutDashboard,"Platform overview","Monitor account growth, workspace activity and access."],
-  ["staff","Staff & tasks",Users,"Staff & tasks","Manage staff access, departments and internal to-dos."],
-  ["accounts","Users",Users,"Users","Find accounts and manage their platform access."],
+  ["overview","Overview",LayoutDashboard,"Company overview","Account growth, product adoption and recent activity."],
+  ["staff","Staff & tasks",ContactRound,"Staff & tasks","Manage staff access, departments and internal to-dos."],
+  ["accounts","User accounts",Users,"User accounts","Find accounts and manage their platform access."],
   ["workspaces","Workspaces",Building2,"Workspaces","Review owners, membership, pending invitations and enabled apps."],
   ["applications","Applications",Grid2X2,"Applications","See which products are enabled across workspaces."],
   ["enquiries","Enquiries",Inbox,"Website enquiries","Review messages from dimarak.com and follow up by email."],
   ["pipeline","Sales pipeline",Columns3,"Sales pipeline","Track sales opportunities and open quotations."],
-  ["support","Support",Inbox,"Support","Assign tickets and reply to clients."],
-  ["billing","Billing",Wallet,"Billing","Manage subscription offers and invoices."],
-  ["analytics","Analytics",Activity,"Analytics","Review sales and service performance."],
+  ["support","Support",Headphones,"Support","Assign tickets and reply to clients."],
+  ["payments","Payment settings",CreditCard,"Payment settings","Configure checkout and manual payment instructions."],
+  ["billing","Invoices & plans",ReceiptText,"Invoices & subscriptions","Manage subscription offers and invoices."],
+  ["analytics","Analytics",ChartColumn,"Analytics","Review sales and service performance."],
   ["automation","Automation",Settings2,"Automation","Manage automatic updates."],
-  ["finance","Finance",Wallet,"Finance","Review payments, expenses and expected receipts."],
-  ["projects","Project CRM",Briefcase,"Client projects","Manage quotes, delivery and payment verification."],
-  ["portfolio","Portfolio",Briefcase,"Portfolio","Save drafts and publish case studies to dimarak.com."],
-  ["team","Team",Users,"Team profiles","Manage the people shown on Dimarak’s About page."],
+  ["finance","Finance report",Wallet,"Finance","Review payments, expenses and expected receipts."],
+  ["projects","Client projects",Briefcase,"Client projects","Manage quotes, delivery and payment verification."],
+  ["portfolio","Portfolio",Images,"Portfolio","Save drafts and publish case studies to dimarak.com."],
+  ["team","Public team",IdCard,"Public team profiles","Manage the people shown on Dimarak’s About page."],
   ["admins","Administrators",ShieldCheck,"Administrators","Only the platform owner can grant or revoke admin access."],
-  ["sessions","Sessions",Activity,"Active sessions","View signed-in accounts and end their Dimarak app sessions."],
+  ["sessions","Sessions",Monitor,"Active sessions","View signed-in accounts and end their Dimarak app sessions."],
   ["audit","Audit log",History,"Audit log","Review role changes and session actions across the platform."],
 ] as const;
 type Section = typeof sections[number][0];
+const groups:[string,Section[]][] = [
+  ["Company",["overview","staff","analytics","automation"]],
+  ["Client work",["enquiries","pipeline","projects","support"]],
+  ["Billing & finance",["billing","finance","payments"]],
+  ["Products",["accounts","workspaces","applications"]],
+  ["Website",["portfolio","team"]],
+  ["Access & security",["admins","sessions","audit"]]
+];
+const groupFor=(section:Section)=>groups.find(([,ids])=>ids.includes(section))![0];
 type Session = { mode:"oidc"|"demo"; account:Account|null; socialProviders:string[] };
 type Identity = Pick<Account,"id"|"name"|"email"|"created_at">;
 type Person = Identity & { role: Account["platformRole"]; eligible:boolean; workspaces:number; sessions:number; latest:string; expires:string };
@@ -59,6 +69,7 @@ export function Admin() {
   const [session,setSession] = useState<Session>();
   const [error,setError] = useState("");
   const [section,setSection] = useState<Section>("overview");
+  const [collapsed,collapse]=useState<string[]>(["Products","Website","Access & security"]);
   const [open,setOpen] = useState(false);
   const [refresh,setRefresh] = useState(0);
   async function load(){
@@ -68,13 +79,23 @@ export function Admin() {
   }
   useEffect(()=>{
     void load();
-    const change=()=>{setSection(currentSection());setOpen(false);window.scrollTo(0,0);};
+    const change=()=>{
+      const next=currentSection();
+      setSection(next);
+      collapse(old=>old.filter(name=>name!==groupFor(next)));
+      setOpen(false);
+      window.scrollTo(0,0);
+      document.title=sections.find(([key])=>key===next)![1]+" · Dimarak Admin";
+    };
     const escape=(e:KeyboardEvent)=>{if(e.key==="Escape")setOpen(false);};
     change();
     window.addEventListener("hashchange",change);
     window.addEventListener("keydown",escape);
     return ()=>{window.removeEventListener("hashchange",change);window.removeEventListener("keydown",escape);};
   },[]);
+  useEffect(()=>{
+    if(session?.account) document.querySelector('#admin-rail a[aria-current]')?.scrollIntoView({block:"nearest"});
+  },[section,open,session]);
   async function logout(){
     try {
       const result=await request<{redirect:string|null}>("/auth/logout","POST",{});
@@ -90,19 +111,35 @@ export function Admin() {
     <Logo/><h1>Admin access required</h1><p>Ask the platform owner to grant access to {account.email}.</p>
     <a className="button secondary" href="/">Back to dashboard</a><button onClick={logout}>Sign out</button>{error}</div>;
   const [,label,,title,description]=sections.find(([id])=>id===section)!;
-  return <div className="console admin-shell">
+  return <div className="console admin-shell company-admin" data-section={section}>
     {open && <button className="platform-ui-backdrop" aria-label="Close navigation" onClick={()=>setOpen(false)}/>}
     <aside id="admin-rail" className={"platform-ui-rail"+(open?" is-open":"")}>
       <div className="platform-ui-brand"><a href="#overview" onClick={()=>setOpen(false)}><Logo small/></a>
         <button className="platform-ui-mobile" aria-label="Close menu" onClick={()=>setOpen(false)}><X/></button></div>
       <nav aria-label="Administration">
-        {sections.map(([id,text,Icon],i)=><div key={id}>
-          {(i===0||id==="admins")&&<p className="platform-ui-label">{i===0?"Platform":"Access & security"}</p>}
-          <a href={"#"+id} aria-current={section===id?"page":undefined} onClick={()=>setOpen(false)}>
-            <Icon size={18}/>{text}{section===id&&<ChevronRight size={15}/>}</a>
-        </div>)}
+        {groups.map(([name,ids],index)=>{
+          const expanded=!collapsed.includes(name);
+          return <div key={name} className="admin-group">
+            <button className="admin-group-title" aria-expanded={expanded} aria-controls={"group-"+index}
+              onClick={()=>collapse(old=>expanded?[...old,name]:old.filter(n=>n!==name))}>
+              {name}<ChevronDown size={14}/>
+            </button>
+            <div id={"group-"+index} hidden={!expanded}>
+              {ids.map(key=>{
+                const [id,text,Icon]=sections.find(([route])=>route===key)!;
+                return <a key={id} href={"#"+id} aria-current={section===id?"page":undefined} onClick={()=>setOpen(false)}>
+                  <Icon size={17}/>{text}
+                </a>
+              })}
+            </div>
+          </div>
+        })}
       </nav>
-      <div className="platform-ui-bottom"><a href="/client">Client portal</a>{account.staff&&<a href="/staff">Staff portal</a>}<a href="/"><ArrowLeft size={17}/>Back to apps</a>
+      <div className="platform-ui-bottom">
+        <details className="admin-portals"><summary><Grid2X2 size={16}/> Switch portal <ChevronDown size={14}/></summary>
+          <a href="/"><ArrowLeft size={16}/>Dimarak Apps</a>
+          <a href="/client">Client portal</a>{account.staff&&<a href="/staff">Staff portal</a>}
+        </details>
         <div className="platform-ui-profile"><IdentityCell person={account} subtitle={account.platformRole==="owner"?"Platform owner":"Administrator"}/>
           <button title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button></div>
       </div>
@@ -110,14 +147,14 @@ export function Admin() {
     <main className="platform-ui-main">
       <header className="platform-ui-top"><button aria-label="Open admin navigation" className="platform-ui-mobile" aria-expanded={open}
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
-        <ShieldCheck size={18}/><strong>Company</strong><ChevronRight size={14}/><span>{label}</span>
+        <strong>Admin</strong><span className="admin-crumb"><ChevronRight size={14}/>{groupFor(section)}<ChevronRight size={14}/>{label}</span>
         <div className="platform-ui-tools"><PortalSearch pages={sections}/><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
           <RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={account.name}>{initials(account.name)}</span></div>
       </header>
       <div className="platform-ui-content">
         {section!=="staff"&&<div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>}
         {error && <p className="alert" role="alert">{error}</p>}
-        {section==="staff"?<Directory refresh={refresh}/>:(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
+        {section==="staff"?<Directory refresh={refresh}/>:(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:(section==="projects"||section==="payments")?<Projects key={section} staff settingsOnly={section==="payments"} refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
     </main>
   </div>;
@@ -170,6 +207,7 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
   return <>
     {directory&&<div className="platform-ui-filter"><label><Search size={17}/><input aria-label={placeholder} placeholder={placeholder} type="search"
       maxLength={254} value={query} onChange={e=>{setPage(1);setQuery(e.target.value);}}/></label>
+      {report&&!("apps" in report)&&<small aria-live="polite">{("users" in report?report.users:report.items).length} on this page</small>}
       {section==="admins"&&account.platformRole==="owner"&&<a className="button secondary" href="#accounts">Manage roles <ArrowUpRight size={15}/></a>}</div>}
     {message&&<p className="platform-ui-message" role="status">{message}</p>}
     {error&&<div className="alert" role="alert">{error}</div>}
@@ -186,7 +224,7 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
                 <button className="button compact secondary" disabled={busy||loading}
                   onClick={()=>change(person,sessions?"signout":person.role==="admin"?"revoke":"grant")}>
                   {sessions?"End sessions":person.role==="admin"?"Revoke admin":"Make admin"}</button>:
-                <span className="small-note">{person.id===account.id?"You":"—"}</span>}</td></tr>)}
+                <span className="small-note">{person.id===account.id?"You":person.role==="owner"?"Owner":"—"}</span>}</td></tr>)}
         </DataTable>:section==="workspaces"?<DataTable columns={["Workspace","Owner","Members","Pending invites","Enabled apps","Created"]}>
           {(report.items as Workspace[]).map(w=><tr key={w.id}><td><b>{w.name}</b></td><td>{w.owners}</td>
             <td>{w.members}</td><td>{w.pending}</td><td>{w.apps?.join(", ")||"—"}</td><td>{date(w.created_at)}</td></tr>)}
@@ -216,13 +254,19 @@ export function Dashboard({data}:{data:Overview}){
     <div className="platform-ui-metrics">{metrics.map(([key,label,Icon,id])=>
       <a href={"#"+id} key={key}><span><Icon size={18}/></span><ArrowUpRight size={16}/>
         <b>{data.totals[key].toLocaleString()}</b><small>{label}</small></a>)}</div>
+    <nav className="admin-shortcuts" aria-label="Company shortcuts">
+      {(["staff","enquiries","projects","support","finance"] as const).map(key=>{
+        const [id,label,Icon]=sections.find(([id])=>id===key)!;
+        return <a key={id} href={"#"+id}><Icon size={16}/>{label}<ArrowUpRight size={14}/></a>
+      })}
+    </nav>
     <div className="platform-ui-grid">
       <Panel title="New users" meta={<select aria-label="Registration period" value={period} onChange={e=>setPeriod(Number(e.target.value))}>
         {[7,14,30].map(n=><option key={n} value={n}>Last {n} days</option>)}</select>}>
         <div className="platform-ui-growth"><strong>{days.reduce((sum,d)=>sum+d.count,0)}</strong> registrations · UTC</div>
         <div className="platform-ui-bars" aria-label="Daily registrations">{days.map(({key,count},i)=>
           <div key={key} title={key+" · "+count+" new users"} aria-label={key+" · "+count+" new users"}>
-            <div style={{height:(count/peak*100)+"%"}}>{count>0&&period!==30&&<small>{count}</small>}</div>
+            <div className="registration-bar"><svg viewBox="0 0 1 100" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y={100-count/peak*100} width="1" height={count/peak*100}/></svg>{count>0&&period!==30&&<small>{count}</small>}</div>
             {(i===0||i===period-1||i===Math.floor(period/2))&&<time>{key.slice(5).replace("-","/")}</time>}
           </div>)}</div>
       </Panel>

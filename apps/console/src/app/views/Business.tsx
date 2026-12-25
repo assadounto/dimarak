@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {Download,ArrowLeft,ArrowRight,GripVertical} from "lucide-react";
+import {DataTable} from "../../../../../packages/ui/Panel";
 import {request} from "../request";
 
 type Value={currency:string;amount:string};
@@ -123,16 +124,20 @@ export function Finance({refresh}:{refresh:number}){
         </details>
         <article className="cp-box"><h3>Monthly transactions</h3>
           {!data.entries.length&&<p>No transactions in this period.</p>}
-          {data.entries.map(r=><div className="cp-line cp-history" key={r.id}>
-            <div><strong>{r.enquiry?<a href={projectLink(r.enquiry)}>{r.description}</a>:r.description}</strong><p>{r.day} · {r.kind} · {r.category}</p></div>
-            <div className="cp-actions"><b>{r.kind==="Expense"?"−":""}{amount(r.amount)}</b>
-            {!r.enquiry&&<button onClick={()=>{if(window.confirm("Void this expense and remove it from totals?"))void save({action:"void",id:r.id})}}>Void</button>}</div>
-          </div>)}
+          {!!data.entries.length&&<DataTable columns={["Date","Transaction","Category","Amount","Actions"]}>
+            {data.entries.map(r=><tr key={r.id}>
+             <td>{r.day}</td><td>{r.enquiry?<a href={projectLink(r.enquiry)}>{r.description}</a>:r.description}<small>{r.kind}</small></td>
+             <td>{r.category}</td><td><strong>{r.kind==="Expense"?"−":""}{amount(r.amount)}</strong></td>
+             <td>{r.enquiry?<a href={projectLink(r.enquiry)}>View →</a>:<button onClick={()=>{if(window.confirm("Void this expense and remove it from totals?"))void save({action:"void",id:r.id})}}>Void</button>}</td>
+            </tr>)}
+          </DataTable>}
         </article>
         <article className="cp-box">
           <div className="cp-line"><div><h3>Outstanding across all months · {amount(data.totals.outstanding)}</h3><p>Overdue · {amount(data.totals.overdue)}</p></div>
           <button onClick={()=>csv([["Due","Project","Reference","Status","Currency","Balance"],...data.pending.map(r=>[r.due,r.title,r.payment_ref,r.state,currency,Number(r.amount)/100])],"Dimarak-outstanding-"+currency)}>Export balances</button></div>
-          {data.pending.map(r=><div className="cp-line cp-history" key={r.id}><div><a href={projectLink(r.enquiry)}>{r.title}</a><p>{r.due} · {r.payment_ref} · {r.state}</p></div><strong>{amount(r.amount)}</strong></div>)}
+          {data.pending.length?<DataTable columns={["Project","Reference","Due","Status","Balance"]}>
+           {data.pending.map(r=><tr key={r.id}><td><a href={projectLink(r.enquiry)}>{r.title}</a></td><td>{r.payment_ref}</td><td>{r.due}</td><td><span className="cp-tag" data-state={r.state}>{r.state}</span></td><td><strong>{amount(r.amount)}</strong></td></tr>)}
+          </DataTable>:<p>No outstanding balances in {currency}.</p>}
         </article>
       </>}
     </fieldset>

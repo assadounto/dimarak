@@ -42,7 +42,7 @@ export function PortfolioEditor({refresh}:{refresh:number}) {
   return <div className="portfolio-admin">
     <div className="enquiry-bar">
       <button className="button secondary" disabled={busy} onClick={()=>open(initial)}>+ New project</button>
-      {rows.map(item=><button key={item.slug} disabled={busy} className="button secondary" onClick={()=>open(item)}>
+      {rows.map(item=><button key={item.slug} aria-pressed={row.slug===item.slug} disabled={busy} className="button secondary" onClick={()=>open(item)}>
         {item.draft.name} · {item.live?item.changed?"Changes pending":"Live":"Draft"}</button>)}
     </div>
     <form onSubmit={e=>{e.preventDefault();void submit("save")}}>

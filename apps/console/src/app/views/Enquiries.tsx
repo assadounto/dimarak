@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { request } from "../request";
+import {DataTable} from "../../../../../packages/ui/Panel";
 import { Mail } from "lucide-react";
 
 
@@ -43,22 +44,23 @@ export function Enquiries({refresh}:{refresh:number}) {
     {error&&<p role="alert">{error}</p>}
     {!data&&!error&&<p role="status">Loading enquiries…</p>}
     {data&&!data.items.length&&<p>No enquiries in this view.</p>}
-    {data?.items.map(m=><article key={m.id}>
-      <div className="enquiry-bar">
-        <strong>{m.topic}</strong><time>{new Date(m.created_at).toLocaleString()}</time>
-        <span>#{m.id.slice(0,8)}</span>
-      </div>
-      <h3>{m.name}{m.company?" · "+m.company:""}</h3>
-      <span>{m.email}</span>
-      <p>{m.description}</p>
-      <div className="enquiry-bar">
-        <a className="button secondary" href={"mailto:"+m.email+"?subject="+encodeURIComponent("Dimarak · "+m.topic+" #"+m.id.slice(0,8))}><Mail size={16}/> Reply by email</a>
-        <a className="button secondary" href={"/admin?project="+m.id+"#projects"}>Open project</a>
-        <label>Status <select value={m.status} disabled={busy} onChange={e=>update(m.id,e.target.value)}>
-          {statuses.map(s=><option key={s}>{s}</option>)}
-        </select></label>
-      </div>
-    </article>)}
+
+    {!!data?.items.length&&<div className="panel platform-ui-table">
+     <DataTable columns={["Contact","Enquiry","Received","Status","Actions"]}>
+      {data.items.map(m=><tr key={m.id}>
+       <td><b>{m.name}</b>{m.company&&<small>{m.company}</small>}<small>{m.email}</small></td>
+       <td><details className="enquiry-message"><summary>{m.topic}</summary><small>#{m.id.slice(0,8)}</small><p>{m.description}</p></details></td>
+       <td><time dateTime={m.created_at}>{new Date(m.created_at).toLocaleDateString(undefined,{dateStyle:"medium"})}</time></td>
+       <td><select aria-label={"Status for "+m.name} value={m.status} disabled={busy} onChange={e=>update(m.id,e.target.value)}>
+        {statuses.map(s=><option key={s}>{s}</option>)}
+       </select></td>
+       <td><div className="enquiry-bar">
+        <a className="button secondary" href={"mailto:"+m.email+"?subject="+encodeURIComponent("Dimarak · "+m.topic+" #"+m.id.slice(0,8))}><Mail size={15}/> Reply</a>
+        <a href={"/admin?project="+m.id+"#projects"}>Project →</a>
+       </div></td>
+      </tr>)}
+     </DataTable>
+    </div>}
     {data&&(page>1||data.more)&&<div className="enquiry-bar">
       <button className="button secondary" disabled={page===1} onClick={()=>go(page-1)}>Previous</button>
       Page {page}

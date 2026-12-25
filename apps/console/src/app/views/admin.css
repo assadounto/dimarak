@@ -235,3 +235,155 @@
  .console.admin-shell .platform-ui-top{padding-inline:6px}
  .console.admin-shell .platform-ui-top strong{font-size:12px}
 }
+
+/* Company administration */
+.company-admin .platform-ui-rail{padding:0 13px;overflow:hidden}
+.company-admin .platform-ui-rail nav{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;min-height:0;flex:1;padding:4px 3px 16px}
+.company-admin .platform-ui-brand{border-bottom:1px solid var(--line)}
+.company-admin .admin-group{margin-top:7px}
+.company-admin .admin-group-title{
+ width:100%;padding:9px 10px;color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;
+ letter-spacing:.07em;display:flex;align-items:center;justify-content:space-between;border-radius:8px;min-height:34px
+}
+.company-admin .admin-group-title[aria-expanded=false] svg{transform:rotate(-90deg)}
+.console.company-admin .platform-ui-rail .admin-group a{min-height:37px;margin-block:1px;padding:8px 11px;gap:10px}
+.company-admin .platform-ui-rail nav a[aria-current]{box-shadow:inset 3px 0 0 var(--blue)}
+.company-admin .platform-ui-bottom{padding:8px 0 14px;border-top:1px solid var(--line)}
+.company-admin .platform-ui-profile{padding:10px 6px 0;border:0}
+.admin-portals :is(summary,a){display:flex;align-items:center;gap:10px;cursor:pointer;padding:9px 10px;border-radius:8px;color:var(--muted);font-weight:550}
+.admin-portals summary svg:last-child{margin-left:auto}
+.company-admin :is(.admin-group-title,.admin-portals a,.admin-portals summary):hover{background:var(--soft);color:var(--ink)}
+.company-admin .platform-ui-top{position:sticky;top:0;z-index:10}
+.company-admin .platform-ui-top .admin-crumb{display:flex;align-items:center;gap:9px;font-size:13px}
+.company-admin .platform-ui-content{max-width:1480px;gap:var(--gap);padding-block:28px 48px}
+.company-admin .platform-ui-content>.cp{max-width:none}
+.company-admin .platform-ui-title p{max-width:72ch}
+.company-admin .platform-ui-main :is(h1,h2,h3,b,strong,small,p,td,summary,a){overflow-wrap:anywhere}
+.company-admin .platform-ui-main :is(.panel,.cp-box,.cp-line>*,.cp-actions>*,.table-scroll,fieldset,.cp-fields>*,.cp-filter label){min-width:0}
+.company-admin .platform-ui-main :is(input,select,textarea,button,summary,a,[tabindex]){scroll-margin-block:90px 28px}
+.company-admin .admin-shortcuts{display:flex;gap:10px;flex-wrap:wrap}
+.company-admin .admin-shortcuts a{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:10px 14px;color:var(--ink);font-size:14px;font-weight:550;flex:1 1 auto}
+.admin-shortcuts svg:first-child{color:var(--blue)}
+.admin-shortcuts svg:last-child{margin-left:auto;color:var(--muted)}
+.company-admin .admin-shortcuts a:hover{background:var(--selected);color:var(--blue)}
+.company-admin .platform-ui-grid .panel-heading{margin:0 0 16px;align-items:center;justify-content:space-between}
+.company-admin .platform-ui-grid .platform-ui-row{gap:14px;min-width:0}
+.company-admin .platform-ui-row time{white-space:nowrap}
+.company-admin .platform-ui-bars>div .registration-bar{background:none;height:100%;position:relative}
+.registration-bar svg{width:100%;height:100%;display:block;fill:var(--accent)}
+.company-admin .platform-ui-bars .registration-bar small{top:auto;bottom:100%;font-size:11px}
+.company-admin .platform-ui-bars>div:hover .registration-bar{background:var(--selected)}
+.company-admin .platform-ui-content .platform-ui-filter label{border-radius:10px;padding:10px 14px;max-width:100%;flex:1 1 240px}
+.company-admin .platform-ui-filter small{color:var(--muted)}
+.company-admin .platform-ui-filter input{font-size:14px;border:0}
+.company-admin .platform-ui-filter label input:focus-visible{outline:none}
+.company-admin .platform-ui-content .platform-ui-table{border-radius:14px;overflow:hidden;padding:0}
+.company-admin .table-scroll{overflow-x:auto;max-width:100%}
+.company-admin .cp-box>.table-scroll{border:1px solid var(--line);border-radius:11px}
+.company-admin .platform-ui-main .responsive-table{width:100%;min-width:0;border-spacing:0;border-collapse:collapse;text-align:left}
+.console.company-admin .platform-ui-main .responsive-table :is(th,td){
+ padding:15px clamp(12px,1.2vw,20px);vertical-align:middle;white-space:normal;line-height:1.45;text-align:left
+}
+.console.company-admin .platform-ui-main .responsive-table th{background:var(--soft);font-weight:650;font-size:13px;letter-spacing:0;border:0}
+.company-admin .responsive-table tbody tr+tr{border-top:1px solid var(--line)}
+.company-admin .responsive-table td{border:0}
+.company-admin .responsive-table td small{display:block;margin-top:3px;line-height:1.4;color:var(--muted);font-size:12px}
+.company-admin .responsive-table td :is(a,summary){color:var(--blue);font-weight:600}
+.company-admin .responsive-table td :is(a,summary):hover{text-decoration:underline}
+.company-admin .responsive-table select{background:var(--surface);max-width:100%;font-size:14px}
+.company-admin .responsive-table .platform-ui-identity{max-width:min(27vw,340px)}
+.company-admin .responsive-table .platform-ui-identity :is(small,b){white-space:normal}
+.company-admin .platform-ui-pages{background:var(--surface);font-size:13px;justify-content:space-between}
+.company-admin .platform-ui-pages button:disabled{opacity:.5}
+.company-admin .enquiry-message summary{cursor:pointer}
+.company-admin .enquiry-message p{margin:10px 0;max-height:260px;overflow:auto}
+.company-admin .platform-inbox{grid-template-columns:minmax(0,1fr)}
+.company-admin .platform-inbox>.enquiry-bar{gap:7px}
+.company-admin .platform-inbox .enquiry-bar button{padding:8px 14px;min-height:38px}
+.company-admin .cp .cp-tag:is([data-state=Active],[data-state=In\ progress]){color:var(--blue);background:var(--selected);border-color:transparent}
+.company-admin .cp .cp-tag[data-state=High]{background:#d248391a;color:var(--ink);border-color:#d2483940}
+.company-admin .cp .cp-box.cp-list{padding:0}
+.company-admin .cp .project-columns,.company-admin .cp .cp-list>button{padding:14px 18px;gap:12px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 110px 18px}
+.company-admin .project-columns{display:grid;color:var(--muted);background:var(--soft);font-size:13px;font-weight:600}
+.company-admin .cp-list>button:hover{background:var(--soft)}
+.company-admin .cp .cp-list button strong{font-size:15px;font-weight:650}
+.company-admin .cp .cp-list button b{display:block}
+.company-admin .cp .cp-filter select{min-height:42px}
+.company-admin .cp .cp-title nav{padding-top:12px;border-top:1px solid var(--line)}
+.company-admin .cp .cp-title nav button{background:transparent;border:0;color:var(--muted)}
+.company-admin .cp .cp-title nav button[aria-pressed=true]{background:var(--selected);color:var(--blue)}
+.company-admin .deal-board>section{background:var(--soft);border-radius:14px;padding:10px;box-shadow:none}
+.company-admin .deal-board>section article{box-shadow:var(--elevation);border-radius:10px}
+.company-admin .deal-board>section h3{font-size:14px}
+.company-admin .deal-board article select{max-width:100%;font-size:13px;background:var(--surface)}
+.company-admin .board-tools{margin:18px 0 10px;align-items:end}
+.company-admin .board-tools label{flex:1;min-width:min(100%,230px);max-width:480px}
+.company-admin .cp .cp-actions.ops-search{max-width:670px}
+.company-admin .cp .cp-box meter{width:100%;accent-color:var(--blue)}
+.company-admin .ticket-dialog form{margin-top:20px}
+.company-admin .ticket-dialog .cp-fields{grid-template-columns:1fr}
+.company-admin .platform-ui-filter label{max-width:460px}
+.company-admin .platform-ui-filter label input{padding:0;min-height:22px;height:22px}
+.company-admin .cp-box meter::-webkit-meter-bar{background:var(--soft);border:none}
+.company-admin .cp-box meter::-webkit-meter-optimum-value{background:var(--accent);border-radius:8px}
+.company-admin .cp-box meter::-moz-meter-bar{background:var(--accent)}
+.company-admin .platform-ui-rail .admin-group-title:focus-visible{outline-offset:-2px}
+.company-admin .platform-ui-rail .admin-group a:focus-visible{outline-offset:-2px}
+.company-admin[data-section=automation] .cp fieldset{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.company-admin[data-section=automation] .cp-box{display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+.company-admin[data-section=automation] .cp-box .cp-line{align-items:start}
+.company-admin[data-section=automation] .cp .cp-box p{font-size:14px;margin:0}
+.company-admin .platform-ui-content :is(.portfolio-admin form,.portfolio-admin>.enquiry-bar,.team-workspace form,.team-preview,.team-picker){
+ background:var(--surface);border-radius:15px;border:1px solid var(--line);box-shadow:var(--elevation);
+ padding:var(--panel-space);margin:0;min-width:0
+}
+.company-admin .portfolio-admin{display:grid;grid-template-columns:minmax(190px,1fr) minmax(0,3fr);gap:var(--gap);align-items:start}
+.company-admin .portfolio-admin>.enquiry-bar{flex-direction:column;align-items:stretch;gap:9px}
+.company-admin .portfolio-admin>.enquiry-bar .button{text-align:left;justify-content:flex-start;padding:12px}
+.company-admin .portfolio-admin>.enquiry-bar [aria-pressed=true]{color:var(--blue);background:var(--selected);border-color:transparent}
+.company-admin .portfolio-admin form{max-width:none}
+.company-admin .team-editor{background:transparent;box-shadow:none;border:0}
+.company-admin .team-workspace{gap:var(--gap);margin-top:var(--gap);max-width:none}
+.company-admin :is(.team-editor,.portfolio-admin) :is(input,textarea,select){background:var(--surface);color:var(--ink);border-color:var(--line);max-width:100%;min-width:0}
+.company-admin .team-workspace .team-preview img{border-radius:50%;aspect-ratio:1;object-position:50% 25%;max-width:150px;margin-inline:auto}
+@media(max-width:1160px){
+ .company-admin .platform-ui-top .admin-crumb{font-size:12px;gap:5px}
+ .company-admin .portfolio-admin{grid-template-columns:minmax(0,1fr)}
+ .company-admin .portfolio-admin>.enquiry-bar{flex-direction:row}
+ .company-admin .deal-board{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:900px){
+ .company-admin .platform-ui-top .admin-crumb{display:none}
+ .company-admin .team-workspace{grid-template-columns:minmax(0,1fr)}
+ .company-admin .deal-board{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:800px){
+ .company-admin .platform-ui-rail.is-open{display:flex;height:100dvh}
+ .console.company-admin .platform-ui-rail .admin-group a,.company-admin .admin-group-title{min-height:44px}
+ .company-admin .platform-ui-content{padding-top:21px}
+}
+@media(max-width:700px){
+ .company-admin .admin-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .company-admin .admin-shortcuts a{font-size:13px;padding:10px;gap:6px}
+ .company-admin .admin-shortcuts svg:last-child{display:none}
+ .company-admin .platform-ui-filter label{width:100%;flex:auto}
+ .company-admin .platform-ui-main .platform-ui-table .responsive-table .platform-ui-identity{max-width:none}
+ .console.company-admin .platform-ui-main .responsive-table tbody td{
+   display:grid;grid-template-columns:minmax(74px,30%) minmax(0,1fr);align-items:center;gap:10px;
+   padding:0;white-space:normal;font-size:14px
+ }
+ .console.company-admin .platform-ui-main .responsive-table tbody td:first-child{display:block;font-size:15px;font-weight:600}
+ .console.company-admin .platform-ui-main .responsive-table tbody td:first-child::before{display:none}
+ .console.company-admin .platform-ui-main .responsive-table tbody td:empty{display:none}
+ .company-admin .platform-ui-main .responsive-table tr{padding:16px;gap:12px}
+ .company-admin .cp .cp-box>.table-scroll{border:0}
+ .company-admin .cp .cp-box>.table-scroll tr{padding-inline:0}
+ .company-admin .cp .project-columns{display:none}
+ .company-admin .cp .cp-list>button{grid-template-columns:minmax(0,1fr) auto;padding:14px;gap:8px}
+ .company-admin .cp .cp-list>button>div:nth-child(2){grid-row:2}
+ .company-admin .deal-board{grid-template-columns:minmax(0,1fr)}
+ .company-admin .platform-ui-pages{gap:5px;padding:12px 8px}
+ .company-admin .platform-ui-pages button{padding:8px;font-size:13px}
+ .company-admin .platform-ui-main :is(input[type=search],select,textarea){font-size:16px}
+ .company-admin .portfolio-admin>.enquiry-bar{align-items:stretch;flex-direction:column}
+}

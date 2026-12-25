@@ -31,7 +31,7 @@ function Tag({value}:{value:string}){
 function Methods({methods,save}:{methods:Method[];save:Submit}){
   const [type,choose]=useState("MoMo");
   return <details className="cp-box">
-    <summary>Payment settings · {methods.filter(m=>m.enabled).length} enabled</summary>
+    <summary>Manual payment methods · {methods.filter(m=>m.enabled).length} enabled</summary>
     <p>Only the platform owner can change manual payment destinations. Use a separate entry for each account and currency. Disable old entries before replacing them.</p>
     {methods.map(m=><div className="cp-line" key={m.id}>
       <div><b>{m.label} · {m.currency}</b><p>{m.kind} · {m.recipient} · {m.destination}</p></div>
@@ -115,7 +115,7 @@ function CheckoutButton({entry,refresh}:{entry:Entry;refresh:()=>void}){
 function checkoutMessage(result:Verified){
   return result.paid?"Payment confirmed":result.state==="failed"?"Payment was unsuccessful. You can try again.":result.state==="review"?"Payment received. Staff will review it.":"Awaiting confirmation. We’ll check again automatically.";
 }
-export function Projects({account,staff=false,refresh=0}:{account?:Account;staff?:boolean;refresh?:number}){
+export function Projects({account,staff=false,refresh=0,settingsOnly=false}:{settingsOnly?:boolean;account?:Account;staff?:boolean;refresh?:number}){
   const [invoiceView,setInvoiceView]=useState(false);
   const [planning,plan]=useState(false),[payment,receipt]=useState("");
   const [id,select]=useState(""),[query,search]=useState(""),[filter,filterBy]=useState("All"),[page,go]=useState(1);
@@ -123,6 +123,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
   const [version,reload]=useState(0),[error,report]=useState(""),[busy,wait]=useState(false),[loading,load]=useState(true);
   const [invite,code]=useState(""),[notice,notify]=useState("");
   useEffect(()=>{
+    if(settingsOnly)return;
     const url=new URL(window.location.href);
     const project=url.searchParams.get("project");
     if(project&&url.searchParams.has("billing")){setInvoiceView(true);url.searchParams.delete("billing")}
@@ -142,7 +143,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
     if(key&&/^[a-f0-9-]{36}$/i.test(key)){
       select(key);url.searchParams.delete("project");window.history.replaceState(window.history.state,"",url.href);
     }
-  },[staff]);
+  },[staff,settingsOnly]);
   const update=()=>reload(n=>n+1);
   const choose=(key:string)=>{setInvoiceView(false);receipt("");load(true);show(undefined);select(key);open(undefined);code("");report("");notify("");window.scrollTo(0,0)};
   useEffect(()=>{
@@ -184,6 +185,16 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
     }catch(e){report((e as Error).message);return false}
     finally{wait(false)}
   };
+  if(settingsOnly&&staff)return <section className="cp">
+    {error&&<p className="cp-error" role="alert">{error}</p>}
+    {loading&&<p role="status">Loading payment settings…</p>}
+    {notice&&<p role="status">{notice}</p>}
+    {list&&<fieldset disabled={busy||loading}>
+      <PaystackSettings config={list.checkout} refresh={update}/>
+      {list.owner?<Methods methods={list.methods} save={submit}/>:<p>Only the owner can edit bank and mobile money instructions.</p>}
+      <a className="cp-link" href="#billing">View invoices and subscriptions →</a>
+    </fieldset>}
+  </section>;
   if(planning&&account)return <Planner account={account} close={key=>{plan(false);if(key)choose(key);else update()}}/>;
   const m=list?.metrics;
   return <section className="cp" aria-label={staff?"Project CRM":"My projects"}>
@@ -206,10 +217,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
         <button onClick={()=>{search("");filterBy("Due");go(1)}}>Follow-ups due<b>{m.due}</b></button>
         <div>Confirmed receipts<b>{list?.payments.map(money).join(" · ")||"None yet"}</b></div>
       </div>}
-      {staff&&list&&<div className="cp-details">
-        <PaystackSettings config={list.checkout} refresh={update}/>
-        {list.owner&&<Methods methods={list.methods} save={submit}/>}
-      </div>}
+
       {!staff&&<details className="cp-box"><summary>Have a guest enquiry code?</summary>
         <form onSubmit={e=>void submit(fields(e))}><p>Sign in with the address you used on your enquiry. A Dimarak team member can provide a single-use invitation code.</p>
           <label>Invitation code<input required name="code" autoComplete="off" maxLength={100}/></label><button>Connect enquiry</button>
@@ -223,6 +231,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
       {list&&<div className="cp-box cp-list">
         {!list.items.length&&<div className="cp-empty"><Briefcase size={26}/><h3>{query||filter!=="All"?"No matching projects":"No projects yet"}</h3>
           <p>{query||filter!=="All"?"Try a different filter.":staff?"Website enquiries will appear here.":"Connect your account in the project planner before sending your brief, or enter a guest code above."}</p></div>}
+        {staff&&list.items.length>0&&<div className="project-columns"><span>Project &amp; client</span><span>Delivery</span><span>Stage</span></div>}
         {list.items.map(p=><button key={p.id} onClick={()=>choose(p.id)}>
           <div><strong>{p.title}</strong><p>#{short(p.id)} · {staff?(p.company||p.name):date(p.updated)}</p></div>
           <div>{p.total>0?<span>{p.done}/{p.total} milestones</span>:staff&&!p.connected?"Guest enquiry":"Awaiting milestones"}
