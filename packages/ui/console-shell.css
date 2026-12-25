@@ -1261,3 +1261,19 @@ html:not([data-theme=dark]) .console.console{
  .console.console .cp :is(.ops-search,.cp-filter) input{font-size:16px}
  .console.console .project-page .px-nav a{min-height:44px}
 }
+
+.console.console .inbox-bell{position:relative;display:inline-grid;place-items:center;width:36px;height:36px;flex-shrink:0;border-radius:10px;color:var(--ink);cursor:pointer}
+.console.console .inbox-bell:hover{background:var(--soft)}
+.console.console .inbox-bell>span{position:absolute;right:-3px;top:-3px;min-width:17px;line-height:17px;border-radius:14px;font-size:10px;font-weight:700;background:#c53538;color:white;padding:0 4px}
+@media(max-width:490px){
+ .console.console .topbar,.console.console .header-right,.console.console .dimarak-bar{gap:3px}
+ .console.console .header-right>[aria-label=Help]{display:none}
+ .console.console .topbar{padding-inline:7px}
+ .console.console .topbar .inbox-bell{width:32px}
+}
+@media(max-width:370px){
+ .console.console .topbar .theme-switch button{width:24px;min-width:24px}
+ .console.console .topbar :is(.mobile-menu,.global-search,.icon-button,.ds-trigger){width:32px;min-width:32px;padding-inline:0}
+ .console.console .platform-ui-top{padding-inline:5px;gap:2px}
+ .console.console .platform-ui-tools{gap:1px}
+}

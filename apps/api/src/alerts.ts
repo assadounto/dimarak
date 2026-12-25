@@ -15,16 +15,34 @@ export async function alertProject(db:Queryable,id:string,label:string,audience:
     AND (coalesce(p.inbox,true) OR coalesce(p.email,true))
     ON CONFLICT(account,dedupe) DO NOTHING`,[id,label,audience,exclude,key]);
 }
-const allowed="((n.internal AND a.platform_role IN ('admin','owner')) OR (NOT n.internal AND (n.enquiry IS NULL OR e.planner_account=a.id)))";
-const joins=" FROM project_alerts n JOIN accounts a ON a.id=n.account LEFT JOIN website_enquiries e ON e.id=n.enquiry ";
+// Internal task alerts stay in the staff portal and disappear when access changes.
+export async function alertTask(db:Queryable,account:string,task:string){
+  await db.query(`INSERT INTO project_alerts(account,label,internal,dedupe,visible,delivery)
+    SELECT s.account,$2,true,$3,true,'off' FROM company_staff s
+    LEFT JOIN project_preferences p ON p.account=s.account
+    WHERE s.account=$1 AND coalesce(p.inbox,true) ON CONFLICT(account,dedupe) DO NOTHING`,
+    [account,"Task assigned","work:"+task+":"+randomUUID()]);
+}
+const work="(n.internal AND n.enquiry IS NULL AND n.dedupe LIKE 'work:%')";
+const allowed=`((${work} AND EXISTS(SELECT 1 FROM company_staff s WHERE s.account=a.id)
+   AND (ct.id IS NOT NULL OR pt.id IS NOT NULL))
+ OR (n.internal AND n.enquiry IS NOT NULL AND a.platform_role IN ('admin','owner'))
+ OR (NOT n.internal AND (n.enquiry IS NULL OR e.planner_account=a.id)))`;
+const joins=` FROM project_alerts n JOIN accounts a ON a.id=n.account LEFT JOIN website_enquiries e ON e.id=n.enquiry
+ LEFT JOIN company_tasks ct ON ${work} AND ct.assignee=a.id AND ct.id::text=split_part(n.dedupe,':',2) AND ct.state<>'Done'
+ LEFT JOIN project_tasks pt ON ${work} AND pt.assignee=a.id AND pt.id::text=split_part(n.dedupe,':',2) AND pt.state<>'Done' `;
+export async function unreadAlerts(db:Queryable,id:string){
+ const [row]=await db.query(`SELECT count(*)::int AS count ${joins} WHERE n.account=$1 AND n.visible AND NOT n.seen AND ${allowed}`,[id]);
+ return Number(row.count);
+}
 export class Alerts {
   constructor(private db:Database){}
   async list(actor:Account){
     const [prefs]=await this.db.query("SELECT email,inbox FROM project_preferences WHERE account=$1",[actor.id]);
-    const items=await this.db.query(`SELECT n.id,n.label,n.enquiry,n.internal,n.seen,n.created,coalesce(c.title,e.topic,'Getting started') AS title,
+    const items=await this.db.query(`SELECT n.id,n.label,n.enquiry,n.internal,n.seen,n.created,${work} AS task,coalesce(ct.title,pt.title,c.title,e.topic,'Getting started') AS title,
       count(*) FILTER(WHERE NOT n.seen) OVER()::int AS unread ${joins}
       LEFT JOIN client_projects c ON c.enquiry=e.id WHERE n.account=$1 AND n.visible AND ${allowed}
-      ORDER BY n.created DESC,n.id DESC LIMIT 50`,[actor.id]);
+      ORDER BY n.seen,n.created DESC,n.id DESC LIMIT 50`,[actor.id]);
     const [sender]=await this.db.query("SELECT sender FROM project_sender");
     const [stats]=actor.platform_role==="owner"?await this.db.query("SELECT count(*) FILTER (WHERE delivery='failed') AS failed,count(*) FILTER (WHERE delivery='queued') AS pending FROM project_alerts"):[];
     return {items,unread:items[0]?.unread||0,prefs:prefs||{inbox:true,email:true},ready:!!sender,
@@ -53,6 +71,12 @@ export class Alerts {
   }
   async reminders(){
     if(!(await this.db.query("SELECT 1 FROM workflow_rules WHERE name='reminders' AND enabled")).length)return;
+    await this.db.query(`INSERT INTO project_alerts(account,label,internal,dedupe,visible,delivery)
+      SELECT t.assignee,'Task due today',true,'work:'||t.id||':due',true,'off'
+      FROM (SELECT id,assignee FROM company_tasks WHERE due=current_date AND state<>'Done'
+        UNION ALL SELECT id,assignee FROM project_tasks WHERE due=current_date AND state<>'Done') t
+      JOIN company_staff s ON s.account=t.assignee LEFT JOIN project_preferences p ON p.account=t.assignee
+      WHERE coalesce(p.inbox,true) ON CONFLICT(account,dedupe) DO NOTHING`);
     const due=await this.db.query(`SELECT enquiry,'Follow-up due' AS label,'staff' AS audience,'follow:'||enquiry||':'||followup AS key
       FROM client_projects JOIN website_enquiries ON enquiry=id WHERE followup<=current_date AND status<>'Closed'
       UNION ALL SELECT enquiry,CASE WHEN due=current_date THEN 'Invoice due today' ELSE 'Invoice overdue' END,'both','invoice:'||id||':'||(current_date-due)

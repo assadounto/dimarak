@@ -1,3 +1,4 @@
+import { unreadAlerts } from "./alerts.js";
 import { BadRequestException, ForbiddenException, UnauthorizedException, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {roles} from './permissions.js';
@@ -61,6 +62,7 @@ export class AppAccess {
     );
     return {
       workspace: access,
+      unread: await unreadAlerts(this.db,access.accountId),
       apps: products.filter(p => (!access.projects||p.slug==='vpspad') && p.available && installed.some(item => item.slug === p.slug))
         .map(({ slug, name, icon, connected }) => ({ slug, name, icon, connected })),
     };

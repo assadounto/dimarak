@@ -1,6 +1,6 @@
 import { LabeledRows } from "./Panel";
 import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
-import { Grid2X2, ChevronDown } from "lucide-react";
+import { Bell, Grid2X2, ChevronDown } from "lucide-react";
 import type { Workspace, Navigation, Session, Product } from "../types/dashboard";
 export type { Workspace } from "../types/dashboard";
 export const names = { emailpad: "EmailPad", vpspad: "VPS Launchpad" };
@@ -210,10 +210,13 @@ export function AppBar({ product }: { product: Product }) {
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const abort = new AbortController();
-    fetch("/api/navigation", { signal: abort.signal })
+    const update=()=>{if(!document.hidden)void fetch("/api/navigation", { signal: abort.signal })
       .then((r) => (r.ok ? r.json() : undefined))
       .then(setData)
-      .catch(() => {});
+      .catch(() => {});};
+    update();
+    const timer=setInterval(update,60000);
+    document.addEventListener("visibilitychange",update);
     const close = (e: MouseEvent) => {
       if (!bar.current?.contains(e.target as Node)) open(null);
     };
@@ -226,7 +229,7 @@ export function AppBar({ product }: { product: Product }) {
     document.addEventListener("click", close);
     document.addEventListener("keydown", key);
     return () => {
-      abort.abort();
+      abort.abort();clearInterval(timer);document.removeEventListener("visibilitychange",update);
       document.removeEventListener("click", close);
       document.removeEventListener("keydown", key);
     };
@@ -250,6 +253,9 @@ export function AppBar({ product }: { product: Product }) {
   }
   return (
     <div id="dimarak-shell" data-app={product} className="dimarak-bar" ref={bar}>
+      <a className="inbox-bell" href={new URL("/?inbox=1",new URL(portal,location.href)).href} aria-label={"Notifications, "+(data.unread||0)+" unread"}>
+        <Bell size={18}/>{!!data.unread&&<span>{data.unread>99?"99+":data.unread}</span>}
+      </a>
       <div className="ds-switcher">
         <button
           aria-label="Switch applications"

@@ -1,5 +1,5 @@
 import {lanes} from "./business.js";
-import {alertProject} from "./alerts.js";
+import {alertProject,alertTask} from "./alerts.js";
 import {Paystack} from "./paystack.js";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
@@ -158,7 +158,9 @@ export class ClientProjects {
       }else if(action==="task"){
         const title=text(b.title,200),due=date(b.due),manager=b.assignee?text(b.assignee,100):null;
         if(!due||manager&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND (platform_role IN ('owner','admin') OR EXISTS(SELECT FROM company_staff WHERE account=accounts.id))",[manager])).length)throw new BadRequestException("Check the deadline and assignee.");
-        await db.query("INSERT INTO project_tasks(id,enquiry,title,due,state,assignee) VALUES($1,$2,$3,$4,'Planned',$5)",[randomUUID(),id,title,due,manager]);
+        const taskId=randomUUID();
+        await db.query("INSERT INTO project_tasks(id,enquiry,title,due,state,assignee) VALUES($1,$2,$3,$4,'Planned',$5)",[taskId,id,title,due,manager]);
+        if(manager)await alertTask(db,manager,taskId);
         await record("event","Task added · "+title+" · Due "+due);
       }else if(action==="progress"){
         if(!valid(b.record)||typeof b.state!=="string"||!["Planned","In progress","Done"].includes(b.state))throw new BadRequestException();

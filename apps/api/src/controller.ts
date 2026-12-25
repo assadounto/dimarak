@@ -177,8 +177,8 @@ export class PlatformController {
   @Get("pipeline") async pipeline(@Req() req:Request,@Query("q") q="",@Query("page") page="1"){
     return this.accounts.business.board(await this.user(req),q,page);
   }
-  @Get("company/:area") async company(@Req() req:Request,@Param("area") area:string,@Query("q") q:string){
-    return this.accounts.company.read(await this.user(req),area,q||"");
+  @Get("company/:area") async company(@Req() req:Request,@Param("area") area:string,@Query("q") q:string,@Query("page") page?:string,@Query("id") id?:string,@Query("tab") tab?:string){
+    return this.accounts.company.read(await this.user(req),area,q||"",page,id,tab);
   }
   @Post("company/:area") async companyAction(@Req() req:Request,@Param("area") area:string,@Body() body:unknown){
     if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");

@@ -1,5 +1,6 @@
 export type Workspace = { name: string; email: string; workspaceName: string; role: string };
 export type Navigation = {
+  unread?: number;
   apps: { slug: string; name: string; connected: boolean }[];
   workspace: Workspace;
   portal: string;

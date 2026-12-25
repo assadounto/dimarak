@@ -9,7 +9,7 @@ import type {Account} from "../types";
 import {Auth} from "./Auth";
 import {Projects} from "./Projects";
 import {Operations} from "./Operations";
-import {AlertsPanel,useAlerts} from "./Alerts";
+import {NotificationCentre,AlertsPanel,useAlerts} from "./Alerts";
 
 type Session={account:Account|null;mode:"oidc"|"demo";socialProviders:string[]};
 type Item={stage?:string;id:string;title:string;status:string;topic:string;priority:string;updated:string;description:string};
@@ -86,7 +86,7 @@ export function Portal({staff}:{staff:boolean}){
    <header className="platform-ui-top">
     <button ref={trigger} className="platform-ui-mobile" aria-label="Open menu" aria-controls="portal-rail" aria-expanded={open} onClick={()=>menu(true)}><Menu/></button>
     <strong>{title}</strong><ChevronRight size={14}/><span>{nav.find(([id])=>id===view)?.[1]}</span>
-    <div className="platform-ui-tools"><PortalSearch pages={nav} current={view} base={base}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/><div className="crm-account"><span className="dir-avatar portal-initials">{initials(a.name)}</span><div><b>{a.name}</b><small>{title}</small></div></div></div>
+    <div className="platform-ui-tools"><PortalSearch pages={nav} current={view} base={base}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><NotificationCentre/><ThemeSwitch/><div className="crm-account"><span className="dir-avatar portal-initials">{initials(a.name)}</span><div><b>{a.name}</b><small>{title}</small></div></div></div>
    </header>
    <div className="platform-ui-content">
     {error&&<p role="alert">{error}</p>}

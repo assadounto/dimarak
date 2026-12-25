@@ -1,7 +1,7 @@
 import {BadRequestException,ForbiddenException,ConflictException} from "@nestjs/common";
 import type {Database} from "./database.js";
 import type {Account} from "./accounts.js";
-import {alertProject} from "./alerts.js";
+import {alertProject,alertTask} from "./alerts.js";
 
 function check(test:unknown):asserts test{
   if(!test)throw new BadRequestException("Check the details and try again.");
@@ -26,8 +26,43 @@ const visible=`(p.assignee=$1 AND (t.enquiry IS NULL OR $2::boolean))`;
 
 export class Company{
  constructor(private db:Database){}
- async read(a:Account,area:string,q=""){
+ async read(a:Account,area:string,q="",page="1",id="",tab="projects"){
    check(typeof q==="string"&&q.length<=254);
+   if(area==="crm"){
+     admin(a);
+     check(typeof page==="string"&&/^[1-9]\d{0,5}$/.test(page)&&typeof id==="string"&&typeof tab==="string");
+     const offset=(Number(page)-1)*20;
+     const source=` FROM website_enquiries e LEFT JOIN client_projects p ON p.enquiry=e.id
+       LEFT JOIN client_profiles f ON f.email=lower(e.email)
+       WHERE e.email<>'' AND NOT EXISTS(SELECT 1 FROM tickets t WHERE t.enquiry=e.id)`;
+     if(!id){
+       const items=await this.db.query(`WITH contacts AS (
+         SELECT e.id,e.name,e.company,lower(e.email) AS email,f.contact,coalesce(p.updated,e.created_at) AS updated,
+          count(*) OVER w AS projects,count(*) FILTER(WHERE e.status<>'Closed') OVER w AS active,
+          bool_or(position(lower($1) in lower(concat_ws(' ',e.name,e.email,e.company,f.contact,p.title,e.topic)))>0) OVER w AS matches,
+          row_number() OVER(PARTITION BY lower(e.email) ORDER BY coalesce(p.updated,e.created_at) DESC,e.id) AS pos
+          ${source} WINDOW w AS (PARTITION BY lower(e.email)))
+         SELECT * FROM contacts WHERE pos=1 AND matches ORDER BY updated DESC,id LIMIT 21 OFFSET $2`,[q.trim(),offset]);
+       return {items:items.slice(0,20),more:items.length>20};
+     }
+     check(/^[a-f0-9-]{36}$/i.test(id)&&["projects","payments","messages"].includes(tab));
+     const [profile]=await this.db.query(`SELECT e.id,e.name,e.company,e.email,f.contact,f.notes,coalesce(f.revision,0) AS version,
+       coalesce(p.revision,0) AS revision ${source} AND e.id::text=$1`,[id]);
+     check(profile);
+     const related=" FROM website_enquiries e LEFT JOIN client_projects p ON p.enquiry=e.id WHERE lower(e.email)=lower($1)";
+     const records=" FROM project_records r JOIN website_enquiries e ON e.id=r.enquiry LEFT JOIN client_projects p ON p.enquiry=e.id WHERE lower(e.email)=lower($1)";
+     const balances=await this.db.query(`SELECT r.currency,
+       coalesce(sum(r.amount) FILTER(WHERE r.state='Paid'),0)::text AS paid,
+       coalesce(sum(r.amount) FILTER(WHERE r.state IN ('Due','Checking')),0)::text AS due
+       ${records} AND r.kind='invoice' AND r.state<>'Void' GROUP BY r.currency ORDER BY r.currency`,[profile.email]);
+     const items=await this.db.query((tab==="projects"?
+       `SELECT e.id,e.id AS enquiry,coalesce(p.title,e.topic) AS title,e.status AS state,coalesce(p.updated,e.created_at) AS stamp
+        ${related} AND NOT EXISTS(SELECT 1 FROM tickets t WHERE t.enquiry=e.id)`:
+       `SELECT r.id,r.enquiry,coalesce(p.title,e.topic) AS title,r.created AS stamp,r.author,r.body,r.state,r.payment_ref,r.amount::text AS amount,r.currency
+        ${records} AND r.kind='${tab==="payments"?"invoice":"message"}'`)+
+       " ORDER BY stamp DESC,id LIMIT 21 OFFSET $2",[profile.email,offset]);
+     return {profile,balances,items:items.slice(0,20),more:items.length>20};
+   }
    if(area==="clients"){
      const items=await this.db.query(`SELECT e.id,coalesce(p.title,e.topic) AS title,e.status,coalesce(p.updated,e.created_at) AS updated
       FROM website_enquiries e LEFT JOIN client_projects p ON p.enquiry=e.id WHERE e.planner_account=$1
@@ -89,10 +124,12 @@ export class Company{
        check(previous);
        const due=value(b.due,10);
        check(/^\d{4}-\d\d-\d\d$/.test(due)&&Number.isFinite(Date.parse(due))&&new Date(due).toISOString().startsWith(due));
-       await db.query("INSERT INTO company_tasks(assignee,creator,title,details,due) VALUES($1,$2,$3,$4,$5)",[id,a.id,value(b.title,180),b.details?value(b.details,2000):"",due]);
+       const [newTask]=await db.query("INSERT INTO company_tasks(assignee,creator,title,details,due) VALUES($1,$2,$3,$4,$5) RETURNING id",[id,a.id,value(b.title,180),b.details?value(b.details,2000):"",due]);
+       await alertTask(db,id,String(newTask.id));
      }else if(action==="reassign"){
        check(previous);
        changed(await db.query("UPDATE company_tasks SET assignee=$1,updated=now() WHERE id::text=$2 RETURNING id",[id,value(b.task)]));
+       await alertTask(db,id,value(b.task));
      }else throw new BadRequestException();
      return {ok:true};
    }

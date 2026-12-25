@@ -1,8 +1,9 @@
+import {NotificationCentre} from "../views/Alerts";
 import {BriefcaseBusiness,ClipboardList} from "lucide-react";
 import {
   ArrowRight,
   ArrowUpRight,
-  Bell,
+  Activity as ActivityIcon,
   BookOpen,
   Building2,
   Check,
@@ -181,6 +182,7 @@ export function ConsoleNavigation({
         </button>
         <div className="header-right">
           <ThemeSwitch />
+          <NotificationCentre/>
           <div className="header-popover-wrap">
             <button
               className="icon-button"
@@ -191,7 +193,7 @@ export function ConsoleNavigation({
                 toggle("activity");
               }}
             >
-              <Bell size={19} />{unread&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
+              <ActivityIcon size={19} />{unread&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
             </button>
             {menu === "activity" && (
               <div className="header-popover activity-popover">

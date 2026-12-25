@@ -117,3 +117,38 @@ body:has(.cp-print) *:not(:has(.cp-print),.cp-print,.cp-print *),.cp-print :is(b
  .console .cp .cp-title nav button[aria-pressed=true]{font-weight:600}
  .console .cp .cp-actions .cp-primary,.console .cp .cp-actions button{min-height:42px}
 }
+
+.console dialog.notice-centre{
+  position:fixed;inset:0;margin:auto;padding:20px;border:1px solid var(--line);border-radius:18px;
+  width:min(520px,calc(100vw - 24px));max-height:82dvh;background:var(--surface);color:var(--ink);
+  box-shadow:0 22px 65px #06132935;overflow:auto;overscroll-behavior:contain;text-align:left;white-space:normal;
+  font-size:14px;line-height:1.5
+}
+.notice-centre::backdrop{background:#06132a59}
+.notice-centre :is(header,nav,.notice-line,.notice-item){display:flex;align-items:center;justify-content:space-between;gap:8px}
+.console .notice-centre nav{position:sticky;top:-20px;z-index:1;background:var(--surface);padding-block:14px;justify-content:flex-start;flex-wrap:wrap}
+.console .notice-centre button{padding:7px 10px;font:inherit;color:var(--ink);width:auto;height:auto;min-height:36px}
+.console .notice-centre nav button{border-color:transparent;font-size:13px;font-weight:600}
+.console .notice-centre nav button[aria-pressed=true]{background:var(--selected)}
+.console .notice-centre .notice-item{border-top:1px solid var(--line);padding:12px 0}
+.console .notice-centre .notice-item a{display:grid;gap:2px;flex:1;min-width:0;color:var(--ink);font-weight:400}
+.notice-item[data-new=true] strong{color:var(--blue)}
+.console .notice-centre :is(.notice-line,.notice-item) button{border:0;color:var(--blue);font-size:13px}
+.notice-centre .notice-line{margin-bottom:8px}
+.notice-empty{text-align:center;padding:28px;color:var(--muted)}
+.notice-centre .alerts-prefs{display:grid;gap:12px}
+.notice-centre .alerts-prefs label{display:flex;align-items:center;gap:9px}
+.notice-centre .alerts-prefs input{width:17px;height:17px}
+@media(max-width:500px){
+ .console dialog.notice-centre{padding:14px}
+ .console .notice-centre nav{top:-14px;gap:1px}
+ .console .notice-centre nav button{padding-inline:6px;font-size:12px}
+
+}
+@media(max-width:360px){
+ .console.console .topbar .header-right{gap:1px}
+ .console.console .topbar .header-left{gap:1px}
+ .console.console .topbar .header-right .account-button{padding-inline:0}
+ .console.console .topbar .header-right .header-divider{display:none}
+ .console .notice-centre nav button{font-size:11px;padding-inline:4px}
+}

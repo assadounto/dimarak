@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {NotificationCentre} from "./Alerts";
+import {Clients} from "./Clients";
 import {PortalSearch} from "./PortalSearch";
 import {Directory} from "./Directory";
 import {Operations} from "./Operations";
@@ -25,6 +27,7 @@ const sections = [
   ["workspaces","Workspaces",Building2,"Workspaces","Review owners, membership, pending invitations and enabled apps."],
   ["applications","Applications",Grid2X2,"Applications","See which products are enabled across workspaces."],
   ["enquiries","Enquiries",Inbox,"Website enquiries","Review messages from dimarak.com and follow up by email."],
+  ["clients","Clients",ContactRound,"Clients","Contact details, projects and payments by client email."],
   ["pipeline","Sales pipeline",Columns3,"Sales pipeline","Track sales opportunities and open quotations."],
   ["support","Support",Headphones,"Support","Assign tickets and reply to clients."],
   ["payments","Payment settings",CreditCard,"Payment settings","Configure checkout and manual payment instructions."],
@@ -42,7 +45,7 @@ const sections = [
 type Section = typeof sections[number][0];
 const groups:[string,Section[]][] = [
   ["Company",["overview","staff","analytics","automation"]],
-  ["Client work",["enquiries","pipeline","projects","support"]],
+  ["Client work",["enquiries","pipeline","clients","projects","support"]],
   ["Billing & finance",["billing","finance","payments"]],
   ["Products",["accounts","workspaces","applications"]],
   ["Website",["portfolio","team"]],
@@ -178,12 +181,12 @@ export function Admin() {
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
         <strong>Admin</strong><span className="admin-crumb"><ChevronRight size={14}/>{groupFor(section)}<ChevronRight size={14}/>{label}</span>
         <div className="platform-ui-tools"><PortalSearch pages={sections} current={section} groupName={id=>groupFor(id as Section)}/><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
-          <RefreshCw size={17}/></button><ThemeSwitch/><div className="crm-account"><span className="dir-avatar portal-initials">{initials(account.name)}</span><div><b>{account.name}</b><small>{account.platformRole==="owner"?"Platform owner":"Administrator"}</small></div></div></div>
+          <RefreshCw size={17}/></button><NotificationCentre/><ThemeSwitch/><div className="crm-account"><span className="dir-avatar portal-initials">{initials(account.name)}</span><div><b>{account.name}</b><small>{account.platformRole==="owner"?"Platform owner":"Administrator"}</small></div></div></div>
       </header>
       <div className="platform-ui-content">
         {section!=="staff"&&<div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>}
         {error && <p className="alert" role="alert">{error}</p>}
-        {section==="staff"?<Directory refresh={refresh}/>:(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:(section==="projects"||section==="payments")?<Projects key={section} staff settingsOnly={section==="payments"} refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
+        {section==="staff"?<Directory refresh={refresh}/>:(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="clients"?<Clients refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:(section==="projects"||section==="payments")?<Projects key={section} staff settingsOnly={section==="payments"} refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
     </main>
   </div>;

@@ -506,3 +506,18 @@
  .console.dedicated-portal .platform-ui-top .platform-ui-tools{width:100%}
  .console.dedicated-portal .platform-ui-top .platform-ui-tools .portal-find{margin-right:auto;width:min(35%,364px);border-radius:22px}
 }
+
+.console .cp.client-book,.client-layout,.client-layout>div,.client-layout>article,.client-record{
+ display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr);min-width:0;align-content:start
+}
+.client-book .platform-ui-filter label{gap:8px}
+.client-book .platform-ui-filter input{padding:0;border:0}
+.client-layout .project-jump{display:flex;align-items:center;gap:8px;color:var(--blue)}
+.client-layout .project-jump svg{flex-shrink:0}
+.client-layout .client-record{border-top:1px solid var(--line);padding-block:16px;gap:8px}
+.console .client-layout .cp-title nav{border-top:none;padding:0 0 12px}
+@media(min-width:1100px){.client-layout{grid-template-columns:minmax(275px,1fr) minmax(0,2fr)}}
+@media(max-width:500px){
+ .console .platform-ui-tools{gap:3px}
+ .console .platform-ui-top .platform-ui-tools .portal-initials{display:none}
+}
