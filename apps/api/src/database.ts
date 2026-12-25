@@ -87,6 +87,41 @@ CREATE TABLE IF NOT EXISTS client_payment_methods (
   destination text NOT NULL, currency text NOT NULL, enabled boolean NOT NULL,
   updated_by text NOT NULL REFERENCES accounts(id), updated timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS project_preferences (
+  account text PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  inbox boolean NOT NULL, email boolean NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_sender (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+  sender text NOT NULL, secret text NOT NULL, updated timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS project_alerts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  enquiry uuid NOT NULL REFERENCES website_enquiries(id), internal boolean NOT NULL,
+  label text NOT NULL, dedupe text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
+  seen boolean NOT NULL DEFAULT false, visible boolean NOT NULL, delivery text NOT NULL,
+  attempts integer NOT NULL DEFAULT 0, retry timestamptz NOT NULL DEFAULT now(), UNIQUE(account,dedupe)
+);
+CREATE INDEX IF NOT EXISTS project_alert_inbox ON project_alerts(account,created DESC) WHERE visible;
+CREATE INDEX IF NOT EXISTS project_alert_delivery ON project_alerts(retry) WHERE delivery='queued';
+CREATE TABLE IF NOT EXISTS project_tasks (
+  id uuid PRIMARY KEY, enquiry uuid NOT NULL REFERENCES client_projects(enquiry), title text NOT NULL,
+  assignee text REFERENCES accounts(id) ON DELETE SET NULL, due date NOT NULL,
+  state text NOT NULL CHECK(state IN ('Planned','In progress','Done')), created timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tasks_by_project ON project_tasks(enquiry,due);
+CREATE TABLE IF NOT EXISTS project_expenses (
+  id uuid PRIMARY KEY, booked date NOT NULL, category text NOT NULL, description text NOT NULL,
+  currency text NOT NULL, amount bigint NOT NULL CHECK(amount>0), creator text NOT NULL REFERENCES accounts(id),
+  created timestamptz DEFAULT now(), voided timestamptz, voided_by text REFERENCES accounts(id)
+);
+CREATE INDEX IF NOT EXISTS expenses_by_date ON project_expenses(booked);
+ALTER TABLE client_projects ADD COLUMN IF NOT EXISTS pipeline text;
+CREATE TABLE IF NOT EXISTS client_profiles (
+  email text PRIMARY KEY, contact text NOT NULL, notes text NOT NULL, revision integer NOT NULL DEFAULT 1,
+  updated_by text NOT NULL REFERENCES accounts(id), updated timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS client_lookup ON website_enquiries(lower(email));
 CREATE TABLE IF NOT EXISTS checkout_keys (
   version text PRIMARY KEY, secret text, enabled boolean NOT NULL, actor text NOT NULL REFERENCES accounts(id),
   currency text NOT NULL, updated timestamptz NOT NULL DEFAULT clock_timestamp()

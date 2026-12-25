@@ -75,8 +75,12 @@ async function bootstrap() {
   console.log(`Dimarak API (${mode}) at http://${host}:${process.env.API_PORT || 4100}`);
   const checkouts=setInterval(()=>{void accounts.clientProjects.paystack.reconcile().catch(()=>console.warn("Payment checks delayed."))},30000);
   checkouts.unref();
+  const dispatch=()=>void accounts.alerts.deliver().catch(()=>console.warn("Project email delayed."));
+  const remind=()=>void accounts.alerts.reminders().catch(()=>console.warn("Project reminders delayed."));
+  const email=setInterval(dispatch,60000), reminders=setInterval(remind,3600000);
+  remind();
   const stop = async () => {
-    clearInterval(checkouts);
+    clearInterval(checkouts);clearInterval(email);clearInterval(reminders);
     await app.close();
     await db.close();
     process.exit(0);

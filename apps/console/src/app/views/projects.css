@@ -78,3 +78,41 @@ body:has(.cp-print) *:not(:has(.cp-print),.cp-print,.cp-print *),.cp-print :is(b
  .cp .cp-steps button{padding:8px 0}
  .cp .cp-options button{padding:10px}
 }
+.console .alerts-area {display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.console .alerts-title,.console .alerts-prefs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.console .alerts-prefs label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.console .alerts-prefs input[type=checkbox]{appearance:auto;width:17px;height:17px;min-height:0;accent-color:var(--blue)}
+.console .alerts-area>a{padding:10px 12px;color:var(--ink);font-weight:500;border-radius:8px;background:var(--canvas);border-left:3px solid transparent;display:block}
+.console .alerts-area>a:hover{background:var(--selected)}
+.console .alerts-area>a[data-new=true]{border-color:var(--blue);font-weight:650}
+.console .alerts-area>a small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:4px}
+.console .activity-popover .alerts-area{padding:12px;border-bottom:1px solid var(--line);font-size:13px}
+.console .activity-popover .alerts-title button{padding:0;width:auto;color:var(--blue)}
+.console .alert-centre summary svg,.console .deal-board svg{display:inline;vertical-align:middle}
+.console .board-tools{margin-block:18px}
+.console .deal-board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:14px}
+.console .deal-board>section{padding:10px;background:var(--soft);border-radius:10px;min-width:0;min-height:140px}
+.console .deal-board>section[data-over=true]{outline:2px solid var(--blue)}
+.console .deal-board article{display:grid;gap:7px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-top:10px;cursor:grab;grid-template-columns:minmax(0,1fr)}
+.console .deal-board article select{font-size:13px;padding:6px;cursor:pointer}
+.console .deal-board h3{display:flex;justify-content:space-between;align-items:center;padding:4px}
+.console .cp .cp-history>div{min-width:0}
+.console .cp .cp-stats b{font-size:clamp(17px,1.45vw,23px)}
+@media(max-width:1350px){.console .deal-board{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:920px){.console .deal-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.console .deal-board{grid-template-columns:1fr}.console .deal-board>section{min-height:72px}.console .deal-board article select{font-size:16px}.console .cp-stats:has(>div:nth-child(4)):not(:has(button)){grid-template-columns:1fr}}
+@media print{.console .cp-print .doc-tools{display:none!important}}
+.console .board-tools label{width:min(100%,360px)}
+.console .cp .cp-title nav{gap:6px}
+.console .cp .cp-title nav button{padding:9px 12px}
+.console .cp progress{appearance:none;border-radius:8px;overflow:hidden;border:0;background:var(--line)}
+.console .cp progress::-webkit-progress-bar{background:var(--line)}
+.console .cp progress::-webkit-progress-value{background:var(--blue)}
+.console .cp progress::-moz-progress-bar{background:var(--blue)}
+.console .alerts-area>details[open]{grid-row:3}
+@media(max-width:600px){
+ .console .cp .cp-title nav{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+ .console .cp .cp-title nav button{padding:7px 3px;min-height:42px;font-size:13px;width:100%}
+ .console .cp .cp-title nav button[aria-pressed=true]{font-weight:600}
+ .console .cp .cp-actions .cp-primary,.console .cp .cp-actions button{min-height:42px}
+}

@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronRight, Copy, Download, FileText, MessageSquare, Plus, Printer, RefreshCw, Search } from "lucide-react";
+import {AlertCentre} from "./Alerts";
+import {exportDocument} from "./document";
 import {Planner} from "./Planner";
 import type {Account} from "../types";
 import { request } from "../request";
@@ -10,10 +12,10 @@ type Project={created_at:string;id:string;title:string;topic:string;name:string;
 type Entry={checkout_ref?:string;id:string;kind:string;body:string;state:string;due:string;author:string;created:string;amount:string;currency:string;payment_ref:string;method:string;reported:string;receipt:string;paid_at:string};
 type Method={id:string;kind:string;label:string;currency:string;destination:string;recipient:string;enabled:boolean};
 type Summary={checkout?:Checkout;items:Project[];more:boolean;metrics:{leads:number;won:number;due:number};payments:Entry[];owner:boolean;methods:Method[]};
-type Detail={checkout?:Checkout;project:Project;records:Entry[];people:{name:string;id:string}[];history:Project[];methods:Method[]};
+type Detail={tasks?:{id:string;title:string;state:string;due:string;manager:string}[];balances?:{currency:string;received:string;remaining:string}[];profile?:{contact:string;notes:string;revision:number};checkout?:Checkout;project:Project;records:Entry[];people:{name:string;id:string}[];history:Project[];methods:Method[]};
 type Payload=Record<string,unknown>;
 type Submit=(fields:Payload)=>Promise<boolean>;
-const money=(e:Entry)=>e.currency+" "+(Number(e.amount)/100).toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=(e:Pick<Entry,"amount"|"currency">)=>e.currency+" "+(Number(e.amount)/100).toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2});
 const date=(v:string)=>new Date(v).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"});
 const short=(id:string)=>id.slice(0,8).toUpperCase();
 const kinds=["MoMo","Bank transfer","Paystack"];
@@ -121,6 +123,8 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
   const [invite,code]=useState(""),[notice,notify]=useState("");
   useEffect(()=>{
     const url=new URL(window.location.href);
+    const project=url.searchParams.get("project");
+    if(!staff&&project&&/^[a-f0-9-]{36}$/i.test(project)){select(project);url.searchParams.delete("project")}
     if(!staff){
       if(url.searchParams.has("plan")){plan(true);url.searchParams.delete("plan")}
       const ref=url.searchParams.get("checkout");
@@ -182,7 +186,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
   const m=list?.metrics;
   return <section className="cp" aria-label={staff?"Project CRM":"My projects"}>
     <div className="cp-heading">
-      {id?<button onClick={()=>choose("")} disabled={busy}><ArrowLeft size={16}/>All projects</button>:staff?<h2>Pipeline</h2>:<div><h1>My projects</h1><p>Track your work with Dimarak across all your workspaces.</p></div>}
+      {id?<button onClick={()=>choose("")} disabled={busy}><ArrowLeft size={16}/>All projects</button>:staff?<a className="cp-link" href="#pipeline">Sales pipeline <ArrowRight size={15}/></a>:<div><h1>My projects</h1><p>Track your work with Dimarak across all your workspaces.</p></div>}
       <div className="cp-actions">
         <span role="status">{loading?"Loading…":busy?"Saving…":notice}</span>
         <button disabled={busy||loading} onClick={update} aria-label="Refresh projects"><RefreshCw size={16}/></button>
@@ -193,6 +197,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
     {error&&<p className="cp-error" role="alert">{error}</p>}
     <fieldset disabled={busy||!!id&&loading}>
     {!id&&<>
+      <AlertCentre/>
       {staff&&m&&<div className="cp-stats">
         <div>Enquiries<b>{m.leads}</b></div>
         <div>Approved quotes<b>{m.won} · {m.leads?Math.round(m.won*100/m.leads):0}%</b></div>
@@ -232,10 +237,19 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
 function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:boolean;refresh:()=>void;data:Detail;staff:boolean;submit:Submit;choose:(key:string)=>void;invite:string}){
   const {project:p,records}=data;
   const [tab,change]=useState(billing?"Quotes & invoices":"Overview");
+  const tasks=data.tasks||[],complete=tasks.filter(t=>t.state==="Done").length;
   const steps=records.filter(r=>r.kind==="milestone");
   const done=steps.filter(r=>r.state==="Approved").length;
-  const docs=records.filter(r=>["quote","invoice"].includes(r.kind)).reverse();
-  const hasInvoice=docs.some(r=>r.kind==="invoice"&&r.state!=="Void");
+  const docs=records.filter(r=>["quote","invoice"].includes(r.kind)).reverse().sort((a,b)=>{
+    const rank=(r:Entry)=>r.kind==="invoice"?(r.state==="Void"?3:r.state==="Paid"?2:0):1;
+    return rank(a)-rank(b)||(rank(a)===0?a.due.localeCompare(b.due):0);
+  });
+  const invoices=docs.filter(r=>r.kind==="invoice"&&r.state!=="Void");
+  const billed=invoices.reduce((n,r)=>n+Number(r.amount),0);
+  const paid=invoices.reduce((n,r)=>n+(r.state==="Paid"?Number(r.amount):0),0);
+  const download=(r:Entry,kind:string)=>exportDocument({kind,number:short(r.id),recipient:p.company||p.name,project:p.title,
+    date:date(r.created),due:r.due&&kind!=="Receipt"?(r.kind==="invoice"?"Due ":"Valid through ")+r.due:"",
+    amount:money(r),body:r.body,ref:r.payment_ref,status:r.state,paid:r.paid_at?date(r.paid_at):""});
   const canQuote=!docs.some(r=>r.kind==="quote"&&r.state==="Approved");
   const post=(action:string)=>async(e:FormEvent<HTMLFormElement>)=>{
     const form=e.currentTarget;
@@ -245,7 +259,7 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
     <div className="cp-box cp-title">
       <div className="cp-line"><div><p>Project #{short(p.id)} · {p.topic}</p><h2>{p.title}</h2></div><Tag value={p.stage}/></div>
       {steps.length>0&&<><progress value={done} max={steps.length} aria-label="Approved milestones"/><p>{done} of {steps.length} milestones approved</p></>}
-      <nav aria-label="Project sections">{["Overview","Quotes & invoices","Milestones","Discussion","Files"].map(t=>
+      <nav aria-label="Project sections">{["Overview","Quotes & invoices","Tasks & timeline","Milestones","Discussion","Files"].map(t=>
         <button key={t} aria-pressed={tab===t} onClick={()=>change(t)}>{t}</button>)}</nav>
     </div>
     {tab==="Overview"&&<div className="cp-columns">
@@ -258,6 +272,15 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
           {invite&&<p><code>{invite}</code> · Use in My projects</p>}
         </div>}
       </article>
+      {staff&&<details className="cp-box"><summary>Client profile · {p.company||p.name}</summary>
+        <p>Private staff details shared across projects for {p.email}. Confirm the contact before discussing prior enquiries.</p>
+        {data.balances?.map(b=><p key={b.currency}>Paid {money({currency:b.currency,amount:b.received})} · Outstanding {money({currency:b.currency,amount:b.remaining})}</p>)}
+        <form key={data.profile?.revision||0} onSubmit={e=>void submit({...fields(e),action:"profile",profileRevision:data.profile?.revision||0})}>
+          <label>Contact details<input name="contact" maxLength={160} defaultValue={data.profile?.contact}/></label>
+          <label>Client notes<textarea name="notes" maxLength={2000} defaultValue={data.profile?.notes}/></label>
+          <button>Save client profile</button>
+        </form>
+      </details>}
       {staff&&data.history.length>0&&<article className="cp-box"><h3>Related enquiries</h3>
         {data.history.map(h=><button className="cp-related" key={h.id} onClick={()=>choose(h.id)}>{h.topic} · {date(h.created_at)} <ArrowRight size={16}/></button>)}
       </article>}
@@ -293,6 +316,7 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
           <label>Valid through (optional)<input type="date" name="due"/></label></div>
         <button className="cp-primary">Issue quotation</button>
       </form>}
+      {!!invoices.length&&<div className="cp-box cp-line"><strong>Invoiced {money({...invoices[0],amount:String(billed)})}</strong><span>Paid {money({...invoices[0],amount:String(paid)})}</span><b>Outstanding {money({...invoices[0],amount:String(billed-paid)})}</b></div>}
       {!docs.length&&!staff&&<div className="cp-box">No quotations or invoices yet.</div>}
       {docs.map(r=><article className="cp-box cp-doc" key={r.id}>
         <div className="cp-line"><div><small>Dimarak · {p.title}</small><h3><FileText size={17}/> {r.kind==="invoice"?"Invoice":"Quotation"} #{short(r.id)}</h3></div><Tag value={r.state}/></div>
@@ -302,20 +326,46 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
         <p className="cp-body">{r.body}</p>
         {r.payment_ref&&<p>Reference <b>{r.payment_ref}</b></p>}
         {r.paid_at&&<p>Payment confirmed{r.method==="paystack:auto"?" via Paystack":""} {date(r.paid_at)}{staff&&r.receipt?" · "+r.receipt:""}</p>}
+        <div className="cp-actions doc-tools"><button onClick={()=>download(r,r.kind==="quote"?"Quotation":"Invoice")}><Download size={16}/>Download {r.kind==="quote"?"quotation":"invoice"} PDF</button>
+        {r.state==="Paid"&&<button onClick={()=>download(r,"Receipt")}><Download size={16}/>Download receipt</button>}
         <button onClick={e=>{
           const card=e.currentTarget.closest("article")!;
           card.classList.add("cp-print");
           window.print();card.classList.remove("cp-print");
-        }}><Printer size={16}/> Print / Save PDF</button>
+        }}><Printer size={16}/> Print / Save PDF</button></div>
         {!staff&&r.state==="Pending"&&<Decision record={r} submit={submit}/>}
-        {staff&&r.kind==="quote"&&r.state==="Approved"&&!hasInvoice&&<form onSubmit={e=>void submit({...fields(e),action:"invoice",record:r.id})}>
-          <label>Payment due date<input type="date" name="due" required/></label>
-          <button className="cp-primary">Issue invoice for {money(r)}</button>
+        {staff&&r.kind==="quote"&&r.state==="Approved"&&Number(r.amount)>billed&&<form onSubmit={e=>{const values=fields(e);if(window.confirm("Issue this payment schedule for "+money({...r,amount:String(Number(r.amount)-billed)})+"? It will be visible to the client."))void submit({...values,action:"invoice",record:r.id})}}>
+          <h3>Invoice the remaining {money({...r,amount:String(Number(r.amount)-billed)})}</h3>
+          <div className="cp-fields"><label>First payment due<input type="date" name="due" required/></label>
+          <label>Deposit (optional)<input type="number" min="0" step="0.01" placeholder="0.00" name="deposit"/></label>
+          <label>Monthly instalments<input type="number" min="1" max="12" defaultValue={1} required name="parts"/></label></div>
+          <p>A deposit is due first, followed by monthly instalments. Leave the deposit blank and choose one instalment for a single invoice. Each payment has its own reference.</p>
+          <button className="cp-primary">Issue invoices</button>
         </form>}
         {r.kind==="invoice"&&r.state==="Due"&&!staff&&(data.checkout?.currency===r.currency||r.checkout_ref)&&<CheckoutButton entry={r} refresh={refresh}/>}
         {r.checkout_ref&&staff&&<p>Paystack verification pending · {r.checkout_ref}. Refresh to check for updates.</p>}
         {r.kind==="invoice"&&!r.checkout_ref&&["Due","Checking"].includes(r.state)&&(staff||data.checkout?.currency!==r.currency||data.methods.some(m=>m.enabled&&m.kind!=="Paystack"&&m.currency===r.currency))&&<Payment automatic={data.checkout?.currency===r.currency} key={r.state} entry={r} staff={staff} methods={data.methods} submit={submit}/>}
       </article>)}
+    </>}
+    {tab==="Tasks & timeline"&&<>
+      {staff&&<form className="cp-box" onSubmit={post("task")}>
+        <h3>New task</h3>
+        <label>Deliverable<input name="title" required maxLength={200} placeholder="Review the first prototype"/></label>
+        <div className="cp-fields"><label>Responsible person<select name="assignee"><option value="">Unassigned</option>{data.people.map(a=><option value={a.id} key={a.id}>{a.name}</option>)}</select></label>
+        <label>Deadline<input type="date" name="due" required/></label></div>
+        <small>Clients see the task, deadline, assignee and progress.</small>
+        <button className="cp-primary">Add task</button>
+      </form>}
+      <article className="cp-box">
+        <h3>Delivery timeline</h3>
+        {tasks.length>0&&<><progress max={tasks.length} value={complete} aria-label="Completed tasks"/><p>{complete} of {tasks.length} tasks complete</p></>}
+        {!(tasks.length+steps.length)&&<p>Tasks and milestones will appear here in deadline order.</p>}
+        {[...tasks,...steps.map(r=>({id:r.id,due:r.due,title:r.body,state:r.state,manager:"",milestone:true}))].sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")).map(t=>
+          <div key={t.id} className="cp-line cp-history">
+            <div><small className={t.due&&t.due<new Date().toISOString().slice(0,10)&&!["Done","Approved"].includes(t.state)?"cp-due":""}>{t.due||"No deadline"} · {"milestone" in t?"Milestone":t.manager||"Unassigned"}</small><h3>{t.title}</h3></div>
+            {"milestone" in t?<button onClick={()=>change("Milestones")}>{t.state} →</button>:staff?<label>Status<select value={t.state} aria-label={"Status of "+t.title} onChange={e=>submit({action:"progress",record:t.id,state:e.target.value})}>{["Planned","In progress","Done"].map(s=><option key={s}>{s}</option>)}</select></label>:<Tag value={t.state}/>}
+          </div>)}
+      </article>
     </>}
     {tab==="Milestones"&&<>
       {staff&&<form className="cp-box" onSubmit={post("milestone")}><div className="cp-fields">

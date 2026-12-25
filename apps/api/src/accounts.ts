@@ -1,3 +1,5 @@
+import {Business} from "./business.js";
+import {Alerts,alertProject} from "./alerts.js";
 import {
   HttpException,
   BadRequestException,
@@ -80,9 +82,11 @@ async function newWorkspace(db: Queryable, accountId: string, name: string) {
 }
 
 export class Accounts {
+  readonly business:Business;
+  readonly alerts: Alerts;
   readonly clientProjects: ClientProjects;
   readonly team: Team;
-  constructor(private readonly db: Database) { this.team = new Team(db); this.clientProjects = new ClientProjects(db); }
+  constructor(private readonly db: Database) { this.business=new Business(db);this.alerts=new Alerts(db); this.team = new Team(db); this.clientProjects = new ClientProjects(db); }
 
   async ensureIdentity(
     issuer: string,
@@ -249,6 +253,7 @@ export class Accounts {
     this.submissions++;
     const rows = await this.db.query(`INSERT INTO website_enquiries (id,name,email,company,topic,description,planner_account)
       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO NOTHING RETURNING id`,[id,name,email,company,topic,description,plannerAccount]);
+    if(rows.length)await alertProject(this.db,id,"New project enquiry","staff",plannerAccount);
     if (!rows.length) {
       const existing=await this.db.query(`SELECT id FROM website_enquiries WHERE id=$1 AND name=$2 AND email=$3 AND company=$4 AND topic=$5 AND description=$6 AND planner_account IS NOT DISTINCT FROM $7`,[id,name,email,company,topic,description,plannerAccount]);
       if (!existing.length) throw new ConflictException("Start a new enquiry.");

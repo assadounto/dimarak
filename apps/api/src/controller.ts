@@ -174,6 +174,23 @@ export class PlatformController {
     const actor=await this.user(req);
     return this.accounts.planner(actor,objectBody(body),"apps:"+actor.id);
   }
+  @Get("pipeline") async pipeline(@Req() req:Request,@Query("q") q="",@Query("page") page="1"){
+    return this.accounts.business.board(await this.user(req),q,page);
+  }
+  @Get("finance") async finance(@Req() req:Request,@Query("period") period:string,@Query("currency") currency:string){
+    return this.accounts.business.finance(await this.user(req),period,currency);
+  }
+  @Post("expenses") async expense(@Req() req:Request,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.business.expense(await this.user(req),objectBody(body));
+  }
+  @Get("alerts") async alerts(@Req() req:Request){
+    return this.accounts.alerts.list(await this.user(req));
+  }
+  @Post("alerts") async changeAlerts(@Req() req:Request,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.alerts.change(await this.user(req),objectBody(body));
+  }
   @Get("projects") async clientProjects(@Req() req:Request,@Query("staff") staff?:string,@Query("q") q?:string,@Query("page") page?:string,@Query("filter") filter?:string){
     return this.accounts.clientProjects.list(await this.user(req),staff==="1",q,page,filter);
   }

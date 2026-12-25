@@ -1,28 +1,12 @@
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException,ServiceUnavailableException} from "@nestjs/common";
-import {createCipheriv,createDecipheriv,randomBytes,hkdfSync} from "node:crypto";
+import {alertProject} from "./alerts.js";
+import {open,seal} from "./credentials.js";
+import {randomBytes} from "node:crypto";
 import type {Database} from "./database.js";
 import type {Account} from "./accounts.js";
 import {mode,origin} from "./config.js";
 
 const unavailable=()=>new ServiceUnavailableException("Paystack could not be reached. Check again shortly before making another payment.");
-function wrappingKey(){
-  // Domain-separated server-only key material. Reconnect after rotating the deployment secrets.
-  const {PAYSTACK_WRAPPING_KEY,EMAILPAD_SERVICE_SECRET,VPSPAD_SERVICE_SECRET}=process.env;
-  const material=PAYSTACK_WRAPPING_KEY||(EMAILPAD_SERVICE_SECRET&&VPSPAD_SERVICE_SECRET?JSON.stringify([EMAILPAD_SERVICE_SECRET,VPSPAD_SERVICE_SECRET]):"");
-  if(material.length<32)throw new ServiceUnavailableException("Server encryption is not configured.");
-  return Buffer.from(hkdfSync("sha256",material,"dimarak.apps","payments/paystack/v1",32));
-}
-function seal(secret:string){
-  const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",wrappingKey(),iv);
-  return Buffer.concat([iv,cipher.update(secret,"utf8"),cipher.final(),cipher.getAuthTag()]).toString("base64");
-}
-function open(value:string){
-  try{
-    const bytes=Buffer.from(value,"base64"),cipher=createDecipheriv("aes-256-gcm",wrappingKey(),bytes.subarray(0,12));
-    cipher.setAuthTag(bytes.subarray(-16));
-    return Buffer.concat([cipher.update(bytes.subarray(12,-16)),cipher.final()]).toString("utf8");
-  }catch{throw new ServiceUnavailableException("Reconnect Paystack in payment settings.");}
-}
 async function api(secret:string,path:string,body?:object){
   let response;
   try{
@@ -119,6 +103,7 @@ export class Paystack{
       await db.query("UPDATE checkout_attempts SET state=$2 WHERE ref=$1",[ref,ok?"paid":"review"]);
       await db.query("UPDATE client_projects SET revision=revision+1,updated=now() WHERE enquiry=$1",[a.enquiry]);
       await db.query("INSERT INTO project_records(id,enquiry,kind,body,creator,author) VALUES(gen_random_uuid(),$1,$2,$3,$4,'Paystack')",[a.enquiry,ok?"event":"note",(ok?"Payment confirmed for ":"Payment needs reconciliation for ")+row.payment_ref+" · "+ref,a.account]);
+      await alertProject(db,a.enquiry,ok?"Payment confirmed":"Payment requires review",ok?"both":"staff");
       return result(ok?"paid":"review");
     });
   }

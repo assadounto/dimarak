@@ -1,3 +1,5 @@
+import {lanes} from "./business.js";
+import {alertProject} from "./alerts.js";
 import {Paystack} from "./paystack.js";
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
@@ -88,11 +90,17 @@ export class ClientProjects {
       (SELECT ref FROM checkout_attempts a WHERE a.invoice=project_records.id AND a.state='open') AS checkout_ref,payment_ref,method,reported,paid_at ${staff?",receipt":""}
       FROM project_records WHERE enquiry=$1 AND ($2::boolean OR kind<>'note') ORDER BY created,id`,[id,staff]);
     const methods=await this.db.query("SELECT id,kind,label,recipient,destination,currency,enabled FROM client_payment_methods WHERE (enabled AND currency IN (SELECT currency FROM project_records WHERE enquiry=$1 AND kind='invoice' AND state='Due')) OR id::text IN (SELECT method FROM project_records WHERE enquiry=$1) ORDER BY kind,label",[id]);
-    if(!staff)return {project,records,methods,checkout:await this.paystack.configuration(false)};
+    const tasks=await this.db.query(`SELECT t.id,t.title,t.due::text AS due,t.state,a.name AS manager ${staff?",t.assignee":""}
+      FROM project_tasks t LEFT JOIN accounts a ON a.id=t.assignee WHERE t.enquiry=$1 ORDER BY t.due,t.created`,[id]);
+    if(!staff)return {project,records,methods,tasks,checkout:await this.paystack.configuration(false)};
     const people=await this.db.query("SELECT id,name FROM accounts WHERE platform_role IN ('admin','owner') ORDER BY name");
     const history=await this.db.query(`SELECT id,topic,status,created_at FROM website_enquiries WHERE id<>$1 AND
       (lower(email)=lower($2) OR planner_account=(SELECT planner_account FROM website_enquiries WHERE id=$1)) ORDER BY created_at DESC LIMIT 15`,[id,project.email]);
-    return {project,records,people,history,methods};
+    const [profile]=await this.db.query("SELECT contact,notes,revision FROM client_profiles WHERE email=lower($1)",[project.email]);
+    const balances=await this.db.query(`SELECT currency,coalesce(sum(amount) FILTER(WHERE state='Paid'),0)::text AS received,
+      coalesce(sum(amount) FILTER(WHERE state IN ('Due','Checking')),0)::text AS remaining FROM project_records r JOIN website_enquiries e ON r.enquiry=e.id
+      WHERE lower(e.email)=lower($1) AND kind='invoice' AND state<>'Void' GROUP BY currency`,[project.email]);
+    return {project,records,people,history,methods,tasks,profile,balances};
   }
 
   async claim(actor:Account,code:unknown){
@@ -132,7 +140,28 @@ export class ClientProjects {
       const action=b.action;
       if(!staff&&!["message","file","approve","changes","report"].includes(String(action)))throw new ForbiddenException();
       if(staff&&["approve","changes","report"].includes(String(action)))throw new ForbiddenException();
-      if(action==="manage"){
+      if(action==="move"){
+        if(typeof b.lane!=="string"||!lanes.includes(b.lane))throw new BadRequestException();
+        await db.query("UPDATE client_projects SET pipeline=$2 WHERE enquiry=$1",[id,b.lane]);
+        await record("note","Sales stage changed to "+b.lane);
+      }else if(action==="profile"){
+        const contact=text(b.contact,160,0),notes=text(b.notes,2000,0);
+        const [saved]=b.profileRevision===0?
+          await db.query("INSERT INTO client_profiles(email,contact,notes,updated_by) VALUES(lower($1),$2,$3,$4) ON CONFLICT DO NOTHING RETURNING email",[p.email,contact,notes,actor.id]):
+          await db.query("UPDATE client_profiles SET contact=$2,notes=$3,updated_by=$4,updated=now(),revision=revision+1 WHERE email=lower($1) AND revision=$5 RETURNING email",[p.email,contact,notes,actor.id,b.profileRevision]);
+        if(!saved)throw mismatch();
+        await record("note","Client profile updated.");
+      }else if(action==="task"){
+        const title=text(b.title,200),due=date(b.due),manager=b.assignee?text(b.assignee,100):null;
+        if(!due||manager&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND platform_role IN ('owner','admin')",[manager])).length)throw new BadRequestException("Check the deadline and assignee.");
+        await db.query("INSERT INTO project_tasks(id,enquiry,title,due,state,assignee) VALUES($1,$2,$3,$4,'Planned',$5)",[randomUUID(),id,title,due,manager]);
+        await record("event","Task added · "+title+" · Due "+due);
+      }else if(action==="progress"){
+        if(!valid(b.record)||typeof b.state!=="string"||!["Planned","In progress","Done"].includes(b.state))throw new BadRequestException();
+        const [task]=await db.query("UPDATE project_tasks SET state=$3 WHERE id=$1 AND enquiry=$2 RETURNING title",[b.record,id,b.state]);
+        if(!task)throw new NotFoundException();
+        await record("event",task.title+" · "+b.state);
+      }else if(action==="manage"){
         const title=text(b.title,100),followup=date(b.followup),assignee=b.assignee?text(b.assignee,100):null;
         if(assignee&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND platform_role IN ('owner','admin')",[assignee])).length)throw new BadRequestException("Select an administrator.");
         if(!["New","In progress","Closed"].includes(String(b.status))||typeof b.status!=="string")throw new BadRequestException();
@@ -169,6 +198,7 @@ export class ClientProjects {
         if(due&&due<new Date().toISOString().slice(0,10))throw new BadRequestException("Choose a future expiry date.");
         if((await db.query("SELECT id FROM project_records WHERE enquiry=$1 AND kind='quote' AND state='Approved'",[id])).length)throw mismatch();
         await db.query("UPDATE project_records SET state='Superseded' WHERE enquiry=$1 AND kind='quote' AND state='Pending'",[id]);
+        await db.query("UPDATE client_projects SET pipeline=\'Proposal\' WHERE enquiry=$1",[id]);
         await record("quote",text(b.body,4000),"Pending",due,amount,b.currency);
         await db.query("UPDATE website_enquiries SET status='In progress' WHERE id=$1",[id]);
       }else{
@@ -184,15 +214,32 @@ export class ClientProjects {
           if(item.kind==="quote"&&action==="approve"&&item.deadline&&String(item.deadline)<new Date().toISOString().slice(0,10))
             throw new BadRequestException("Ask for an updated quote before approving.");
           await db.query("UPDATE project_records SET state=$2 WHERE id=$1",[item.id,action==="approve"?"Approved":"Changes requested"]);
+          if(action==="approve"&&item.kind==="quote")await db.query("UPDATE client_projects SET pipeline='Won' WHERE enquiry=$1",[id]);
           await record("event",(action==="approve"?"Approved ":"Requested changes to ")+item.kind+" #"+ref+(action==="changes"?" · "+text(b.body,1500):""));
         }else if(action==="review"&&item.kind==="milestone"&&["Planned","Changes requested"].includes(String(item.state))){
           await db.query("UPDATE project_records SET state='Review' WHERE id=$1",[item.id]);
           await record("event","Ready for review · "+item.body);
         }else if(action==="invoice"&&item.kind==="quote"&&item.state==="Approved"){
-          if((await db.query("SELECT id FROM project_records WHERE enquiry=$1 AND kind='invoice' AND state<>'Void'",[id])).length)throw mismatch();
+          const [used]=await db.query("SELECT coalesce(sum(amount),0)::text AS value FROM project_records WHERE enquiry=$1 AND kind='invoice' AND state<>'Void'",[id]);
+          const remaining=Number(item.amount)-Number(used.value);
+          if(remaining<=0)throw mismatch();
           const due=date(b.due);
           if(!due||due<new Date().toISOString().slice(0,10))throw new BadRequestException("Choose a valid payment due date.");
-          await record("invoice","Quote #"+ref+" · "+item.body,"Due",due,Number(item.amount),String(item.currency),"DMK-"+randomBytes(6).toString("hex").toUpperCase());
+          const depositText=b.deposit||"0",count=Number(b.parts??1);
+          if(typeof depositText!=="string"||!/^\d{1,10}(\.\d{1,2})?$/.test(depositText)||!Number.isInteger(count)||count<1||count>12)
+            throw new BadRequestException("Choose 1–12 instalments and a valid deposit.");
+          const deposit=Math.round(Number(depositText)*100),rest=remaining-deposit;
+          if(rest<count)throw new BadRequestException("Leave at least one cent per instalment.");
+          const amounts=Array.from({length:count},(_,i)=>Math.floor(rest/count)+(i<rest%count?1:0));
+          if(deposit)amounts.unshift(deposit);
+          for(const [i,value] of amounts.entries()){
+            const day=new Date(due+"T00:00:00Z");
+            day.setUTCMonth(day.getUTCMonth()+i,1);
+            const end=new Date(Date.UTC(day.getUTCFullYear(),day.getUTCMonth()+1,0)).getUTCDate();
+            day.setUTCDate(Math.min(Number(due.slice(-2)),end));
+            const label=deposit&&i===0?"Deposit":amounts.length===1?"Invoice":"Instalment "+(i+(deposit?0:1))+" of "+count;
+            await record("invoice",label+" · Quote #"+ref+" · "+item.body,"Due",day.toISOString().slice(0,10),value,String(item.currency),"DMK-"+randomBytes(6).toString("hex").toUpperCase());
+          }
         }else if(action==="report"&&item.kind==="invoice"&&item.state==="Due"){
           if(!valid(b.method)||!(await db.query("SELECT id FROM client_payment_methods WHERE id=$1 AND enabled AND currency=$2",[b.method,item.currency])).length)
             throw new BadRequestException("Refresh the available payment methods.");
@@ -215,6 +262,8 @@ export class ClientProjects {
           await record("event","Invoice #"+ref+" voided");
         }else throw mismatch();
       }
+      const labels:Record<string,string>={manage:"Project updated",message:"New project message",file:"New shared file",milestone:"New milestone",quote:"Quotation ready",approve:"Client approval received",changes:"Changes requested",review:"Milestone ready for review",invoice:"New invoice available",report:"Payment awaiting review",paid:"Payment confirmed",reject:"Payment needs attention",void:"Invoice cancelled",task:"New project task",progress:"Task progress updated"};
+      if(labels[String(action)])await alertProject(db,id,labels[String(action)],staff?["manage","task","progress"].includes(String(action))?"both":"client":"staff",actor.id);
       return {revision:lock.revision};
     });
   }

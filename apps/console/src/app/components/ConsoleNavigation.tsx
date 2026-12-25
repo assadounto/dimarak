@@ -1,3 +1,4 @@
+import {useAlerts,AlertsPanel} from "../views/Alerts";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -68,6 +69,7 @@ export function ConsoleNavigation({
   logout,
 }: Props) {
   const { workspace } = data;
+  const alerts=useAlerts();
   const toggle = (next: ActiveMenu) => setMenu(menu === next ? null : next);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState("");
@@ -190,11 +192,11 @@ export function ConsoleNavigation({
                 toggle("activity");
               }}
             >
-              <Bell size={19} />{unread&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
+              <Bell size={19} />{(unread||!!alerts.data?.unread)&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
             </button>
             {menu === "activity" && (
               <div className="header-popover activity-popover">
-                <h3>Recent activity</h3>
+                <AlertsPanel compact feed={alerts}/><h3>Recent activity</h3>
                 {activityLoading ? (
                   <div className="activity-skeleton" role="status" aria-label="Loading activity">
                     {[0, 1, 2].map((i) => (
