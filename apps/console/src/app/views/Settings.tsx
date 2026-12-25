@@ -77,6 +77,7 @@ export function Settings({
         title="Account settings"
         description="Manage your Dimarak identity and workspace preferences."
       />
+      <div className="account-grid">
       <Panel
         title="Personal profile"
         className="settings-panel"
@@ -129,6 +130,7 @@ export function Settings({
           <LogOut size={16} /> Sign out
         </button>
       </Panel>
+      </div>
     </>
   );
 }

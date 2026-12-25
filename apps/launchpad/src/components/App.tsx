@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight as EntryArrow, ArrowUpRight as HelpArrow, LockKeyhole as EntryLock } from "lucide-react";
+import { FolderGit2,ArrowRight as EntryArrow, ArrowUpRight as HelpArrow, LockKeyhole as EntryLock } from "lucide-react";
 import { ProductShell } from "../../../../packages/ui/ProductShell";
 
 import { useEffect, useReducer, useState } from "react";
@@ -38,7 +38,7 @@ function Plans({ plans, agents, owner }: { plans: Plan[]; agents:Agent[]; owner:
   if (!plans.length && !stacks.length)
     return (
       <div className="empty">
-        <div className="empty-icon">▤</div>
+        <div className="empty-icon"><FolderGit2 size={24}/></div>
         <h3>No deployment plans yet</h3>
         <p>Connect a GitHub project, set its environment and prepare it for your VPS.</p>
         {owner && (
@@ -168,7 +168,7 @@ function Integration({ owner, plans }: { owner: boolean; plans: Plan[] }) {
   }
   const { accounts, active, matches: filtered } = repositoryList(repos ?? [], account, query);
   return <>
-    <Heading title="GitHub" description="Choose which repositories VPS Pad can read for this workspace."/>
+    <Heading title="GitHub" description="Choose which repositories VPS Launchpad can read for this workspace."/>
     {error&&<p role="alert" className="form-error">{error} <button className="button secondary" onClick={reload}>Retry</button></p>}
     {!github ? (!error&&<p role="status">Checking GitHub…</p>) :
       <section className="panel github-settings">
@@ -239,6 +239,24 @@ export default function Launchpad() {
   },[]);
   const [section,id,tab] = route.split("/");
   const page = Object.hasOwn(items,section) ? section as keyof typeof items : "overview";
+  // Keep the active section visible when a detail menu switches to a horizontal strip.
+  const loaded=!!data;
+  useEffect(()=>{
+    const link=document.querySelector<HTMLElement>("#view :is(.host-nav,.px-nav) a[aria-current]");
+    const nav=link?.parentElement;
+    if(!link||!nav)return;
+    function reveal(){
+      if(!nav||!link||nav.scrollWidth<=nav.clientWidth)return;
+      const bounds=nav.getBoundingClientRect(),item=link.getBoundingClientRect();
+      if(item.left<bounds.left+4||item.right>bounds.right-4){
+        nav.scrollLeft+=item.left-bounds.left+(item.width-nav.clientWidth)/2;
+      }
+    }
+    const observer=new ResizeObserver(reveal);
+    observer.observe(nav);
+    reveal();
+    return ()=>observer.disconnect();
+  },[route,loaded]);
   const host=data?.agents.find(a=>a.links?.some(l=>l.id===id));
   const stack=host?.links?.find(l=>l.id===id);
   const project = page==="projects" && id ? data?.plans.find(p=>p.id===id) : undefined;

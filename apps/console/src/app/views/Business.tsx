@@ -1,15 +1,15 @@
 "use client";
 import {useEffect,useState} from "react";
-import {Download,ArrowLeft,ArrowRight,GripVertical} from "lucide-react";
+import {Wallet,ReceiptText,ChartLine,CalendarDays,Download,ArrowLeft,ArrowRight,GripVertical} from "lucide-react";
 import {DataTable} from "../../../../../packages/ui/Panel";
 import {request} from "../request";
 
 type Value={currency:string;amount:string};
-type Card=Value&{status:string;id:string;title:string;name:string;email:string;company:string;lane:string;followup:string;manager:string;total:number;revision:number;state:string};
-type Board={items:Card[];potential:Value[]};
-const lanes=["New","Contacted","Proposal","Won","Lost"];
-const fmt=(value:number|string,currency:string)=>currency+" "+(Number(value)/100).toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2});
-const projectLink=(id:string)=>"/admin?project="+id+"#projects";
+type Card=Value&{updated:string;status:string;id:string;title:string;name:string;email:string;company:string;lane:string;followup:string;manager:string;total:number;revision:number;state:string};
+export type Board={items:Card[];potential:Value[]};
+export const lanes=["New","Contacted","Proposal","Won","Lost"];
+export const fmt=(value:number|string,currency:string)=>currency+" "+(Number(value)/100).toLocaleString("en",{minimumFractionDigits:2,maximumFractionDigits:2});
+export const projectLink=(id:string)=>"/admin?project="+id+"#projects";
 const today=()=>new Date().toISOString().slice(0,10);
 export function Pipeline({refresh}:{refresh:number}){
   const [query,search]=useState(""),[page,go]=useState(1),[version,update]=useState(0);
@@ -40,12 +40,12 @@ export function Pipeline({refresh}:{refresh:number}){
     </div>
     <div className="cp-line board-tools">
       <label>Find a client or project<input type="search" value={query} onChange={e=>{search(e.target.value);go(1)}} maxLength={120} placeholder="Name, company or email"/></label>
-      <div className="cp-actions"><button disabled={page===1} onClick={()=>go(page-1)}><ArrowLeft size={16}/>Previous</button>Page {page}
-      <button disabled={!data?.items.some(c=>c.total>page*15)} onClick={()=>go(page+1)}>Next<ArrowRight size={16}/></button></div>
+      {(page>1||data?.items.some(c=>c.total>15))&&<div className="cp-actions"><button disabled={page===1} onClick={()=>go(page-1)}><ArrowLeft size={16}/>Previous</button>Page {page}
+      <button disabled={!data?.items.some(c=>c.total>page*15)} onClick={()=>go(page+1)}>Next<ArrowRight size={16}/></button></div>}
     </div>
     {error&&<p className="cp-error" role="alert">{error}</p>}
     <p>Drag a card or choose a stage below its title. Each column shows up to 15 projects per page.</p>
-    <div className="deal-board" aria-busy={busy}>
+    <div className="deal-board crm-lanes" aria-busy={busy}>
     {lanes.map(lane=>{
       const rows=data?.items.filter(c=>c.lane===lane)||[];
       return <section key={lane} data-over={over===lane} onDragOver={e=>{e.preventDefault();hover(lane)}} onDragLeave={()=>hover("")}
@@ -76,6 +76,7 @@ function csv(rows:unknown[][],name:string){
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob(["\ufeff"+content],{type:"text/csv;charset=utf-8"}));a.download=name+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
+const financeIcons=[Wallet,ReceiptText,ChartLine,CalendarDays];
 export function Finance({refresh}:{refresh:number}){
   const [currency,choose]=useState("GHS"),[period,month]=useState(today().slice(0,7)),[version,reload]=useState(0);
   const [data,set]=useState<Report>(),[error,report]=useState(""),[busy,wait]=useState(false);
@@ -108,7 +109,7 @@ export function Finance({refresh}:{refresh:number}){
         {data&&<button onClick={()=>csv([["Date","Type","Reference or category","Description","Currency","Amount"],...data.entries.map(r=>[r.day,r.kind,r.category,r.description,currency,Number(r.amount)/100*(r.kind==="Expense"?-1:1)])],"Dimarak-"+currency+"-"+period)}><Download size={16}/>Export month</button>}
       </div>
       {data&&<>
-        <div className="cp-stats">{[["Received",income],["Expenses",cost],["Net cash flow",income-cost],["Due in selected month",data.totals.scheduled]].map(([label,n])=><div key={label}>{label}<b>{amount(n)}</b></div>)}</div>
+        <div className="cp-stats">{[["Received",income],["Expenses",cost],["Net cash flow",income-cost],["Due in selected month",data.totals.scheduled]].map(([label,n],i)=>{const Icon=financeIcons[i];return <div key={label}><Icon size={20}/>{label}<b>{amount(n)}</b></div>})}</div>
         <p>Monthly figures use confirmed payments and recorded expenses. Scheduled payments include invoices awaiting verification. Currencies are reported separately.</p>
         <details className="cp-box"><summary>Record an expense</summary>
           <form key={key} onSubmit={e=>{

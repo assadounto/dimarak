@@ -410,3 +410,99 @@
 @media(max-width:800px){
  body:has(.company-admin .platform-ui-rail.is-open){overflow:hidden}
 }
+
+/* Company dashboard */
+.company-admin .platform-ui-content{padding:var(--page-inset)}
+.company-admin[data-section=overview] .platform-ui-title{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.company-admin .crm-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap)}
+.company-admin .crm-grid>.panel{grid-column:span 4;padding:var(--panel-space)}
+.company-admin .crm-grid :is(.crm-pipeline,.crm-chart){grid-column:span 7}
+.company-admin .crm-grid :is(.crm-activity,.crm-apps){grid-column:span 5}
+.company-admin .crm-grid .panel-heading{margin-bottom:12px;gap:6px;flex-wrap:wrap}
+.company-admin .crm-grid .panel-heading a{font-size:12px}
+.crm-grid :is(.platform-ui-row,.crm-row){font-size:13px;gap:10px;padding-block:9px;min-width:0}
+.crm-grid .platform-ui-row>div{min-width:0}
+.crm-grid .platform-ui-row time{font-size:12px}
+.crm-grid .platform-ui-row+.platform-ui-row{border:0}
+.crm-grid .crm-row{display:flex;align-items:center;color:var(--ink);border-radius:7px}
+.crm-grid .crm-row:hover{background:var(--soft)}
+.crm-row>div{min-width:0;flex:1}
+.crm-row :is(small,b){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.crm-row small{font-size:12px;color:var(--muted)}
+.crm-row>span,.crm-row>time{background:#3288f1;display:grid;place-items:center;width:32px;height:32px;border-radius:9px;color:white;flex-shrink:0}
+.crm-row:nth-of-type(2)>span{background:#0abbb3}
+.crm-row:nth-of-type(3)>span{background:#f4ae38;color:#503207}
+.crm-row:nth-of-type(4)>span{background:#9771ed}
+.crm-row>time{width:46px;height:42px;font-weight:600;color:var(--blue);background:var(--selected);font-size:12px}
+.crm-grid .crm-pipeline{display:flex;flex-direction:column}
+.crm-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:auto 0;gap:0;padding:12px 0 24px}
+.crm-stages i{display:block;height:25px;background:#0865df;clip-path:polygon(0 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,0 100%,9px 50%);margin:0 0 18px -6px}
+.crm-stages>div:first-child i{margin-left:0;border-radius:6px 0 0 6px;clip-path:polygon(0 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,0 100%)}
+.crm-stages>div:nth-child(2) i{background:#00a8ce}
+.crm-stages>div:nth-child(3) i{background:#37d7bd}
+.crm-stages>div:nth-child(4) i{background:#ffd169}
+.crm-stages>div:nth-child(5) i{background:#c3a3fc}
+.crm-stages :is(small,b){display:block;padding-left:10px;border-left:1px solid var(--line)}
+.crm-stages small{font-size:12px;color:var(--muted)}
+.crm-stages b{font-size:20px;padding-top:6px}
+.crm-total,.crm-dates{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px}
+.crm-total{border-top:1px solid var(--line);padding-top:15px;margin-top:auto}
+.crm-total strong{font-size:20px;overflow-wrap:anywhere}
+.crm-chart>svg{display:block;width:100%;height:145px}
+.crm-dates{font-size:12px;color:var(--muted)}
+.crm-chart g:hover circle{fill:var(--blue)}
+.crm-grid .platform-ui-app progress{height:6px}
+.crm-account{display:flex;align-items:center;gap:9px}
+.crm-account b,.crm-account small{display:block;max-width:150px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:12px}
+.crm-account b{font-size:14px;color:var(--ink)}
+.company-admin .platform-ui-bottom .crm-cta{display:none}
+@media(min-width:1050px){
+ .company-admin .platform-ui-top>strong,.company-admin .platform-ui-top .admin-crumb{display:none}
+ .company-admin .platform-ui-top .platform-ui-tools{width:100%}
+ .console.company-admin .platform-ui-top .platform-ui-tools .portal-find{margin-right:auto;width:min(35%,364px);border-radius:22px}
+}
+@media(min-height:1040px) and (min-width:1050px){
+ .company-admin .platform-ui-bottom .crm-cta{display:flex;flex-direction:column;justify-content:center;gap:4px;background:var(--selected);padding:14px;margin-bottom:10px;border-radius:12px}
+ .crm-cta svg{color:var(--blue)}
+ .crm-cta span{background:#075edc;color:white;border-radius:7px;padding:8px 20px;margin-top:6px}
+}
+@media(max-width:1150px){
+ .company-admin .crm-grid>.panel{grid-column:span 6}
+ .company-admin .crm-grid .crm-pipeline,.company-admin .crm-grid>.panel:last-child{grid-column:span 12}
+}
+@media(max-width:1049px){.crm-account{display:none}}
+@media(max-width:950px){
+ .company-admin .crm-grid>.panel{grid-column:span 12}
+}
+@media(max-width:560px){
+ .crm-stages :is(small,b){padding-left:0;text-align:center}
+ .crm-stages small{font-size:clamp(9px,2.6vw,12px)}
+ .crm-stages i{height:18px}
+ .crm-total strong{font-size:17px}
+ .crm-grid .platform-ui-row time{font-size:11px}
+}
+
+/* Portal headers and sales stages */
+.dedicated-portal .platform-ui-content{padding:var(--page-inset);gap:var(--gap);max-width:1480px}
+.dedicated-portal .platform-ui-content .cp{max-width:none}
+.dedicated-portal .platform-ui-brand{border-bottom:1px solid var(--line)}
+.dedicated-portal .platform-ui-bottom{padding-top:14px;border-top:1px solid var(--line)}
+.dedicated-portal .platform-ui-bottom>a{gap:9px}
+.dedicated-portal .project-jump{display:inline-flex;gap:9px;align-items:center;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.dedicated-portal .project-jump:hover{color:var(--blue)}
+.dedicated-portal .project-jump svg{padding:7px;flex-shrink:0;color:var(--blue);background:var(--selected);border-radius:9px;width:32px;height:32px}
+.console.company-admin .crm-lanes>section{border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--elevation);padding:12px}
+.crm-lanes>section:before{content:"";display:block;height:6px;border-radius:8px;margin-bottom:12px;background:#0865df}
+.crm-lanes>section:nth-child(2):before{background:#00a8ce}
+.crm-lanes>section:nth-child(3):before{background:#37d7bd}
+.crm-lanes>section:nth-child(4):before{background:#ffd169}
+.crm-lanes>section:nth-child(5):before{background:#c3a3fc}
+.console.company-admin .crm-lanes>section article{box-shadow:none;background:var(--soft)}
+.console.company-admin .crm-lanes>section[data-over=true]{background:var(--selected);outline:2px solid var(--blue)}
+.company-admin[data-section=finance] .cp .cp-stats b{font-size:clamp(16px,1.25vw,21px)}
+.company-admin .platform-ui-content :is(.portfolio-admin form,.portfolio-admin>.enquiry-bar,.team-workspace form,.team-preview,.team-picker){border-radius:12px}
+@media(min-width:1050px){
+ .dedicated-portal .platform-ui-top>:is(strong,span,svg){display:none}
+ .console.dedicated-portal .platform-ui-top .platform-ui-tools{width:100%}
+ .console.dedicated-portal .platform-ui-top .platform-ui-tools .portal-find{margin-right:auto;width:min(35%,364px);border-radius:22px}
+}

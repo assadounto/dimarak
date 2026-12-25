@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import {PortalSearch} from "./PortalSearch";
 import {Directory} from "./Directory";
 import {Operations} from "./Operations";
-import {Pipeline,Finance} from "./Business";
-import { ChevronDown,ContactRound,ChartColumn,Headphones,ReceiptText,CreditCard,Monitor,Images,IdCard, Settings2,Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
+import {Pipeline,Finance,lanes,fmt,projectLink,type Board} from "./Business";
+import { Rocket,ChevronDown,ContactRound,ChartColumn,Headphones,ReceiptText,CreditCard,Monitor,Images,IdCard, Settings2,Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
   Briefcase, Inbox, LogOut, Menu, RefreshCw, Search, ShieldCheck, Users, X, type LucideIcon } from "lucide-react";
 import { DataTable, Panel } from "../../../../../packages/ui/Panel";
 import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
@@ -164,6 +164,7 @@ export function Admin() {
         })}
       </nav>
       <div className="platform-ui-bottom">
+        <a className="crm-cta" href="#pipeline"><Rocket size={32} strokeWidth={1.6}/><b>Sales pipeline</b><small>Track leads and quotes</small><span>Open pipeline</span></a>
         <details className="admin-portals"><summary><Grid2X2 size={16}/> Switch portal <ChevronDown size={14}/></summary>
           <a href="/"><ArrowLeft size={16}/>Dimarak Apps</a>
           <a href="/client">Client portal</a>{account.staff&&<a href="/staff">Staff portal</a>}
@@ -177,7 +178,7 @@ export function Admin() {
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
         <strong>Admin</strong><span className="admin-crumb"><ChevronRight size={14}/>{groupFor(section)}<ChevronRight size={14}/>{label}</span>
         <div className="platform-ui-tools"><PortalSearch pages={sections} current={section} groupName={id=>groupFor(id as Section)}/><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
-          <RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={account.name}>{initials(account.name)}</span></div>
+          <RefreshCw size={17}/></button><ThemeSwitch/><div className="crm-account"><span className="dir-avatar portal-initials">{initials(account.name)}</span><div><b>{account.name}</b><small>{account.platformRole==="owner"?"Platform owner":"Administrator"}</small></div></div></div>
       </header>
       <div className="platform-ui-content">
         {section!=="staff"&&<div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>}
@@ -241,7 +242,7 @@ function SectionContent({section,account,refresh}:{section:Section;account:Accou
     {message&&<p className="platform-ui-message" role="status">{message}</p>}
     {error&&<div className="alert" role="alert">{error}</div>}
     {loading&&!report&&<p role="status">Loading data…</p>}
-    {report&&("growth" in report?<Dashboard data={report}/>: "apps" in report?<Applications data={report}/>:
+    {report&&("growth" in report?<Dashboard data={report} refresh={refresh}/>: "apps" in report?<Applications data={report}/>:
       <div className="panel platform-ui-table" aria-busy={loading}>
         {"users" in report?<DataTable columns={sessions?["Account","Sessions","Latest sign-in","Last expiry","Actions"]:["Account","Platform role","Workspaces","Joined","Actions"]}>
           {report.users.map(person=><tr key={person.id}><td><IdentityCell person={person}/></td>
@@ -272,46 +273,90 @@ const metrics:[keyof Overview["totals"],string,LucideIcon,Section][]=[
   ["accounts","Total users",Users,"accounts"],["workspaces","Workspaces",Building2,"workspaces"],
   ["active","Signed-in users",Activity,"sessions"],["admins","Admins & owner",ShieldCheck,"admins"],
 ];
-export function Dashboard({data}:{data:Overview}){
+export function Dashboard({data,refresh=0}:{data:Overview;refresh?:number}){
+  const [board,setBoard]=useState<Board>();
+  const [failed,fail]=useState(false);
+  useEffect(()=>{
+    let current=true;
+    fail(false);
+    request<Board>("/pipeline?q=&page=1").then(result=>{if(current)setBoard(result)})
+      .catch(()=>{if(current){fail(true);setBoard(undefined)}});
+    return ()=>{current=false};
+  },[refresh]);
   const [period,setPeriod]=useState(14);
   const days=Array.from({length:period},(_,i)=>{
     const key=new Date(Date.now()-(period-1-i)*86400000).toISOString().slice(0,10);
     return {key,count:data.growth.find(d=>d.day===key)?.count||0};
   });
   const peak=Math.max(1,...days.map(d=>d.count));
+  const points=days.map((d,i)=>({x:8+i*584/(period-1),y:146-132*d.count/peak}));
+  const line=points.map(p=>p.x+","+p.y).join(" ");
+  const latest=[...(board?.items||[])].sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated));
+  const followups=latest.filter(c=>c.followup&&c.status!=="Closed"&&c.lane!=="Lost"&&c.lane!=="Won")
+    .sort((a,b)=>a.followup.localeCompare(b.followup));
+  const empty=failed?"Pipeline unavailable. Refresh to retry.":!board?"Loading pipeline…":"";
   return <>
     <div className="platform-ui-metrics">{metrics.map(([key,label,Icon,id])=>
-      <a href={"#"+id} key={key}><span><Icon size={18}/></span><ArrowUpRight size={16}/>
-        <b>{data.totals[key].toLocaleString()}</b><small>{label}</small></a>)}</div>
+      <a href={"#"+id} key={key}><span><Icon size={21}/></span>
+        <small>{label}</small><b>{data.totals[key].toLocaleString()}</b></a>)}</div>
+    <div className="platform-ui-grid crm-grid">
+      <Panel title="Sales pipeline" className="crm-pipeline" meta={<a href="#pipeline">View board</a>}>
+        <div className="crm-stages">{lanes.map(lane=>
+          <div key={lane}><i/><small>{lane}</small><b>{board?(latest.find(c=>c.lane===lane)?.total||0).toLocaleString():"—"}</b></div>
+        )}</div>
+        {failed&&<p role="alert">{empty}</p>}
+        <div className="crm-total"><span>Open quotations</span>
+          <strong>{board?.potential.map(v=>fmt(v.amount,v.currency)).join(" · ")||(board?"None":"—")}</strong>
+        </div>
+      </Panel>
+      <Panel title="Deal activity" className="crm-activity" meta={<a href="#pipeline">View all</a>}>
+        {latest.slice(0,4).map(c=><a className="crm-row" key={c.id} href={projectLink(c.id)}>
+          <span><Briefcase size={16}/></span><div><b>{c.title}</b><small>{c.company||c.name}</small></div><small>{c.lane}</small></a>)}
+        {!latest.length&&<p className="platform-ui-empty">{empty||"New enquiries will appear here."}</p>}
+      </Panel>
+      <Panel title="App adoption" className="crm-apps" meta={<a href="#applications">View apps</a>}>
+        <p className="platform-ui-caption">Workspaces with each app enabled</p>
+        {data.apps.filter(app=>app.available).map(app=><Adoption key={app.slug} app={app} total={data.totals.workspaces}/>)}
+      </Panel>
+      <Panel title="New users" className="crm-chart" meta={<select aria-label="Registration period" value={period} onChange={e=>setPeriod(Number(e.target.value))}>
+        {[7,14,30].map(n=><option key={n} value={n}>Last {n} days</option>)}</select>}>
+        <div className="platform-ui-growth"><strong>{days.reduce((sum,d)=>sum+d.count,0)}</strong> registrations · UTC</div>
+        <svg viewBox="0 0 600 158" preserveAspectRatio="none" role="group" aria-label="Daily registrations">
+          <defs><linearGradient id="registration-fill" x2="0" y2="1"><stop stopColor="#337cff" stopOpacity=".35"/><stop offset="1" stopColor="#337cff" stopOpacity=".02"/></linearGradient></defs>
+          {[14,47,80,113,146].map(y=><path key={y} d={"M8 "+y+"h584"} stroke="var(--line)" strokeDasharray="4 4"/>)}
+          <polygon points={"8,146 "+line+" 592,146"} fill="url(#registration-fill)"/>
+          <polyline points={line} stroke="var(--blue)" strokeWidth="2" fill="none" vectorEffect="non-scaling-stroke"/>
+          {points.map(({x,y},i)=>{
+            const label=days[i].key+" · "+days[i].count+" new users";
+            return <g role="img" key={label} aria-label={label}><title>{label}</title>
+              <circle cx={x} cy={y} r="3.5" fill="var(--surface)" stroke="var(--blue)" strokeWidth="2"/>
+              <rect x={x-8} width="16" height="158" fill="transparent" data-label={label}/>
+            </g>
+          })}
+        </svg>
+        <div className="crm-dates">{[0,Math.floor(period/2),period-1].map(i=><time key={i}>{days[i].key.slice(5).replace("-","/")}</time>)}</div>
+      </Panel>
+      <Panel title="Latest users" meta={<a href="#accounts">All users</a>}>
+        {data.recent.slice(0,5).map(p=><div className="platform-ui-row" key={p.id}><IdentityCell person={p}/><time>{date(p.created_at)}</time></div>)}
+        {!data.recent.length&&<p className="platform-ui-empty">No registrations yet.</p>}
+      </Panel>
+      <Panel title="Follow-ups" meta={<a href="#pipeline">View board</a>}>
+        {followups.slice(0,5).map(c=><a className="crm-row" href={projectLink(c.id)} key={c.id}>
+          <time dateTime={c.followup}>{new Date(c.followup+"T00:00:00Z").toLocaleDateString("en",{month:"short",day:"numeric",timeZone:"UTC"})}</time>
+          <div><b>{c.title}</b><small>{c.manager||c.name}</small></div></a>)}
+        {!followups.length&&<p className="platform-ui-empty">{empty||"No follow-ups on recent deals."}</p>}
+      </Panel>
+      <Panel title="Admin activity" meta={<a href="#audit">Audit log</a>}>
+        {data.events.slice(0,5).map(e=><div className="platform-ui-row" key={e.id}><div><b>{e.action}</b><small>{e.target}</small></div><time title={stamp(e.created_at)}>{date(e.created_at)}</time></div>)}
+        {!data.events.length&&<p className="platform-ui-empty">No admin activity yet.</p>}
+      </Panel>
+    </div>
     <nav className="admin-shortcuts" aria-label="Company shortcuts">
       {(["staff","enquiries","projects","support","finance"] as const).map(key=>{
         const [id,label,Icon]=sections.find(([id])=>id===key)!;
         return <a key={id} href={"#"+id}><Icon size={16}/>{label}<ArrowUpRight size={14}/></a>
       })}
     </nav>
-    <div className="platform-ui-grid">
-      <Panel title="New users" meta={<select aria-label="Registration period" value={period} onChange={e=>setPeriod(Number(e.target.value))}>
-        {[7,14,30].map(n=><option key={n} value={n}>Last {n} days</option>)}</select>}>
-        <div className="platform-ui-growth"><strong>{days.reduce((sum,d)=>sum+d.count,0)}</strong> registrations · UTC</div>
-        <div className="platform-ui-bars" aria-label="Daily registrations">{days.map(({key,count},i)=>
-          <div key={key} title={key+" · "+count+" new users"} aria-label={key+" · "+count+" new users"}>
-            <div className="registration-bar"><svg viewBox="0 0 1 100" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y={100-count/peak*100} width="1" height={count/peak*100}/></svg>{count>0&&period!==30&&<small>{count}</small>}</div>
-            {(i===0||i===period-1||i===Math.floor(period/2))&&<time>{key.slice(5).replace("-","/")}</time>}
-          </div>)}</div>
-      </Panel>
-      <Panel title="App adoption" meta={<a href="#applications">View apps</a>}>
-        <p className="platform-ui-caption">Workspaces with each app enabled</p>
-        {data.apps.filter(app=>app.available).map(app=><Adoption key={app.slug} app={app} total={data.totals.workspaces}/>)}
-      </Panel>
-      <Panel title="Latest users" meta={<a href="#accounts">All users</a>}>
-        {data.recent.map(p=><div className="platform-ui-row" key={p.id}><IdentityCell person={p}/><time>{date(p.created_at)}</time></div>)}
-        {!data.recent.length&&<p className="platform-ui-empty">No registrations yet.</p>}
-      </Panel>
-      <Panel title="Recent admin activity" meta={<a href="#audit">Audit log</a>}>
-        {data.events.map(e=><div className="platform-ui-row" key={e.id}><div><b>{e.action}</b><small>{e.target}</small></div><time title={stamp(e.created_at)}>{date(e.created_at)}</time></div>)}
-        {!data.events.length&&<p className="platform-ui-empty">No admin activity yet.</p>}
-      </Panel>
-    </div>
   </>;
 }
 

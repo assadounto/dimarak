@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Briefcase, Check, ChevronRight, Copy, Download, FileText, MessageSquare, Plus, Printer, RefreshCw, Search } from "lucide-react";
+import { CalendarDays,Wallet,Inbox,ArrowLeft, ArrowRight, Briefcase, Check, ChevronRight, Copy, Download, FileText, MessageSquare, Plus, Printer, RefreshCw, Search } from "lucide-react";
 import {AlertCentre} from "./Alerts";
 import {exportDocument} from "./document";
 import {Planner} from "./Planner";
@@ -212,10 +212,10 @@ export function Projects({account,staff=false,refresh=0,settingsOnly=false}:{set
     {!id&&<>
       <AlertCentre/>
       {staff&&m&&<div className="cp-stats">
-        <div>Enquiries<b>{m.leads}</b></div>
-        <div>Approved quotes<b>{m.won} · {m.leads?Math.round(m.won*100/m.leads):0}%</b></div>
-        <button onClick={()=>{search("");filterBy("Due");go(1)}}>Follow-ups due<b>{m.due}</b></button>
-        <div>Confirmed receipts<b>{list?.payments.map(money).join(" · ")||"None yet"}</b></div>
+        <div><Inbox size={20}/>Enquiries<b>{m.leads}</b></div>
+        <div><FileText size={20}/>Approved quotes<b>{m.won} · {m.leads?Math.round(m.won*100/m.leads):0}%</b></div>
+        <button onClick={()=>{search("");filterBy("Due");go(1)}}><CalendarDays size={20}/>Follow-ups due<b>{m.due}</b></button>
+        <div><Wallet size={20}/>Confirmed receipts<b>{list?.payments.map(money).join(" · ")||"None yet"}</b></div>
       </div>}
 
       {!staff&&<details className="cp-box"><summary>Have a guest enquiry code?</summary>

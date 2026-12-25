@@ -111,7 +111,7 @@ export function ProductShell({
     window.scrollTo(0, 0);
   }, [page]);
   return (
-    <div id="shell" className="console product-shell" onClick={onClick}>
+    <div id="shell" data-section={page} className="console product-shell" onClick={onClick}>
       <header className="topbar">
         <div className="header-left">
           <button className="icon-button mobile-menu" aria-label="Menu" aria-controls="workspace-rail" aria-expanded={mobile} onClick={() => show(true)}>

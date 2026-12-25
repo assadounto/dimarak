@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {LayoutDashboard,ClipboardList,Headphones,BriefcaseBusiness,Wallet,ShieldCheck,Menu,X,LogOut,RefreshCw,ArrowLeft,ChevronRight} from "lucide-react";
+import {Inbox,ClipboardCheck,LayoutDashboard,ClipboardList,Headphones,BriefcaseBusiness,Wallet,ShieldCheck,Menu,X,LogOut,RefreshCw,ArrowLeft,ChevronRight} from "lucide-react";
 import {ThemeSwitch} from "../../../../../packages/ui/ThemeSwitch";
 import {PortalSearch} from "./PortalSearch";
 import {Logo,initials} from "../components/ui";
@@ -12,11 +12,13 @@ import {Operations} from "./Operations";
 import {AlertsPanel,useAlerts} from "./Alerts";
 
 type Session={account:Account|null;mode:"oidc"|"demo";socialProviders:string[]};
-type Item={id:string;title:string;status:string;topic:string;priority:string;updated:string;description:string};
+type Item={stage?:string;id:string;title:string;status:string;topic:string;priority:string;updated:string;description:string};
 type Work={staff:{department:string;job:string;support:boolean};items:Item[];queue:Item[];tasks:{id:string;title:string;details:string;source:string;due:string;state:string}[]};
 type Thread={project:Item;messages:{kind:string;id:string;author:string;body:string;created:string}[]};
 type Summary={items:Item[];counts:{active:number;review:number;due:number;tickets:number}};
 const date=(s:string)=>new Date(s).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
+const clientIcons={active:BriefcaseBusiness,review:ClipboardCheck,due:Wallet,tickets:Headphones};
+const staffIcons=[ClipboardList,BriefcaseBusiness,Headphones,Inbox];
 const links=[
  ["overview","Dashboard",LayoutDashboard],
  ["projects","Projects",BriefcaseBusiness],
@@ -67,7 +69,7 @@ export function Portal({staff}:{staff:boolean}){
  if(!a)return <Auth mode={session.mode} onSuccess={load} invite="" socialProviders={session.socialProviders}/>;
  if(staff&&!a.staff)return <div className="loading-screen"><Logo/><h1>Staff access required</h1><p>Ask a company administrator to add {a.email} to Staff &amp; tasks.</p>
   <a className="button secondary" href="/">Back to Apps</a><button onClick={logout}>Sign out</button>{error}</div>;
- return <div className="console admin-shell dedicated-portal">
+ return <div className="console admin-shell dedicated-portal" data-section={view}>
   {open&&<button className="platform-ui-backdrop" tabIndex={-1} onClick={()=>menu(false)} aria-label="Close navigation"/>}
   <aside id="portal-rail" className={"platform-ui-rail"+(open?" is-open":"")}>
    <div className="platform-ui-brand"><a href={base}><Logo small/></a><button ref={dismiss} className="platform-ui-mobile" onClick={()=>menu(false)} aria-label="Close menu"><X/></button></div>
@@ -84,7 +86,7 @@ export function Portal({staff}:{staff:boolean}){
    <header className="platform-ui-top">
     <button ref={trigger} className="platform-ui-mobile" aria-label="Open menu" aria-controls="portal-rail" aria-expanded={open} onClick={()=>menu(true)}><Menu/></button>
     <strong>{title}</strong><ChevronRight size={14}/><span>{nav.find(([id])=>id===view)?.[1]}</span>
-    <div className="platform-ui-tools"><PortalSearch pages={nav} current={view} base={base}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={a.name}>{initials(a.name)}</span></div>
+    <div className="platform-ui-tools"><PortalSearch pages={nav} current={view} base={base}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/><div className="crm-account"><span className="dir-avatar portal-initials">{initials(a.name)}</span><div><b>{a.name}</b><small>{title}</small></div></div></div>
    </header>
    <div className="platform-ui-content">
     {error&&<p role="alert">{error}</p>}
@@ -101,11 +103,11 @@ function Home({name,refresh}:{name:string;refresh:number}){
  return <section className="cp">
    <div className="cp-heading"><div><h1>Welcome, {name.split(" ")[0]}</h1><p>Manage the work you’ve commissioned from Dimarak.</p></div><a className="cp-primary" href="/client?plan=1#projects">Plan a project →</a></div>
    {error&&<p role="alert">{error}</p>}
-   {data&&<fieldset>
-     <div className="cp-stats">{([["active","Active projects","projects"],["review","Awaiting review","projects"],["due","Invoices due","billing"],["tickets","Open tickets","support"]] as const).map(([k,label,target])=><a key={k} href={"#"+target}>{label}<b>{data.counts[k]}</b></a>)}</div>
+   {data&&<fieldset className="portal-overview">
+     <div className="cp-stats">{([["active","Active projects","projects"],["review","Awaiting review","projects"],["due","Invoices due","billing"],["tickets","Open tickets","support"]] as const).map(([k,label,target])=>{const Icon=clientIcons[k];return <a key={k} href={"#"+target}><Icon size={20}/>{label}<b>{data.counts[k]}</b></a>})}</div>
      <article className="cp-box"><div className="cp-line"><h3>Recent projects</h3><a href="#projects">View all →</a></div>
       {!data.items.length&&<p>Plan a project or open Projects to connect an existing enquiry.</p>}
-      {data.items.map(p=><div key={p.id} className="cp-line"><a href={"/client?project="+p.id+"#projects"}>{p.title}</a><small>{p.status} · {date(p.updated)}</small></div>)}
+      {data.items.map(p=><div key={p.id} className="cp-line"><a className="project-jump" href={"/client?project="+p.id+"#projects"}><BriefcaseBusiness size={16}/>{p.title}</a><small>{p.stage||p.status} · {date(p.updated)}</small></div>)}
      </article>
      <article className="cp-box"><h3>Latest updates</h3><AlertsPanel feed={alerts} compact/></article>
    </fieldset>}
@@ -137,7 +139,7 @@ function Desk({view,refresh}:{view:string;refresh:number}){
  return <section className="cp">
    <div className="cp-heading"><div><h1>{home?"My work":view==="tasks"?"My tasks":view==="support"?"Support desk":"Assigned projects"}</h1><p>{staff.department} · {staff.job}</p></div></div>
    {error&&<p role="alert" className="cp-error">{error}</p>}
-   <fieldset disabled={busy}>
+   <fieldset className={home&&!id?"portal-overview":undefined} disabled={busy}>
    {id?<><button onClick={()=>{select("");read(undefined)}}>← Back to assignments</button>
     {p&&thread&&p.id===id&&<>
       <article className="cp-box"><div className="cp-line"><h3>{p.title}</h3><small>{p.status} · {p.topic}</small></div>
@@ -153,7 +155,7 @@ function Desk({view,refresh}:{view:string;refresh:number}){
       </form>}
     </>}
    </>:<>
-    {home&&<div className="cp-stats">{[[pending.length,"Open tasks","tasks"],[projects.length,"Projects","projects"],[tickets.filter(t=>t.status!=="Closed").length,"Active tickets","support"],[queue.length,"Available tickets","support"]].map(([n,label,target])=><a key={label} href={"#"+target}>{label}<b>{n}</b></a>)}</div>}
+    {home&&<div className="cp-stats">{[[pending.length,"Open tasks","tasks"],[projects.length,"Projects","projects"],[tickets.filter(t=>t.status!=="Closed").length,"Active tickets","support"],[queue.length,"Available tickets","support"]].map(([n,label,target],i)=>{const Icon=staffIcons[i];return <a key={label} href={"#"+target}><Icon size={20}/>{label}<b>{n}</b></a>})}</div>}
     {(home||view==="tasks")&&<article className="cp-box"><div className="cp-line"><h3>{home?"Next deadlines":"All assignments"}</h3>{home?<a href="#tasks">All tasks →</a>:
        <select aria-label="Filter tasks by status" value={status} onChange={e=>filter(e.target.value)}>
         <option value="">All statuses</option><option>Planned</option><option>In progress</option><option>Done</option>

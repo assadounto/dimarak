@@ -1,45 +1,25 @@
-import { ArrowRight, BookOpen } from "lucide-react";
+import {ArrowRight,Building2,Grid2X2,Headphones,ShieldCheck,Users,UserRound} from "lucide-react";
 import type { View } from "../types";
 import { Heading } from "../components/ui";
 
-type Props = {
-  navigate: (view: View) => void;
-};
+const guides = [
+  ["settings", UserRound, "Personal profile", "Update the display name your teammates see.", "Account settings"],
+  ["workspaces", Building2, "Workspaces", "Keep projects and team access separate for each business.", "Manage workspaces"],
+  ["apps", Grid2X2, "Applications", "Find EmailPad and VPS Launchpad in your workspace.", "Browse applications"],
+  ["team", Users, "Team access", "Review roles and invitations for the current workspace.", "View team"],
+  ["security", ShieldCheck, "Account security", "Check recent sign-ins and manage active sessions.", "Review security"],
+  ["support", Headphones, "Get help", "Open a ticket or follow up on an existing request.", "Support centre"],
+] as const;
 
-export function Help({ navigate }: Props) {
-  return (
-    <>
-      <Heading title="Help & resources" description="Get started with the Dimarak platform." />
-      <section className="panel help-panel">
-        <div className="panel-heading">
-          <h2>Using the console</h2>
-          <BookOpen size={20} />
-        </div>
-        <h3>Dimarak Accounts</h3>
-        <p>
-          Use one identity to manage your profile, workspaces, memberships and application access.
-          This local console uses development authentication. The included Keycloak setup supports a
-          shared OpenID Connect identity provider for connected products.
-        </p>
-        <h3>Applications</h3>
-        <p>
-          Enable EmailPad or VPS Launchpad within a workspace. Integration with the live products'
-          authentication and billing is a subsequent development step.
-        </p>
-        <h3>Invitations</h3>
-        <p>
-          A workspace owner can create an invitation link for a specific account email. Share this
-          link directly with the teammate; it expires after seven days.
-        </p>
-        <div className="help-links">
-          <button className="button secondary" onClick={() => navigate("workspaces")}>
-            Manage workspaces <ArrowRight size={16} />
-          </button>
-          <button className="button secondary" onClick={() => navigate("apps")}>
-            Browse applications <ArrowRight size={16} />
-          </button>
-        </div>
-      </section>
-    </>
-  );
+export function Help({ navigate }: {navigate: (view:View)=>void}) {
+  return <>
+    <Heading title="Using the console" description="Choose what you want to do in Dimarak Apps." />
+    <div className="help-grid">
+      {guides.map(([view,Icon,title,body,action])=>
+        <section className="panel" key={view}>
+          <Icon size={22}/><h2>{title}</h2><p>{body}</p>
+          <button onClick={()=>navigate(view)}>{action}<ArrowRight size={16}/></button>
+        </section>)}
+    </div>
+  </>;
 }

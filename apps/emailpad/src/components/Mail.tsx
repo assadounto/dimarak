@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Heading, Table, type Workspace } from "../../../../packages/ui/Dashboard";
+import { Inbox, KeyRound, Globe2, CircleOff, Mail, Plus, type LucideIcon } from "lucide-react";
 import { MailOverview } from "./MailOverview";
 import { Guide } from "./Guide";
 export type Mail = {
@@ -72,9 +73,10 @@ function Panel({
     </article>
   );
 }
-function Empty({ title, children }: { title: string; children?: ReactNode }) {
+function Empty({ title, children, icon:Icon=Mail }: { title: string; children?: ReactNode; icon?:LucideIcon }) {
   return (
-    <div className="empty">
+    <div className="empty mail-empty">
+      <Icon size={24}/>
       <strong>{title}</strong>
       {children}
     </div>
@@ -150,7 +152,7 @@ export function MailView({
       <Heading title={title} description={description}>
         {action && (action !== "inbox" || owner) && (
           <button className="primary" onClick={() => open(action)}>
-            ＋ {label}
+            <Plus size={16}/> {label}
           </button>
         )}
       </Heading>
@@ -203,7 +205,7 @@ export function MailView({
                 </div>
               ))
             ) : (
-              <Empty title="No inboxes yet">
+              <Empty icon={Inbox} title="No inboxes yet">
                 <p>Create a mailbox using a verified sending domain.</p>
               </Empty>
             )}
@@ -243,7 +245,7 @@ export function MailView({
             <article className="panel" key={row.domain}>
               <div className="domain-card">
                 <div className="domain-info">
-                  <span className="domain-symbol">◎</span>
+                  <span className="domain-symbol"><Globe2 size={21}/></span>
                   <div>
                     <h3>{row.domain}</h3>
                     <small>DKIM {row.dkim}</small>
@@ -276,7 +278,7 @@ export function MailView({
             </article>
           ))
         ) : (
-          <Empty title="Add your first domain">
+          <Empty icon={Globe2} title="Add your first domain">
             <p>Add an identity in SES and publish the DNS records.</p>
           </Empty>
         ))}
@@ -307,7 +309,7 @@ export function MailView({
               ))}
             </Table>
           ) : (
-            <Empty title="No API keys yet" />
+            <Empty icon={KeyRound} title="No API keys yet"><p>Create a key to connect your application to EmailPad.</p></Empty>
           )}
         </article>
       )}
@@ -324,7 +326,7 @@ export function MailView({
               ))}
             </Table>
           ) : (
-            <Empty title="No suppressed recipients" />
+            <Empty icon={CircleOff} title="No suppressed recipients"><p>Addresses blocked after a permanent bounce or complaint will appear here.</p></Empty>
           )}
         </article>
       )}

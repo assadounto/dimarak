@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useState,type FormEvent} from "react";
+import {ShieldCheck,Monitor,History,RefreshCw,Workflow} from "lucide-react";
 import {DataTable} from "../../../../../packages/ui/Panel";
 import {request} from "../request";
 
@@ -51,9 +52,10 @@ export function Operations({area,staff=false,refresh=0}:{area:Area;staff?:boolea
      reload(v=>v+1);
    }catch(e){report((e as Error).message)}finally{wait(false)}
  }
- return <section className="cp">
-  {!staff&&<div className="cp-heading"><h1>{titles[area]}</h1>
-    <button disabled={busy} onClick={()=>reload(v=>v+1)}>Refresh</button></div>}
+ return <section className="cp" data-area={area}>
+  {!staff&&<div className="cp-heading"><div><h1>{titles[area]}</h1>
+      <p>{area==="security"?"Manage sign-in protection and review your devices.":area==="billing"?"Review subscriptions, invoices and payment history.":"Open a request or follow up on a conversation."}</p></div>
+    <button disabled={busy} onClick={()=>reload(v=>v+1)}><RefreshCw size={15}/>Refresh</button></div>}
   {error&&!ticket&&<p role="alert" className="cp-error">{error}</p>}
   {saved&&<p role="status">{saved}</p>}
   {!data&&!error&&<p role="status">Loading…</p>}
@@ -145,18 +147,19 @@ export function Operations({area,staff=false,refresh=0}:{area:Area;staff?:boolea
    </>}
    {data&&(page>1||data.more)&&<div className="cp-actions"><button disabled={page===1} onClick={()=>go(page-1)}>Previous</button>Page {page}<button disabled={!data.more} onClick={()=>go(page+1)}>Next</button></div>}
    {data&&area==="security"&&<>
-    <article className="cp-box"><h3>Two-factor authentication</h3>
+    <article className="cp-box"><h3><ShieldCheck size={18}/> Two-factor authentication</h3>
     {data.url?<><p>Open Account security, then Signing in to add an authenticator.</p><a className="cp-link" href={data.url}>Manage Dimarak Accounts →</a></>:<p>Requires Dimarak Accounts sign-in.</p>}</article>
-    <article className="cp-box"><h3>Active app sessions</h3>
+    <article className="cp-box"><h3><Monitor size={18}/> Active app sessions</h3>
      <p>Browser names are approximate. Ending an app session leaves your separate Dimarak Accounts sign-in active.</p>
      {data.items.map(d=><div className="cp-line" key={d.id}><div><strong>{d.device}</strong><p>Signed in {date(d.created)} · Expires {date(d.expires_at)}</p></div>
       {d.current_session?<small>This session</small>:<button onClick={()=>save({id:d.id})}>End session</button>}</div>)}
      {data.items.length>1&&<button onClick={()=>{if(confirm("End all other app sessions?"))void save({id:"others"})}}>End other sessions</button>}
     </article>
-    <article className="cp-box"><h3>Recent sign-ins</h3>{data.history.map((h,i)=><div className="cp-line" key={i}>{h.device}<small>{date(h.created)}</small></div>)}</article>
+    <article className="cp-box"><h3><History size={18}/> Recent sign-ins</h3>{!data.history.length&&<p>No recent sign-ins.</p>}{data.history.map((h,i)=><div className="cp-line" key={i}>{h.device}<small>{date(h.created)}</small></div>)}</article>
    </>}
    {data&&area==="automation"&&data.rules.map(r=><article className="cp-box" key={r.name}>
-    <div className="cp-line"><h3>{rules[r.name][0]} · {r.enabled?"On":"Off"}</h3>
+    <div className="cp-line"><h3><Workflow size={18}/> {rules[r.name][0]}</h3>
+    <span className="cp-tag" data-state={r.enabled?"Active":"Off"}>{r.enabled?"On":"Off"}</span>
     <button onClick={()=>save({name:r.name,enabled:!r.enabled})}>{r.enabled?"Disable":"Enable"}</button></div><p>{rules[r.name][1]}</p></article>)}
    {data&&area==="analytics"&&<>
     <article className="cp-box"><div className="cp-line"><h3>Confirmed payments &amp; new accounts</h3>
