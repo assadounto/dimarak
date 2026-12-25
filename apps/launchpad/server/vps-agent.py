@@ -2135,6 +2135,9 @@ def execute(job, config):
                 return subprocess.run(["bash", str(ROOT / "manage.sh"), *common, op],
                                       input=data, text=True, capture_output=True, timeout=90, env=runtime)
             if operation == "doctor":
+                ports = payload.get("candidates", [])
+                if isinstance(ports, list) and len(ports) <= 256 and all(type(p) is int and 13000 <= p < 20000 for p in ports):
+                    runtime["LAUNCHPAD_CANDIDATES"] = " ".join(map(str, ports))
                 result = manage("doctor", str(env["hostPort"]) + "\n")
             elif operation == "info":
                 result = manage("info")

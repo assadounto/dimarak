@@ -20,7 +20,11 @@ const remoteScript = withPortCheck(readScript('deploy-remote.sh'))
   .replace('# __LAUNCHPAD_REPLICA_HELPERS__', () => readScript('deploy-replicas.sh'))
   .replace('# __LAUNCHPAD_SERVICE_HELPERS__', () => readScript('deploy-services.sh'));
 
-const manageScript = withPortCheck(readScript('manage-remote.sh'));
+// Diagnostics and deployment must identify the same Docker proxy, including custom images.
+const discovery = serverHelpers.match(/^discover_caddy_container\(\) \{[\s\S]*?^\}/m)?.[0];
+if (!discovery) throw Error('Missing Docker proxy discovery helper.');
+const manageScript = withPortCheck(readScript('manage-remote.sh'))
+  .replace('# __LAUNCHPAD_PROXY_DISCOVERY__', () => discovery);
 
 export const teamFiles = {
   'stack-settings.py': readScript('stack-settings.py'),

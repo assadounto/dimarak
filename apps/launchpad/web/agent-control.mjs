@@ -1,3 +1,4 @@
+import {availableCandidates,choosePort,commitPort} from './auto-port.mjs';
 import {maintenance,guardLifecycle,finishLifecycle} from './lifecycle.mjs';
 import {isIPv4} from "node:net";
 import { randomBytes, randomUUID, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -380,6 +381,7 @@ export function agentControl(db, serviceSecret) {
       setTimeout(()=>connectionResults.delete(id),45000).unref();
     }
     const output = transient?'':['console-run','database-read'].includes(row.operation)?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace','env-copy','env-restore'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    if(row.operation==='deploy'&&payload.previousPort&&success===true)commitPort(db,row,payload);
     if(maintenance.has(row.operation)&&row.operation!=='project-preview'&&success===true)finishLifecycle(db,row,payload);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
@@ -426,6 +428,16 @@ export function agentControl(db, serviceSecret) {
     // Older helpers reject an empty domain before doing any work.
     if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
       payload.environment = {...env, internal: true, domain: ''};
+    }
+    if(operation==='doctor'&&Number.isInteger(options.version)){
+      payload.portVersion=options.version;
+      payload.candidates=availableCandidates(db,agent,plan);
+    }
+    if(operation==='deploy'&&options.portCheck!==undefined){
+      const next=choosePort(db,agent,planId,plan,env,options);
+      payload.previousPort=env.hostPort;
+      payload.portVersion=options.version;
+      payload.environment={...payload.environment,hostPort:next};
     }
     if(operation==='env-copy'||operation==='env-restore'){
       const {scope,revision,snapshot,keys,sourcePlan,sourceEnvironment,sourceRevision}=options;

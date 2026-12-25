@@ -44,6 +44,32 @@ list_names() {
 }
 
 # __LAUNCHPAD_PORT_CHECK__
+# __LAUNCHPAD_PROXY_DISCOVERY__
+
+suggest_loopback_port() {
+  local sockets published='' port tries=0
+  local -A used=()
+  sockets=$(ss -Hltn) || return 1
+  if command -v docker >/dev/null; then
+    published=$(docker ps -a --format '{{.Ports}}') || return 1
+  fi
+  while read -r port; do
+    [[ $port =~ ^[0-9]+$ ]] && used[$port]=1
+  done < <(awk '{n=split($4,a,":"); print a[n]}' <<< "$sockets")
+  while read -r port; do
+    [[ $port =~ ^[0-9]+$ ]] && used[$port]=1
+  done < <(grep -oE ':[0-9]+->' <<< "$published" | tr -d ':>-' || true)
+  for port in ${LAUNCHPAD_CANDIDATES:-}; do
+    [[ $port =~ ^1[3-9][0-9]{3}$ && $port != "$candidate" && -z ${used[$port]:-} ]] || continue
+    if check_vps_port "$port" ''; then
+      printf 'SUGGEST VPS port %s\n' "$port"
+      return 0
+    elif [[ $? == 2 ]]; then
+      return 1
+    fi
+    (( ++tries < 8 )) || return 1
+  done
+}
 
 if [[ $operation == doctor ]]; then
   IFS= read -r candidate
@@ -52,6 +78,7 @@ if [[ $operation == doctor ]]; then
     printf 'PASS VPS port %s is available or assigned to this app.\n' "$candidate"
   elif [[ $? == 1 ]]; then
     printf 'FAIL VPS port %s is busy. Pick a different port in Setup or Deploy.\n' "$candidate"
+    suggest_loopback_port || true
   else
     printf 'FAIL Could not inspect VPS port %s. Check that ss and Docker are usable.\n' "$candidate"
   fi
@@ -67,7 +94,9 @@ if [[ $operation == doctor ]]; then
     printf 'PASS Docker is running. Compose version: %s.\n' "${version:-unknown}"
   fi
 
-  if systemctl is-active --quiet nginx; then
+  if [[ $domain == "$project.internal.invalid" ]]; then
+    echo 'PASS Private deployment does not require a web proxy.'
+  elif systemctl is-active --quiet nginx; then
     if [[ -f /etc/nginx/nginx.conf && -d /etc/nginx/conf.d ]]; then
       echo 'PASS Host Nginx is active and has a conf.d directory. Deploy validates the route before reloading.'
     else
@@ -76,15 +105,14 @@ if [[ $operation == doctor ]]; then
   elif systemctl is-active --quiet caddy; then
     echo 'PASS Host Caddy is active. Deploy validates the route before reloading.'
   elif listeners=$(ss -Hltnp '( sport = :80 or sport = :443 )'); then
-    published=''
-    if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
-      published=$(docker ps --format '{{.Names}} {{.Image}} {{.Ports}}' || true)
-    fi
-    web_bindings=$(grep -E ':(80|443)->[0-9]+/tcp' <<< "$published" || true)
-    if [[ -n $web_bindings ]] && grep -qi caddy <<< "$web_bindings"; then
-      echo 'WARN Docker Caddy appears to publish a web port. Deploy checks its bind mount and network.'
-    elif [[ -n $listeners || -n $web_bindings ]]; then
-      echo 'FAIL Port 80 or 443 is occupied without a recognized web proxy. Run sudo ss -ltnp on the VPS to identify the listener.'
+    docker_web_ports=()
+    caddy_container=''
+    if command -v docker >/dev/null && docker info >/dev/null 2>&1 && ! discover_caddy_container; then
+      echo 'FAIL Web proxy detection failed. Check Docker access and competing Caddy containers.'
+    elif [[ -n $caddy_container ]]; then
+      echo 'PASS Docker Caddy detected. Deployment checks the configuration and network.'
+    elif [[ -n $listeners || ${#docker_web_ports[@]} -gt 0 ]]; then
+      echo 'FAIL Port 80 or 443 is occupied without a recognized web proxy. Check the listener on the VPS. Changing the app port will not resolve this.'
     else
       echo 'INFO Web ports appear free. Deploy can install Caddy on a supported VPS.'
     fi

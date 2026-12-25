@@ -142,7 +142,7 @@ export function ProjectPage({
           setSeen(result.agent?.lastSeen||undefined);
           setJobs(result.jobs);
           for(const job of result.jobs){
-            if(job.operation!=="routes")continue;
+            if(job.operation!=="routes"&&!(job.operation==="deploy"&&routing.current.has(job.id)))continue;
             if(["queued","running"].includes(job.status))routing.current.add(job.id);
             else if(routing.current.delete(job.id)&&job.status==="succeeded")void refreshProject();
           }
@@ -189,12 +189,12 @@ export function ProjectPage({
     try{await request(url,{operation:"cancel",jobId:job.id});refresh(n=>n+1)}
     catch(e){notify((e as Error).message)}finally{wait(false)}
   }
-  async function queue(operation: Operation, fields?: FormData, rollback?:Job,handoff=false) {
+  async function queue(operation: Operation, fields?: FormData, rollback?:Job,handoff=false,change?:import("./Preflight").PortChange) {
     if (
       operation === "deploy" &&
       !confirm(
         rollback?"Rebuild "+commit(rollback)?.slice(0,7)+" on "+destination+" with current settings? Database changes are not reversed.":"Deploy " + plan.repository + " (" + target.branch + ") to " + destination +
-          " on " + plan.vps + " in " + target.name + "? This can change running services and install server software.",
+          " on " + plan.vps + " in " + target.name + (change?" using VPS port "+change.nextPort+" instead of "+target.hostPort:"") + "? This can change running services and install server software.",
       )
     )
       return;
@@ -211,8 +211,9 @@ export function ProjectPage({
     wait(true);
     notify("");
     try {
-      const queued=await request<{id:string}>(url, { handoff,operation:operation==="env-set"&&fields?.get("scope")==="build"?"build-env-set":operation, environment:target.name,rollback:rollback?.id, ...input });
+      const queued=await request<{id:string}>(url, { ...change,handoff,operation:operation==="env-set"&&fields?.get("scope")==="build"?"build-env-set":operation, environment:target.name,rollback:rollback?.id, ...input });
       refresh((n) => n + 1);
+      if(change)routing.current.add(queued.id);
       notify("Operation queued for the VPS agent.");
       select(undefined);
       if(operation==="deploy"){inspect(false);location.hash="#projects/"+id+"/deployments/"+queued.id;}
@@ -316,7 +317,7 @@ export function ProjectPage({
       <a key={key} href={path(key)} aria-current={section===key?"page":undefined}><Icon size={16}/>{label}</a>)}</nav>
     {review&&owner&&<Preflight key={target.name+project.version} project={project} target={target} jobs={current||[]}
       ready={internal||!!host.data?.ready&&!host.error&&!host.checking} eligible={active&&!internal&&!target.prisma&&paused!=="project-stop"}
-      disabled={!!syncError||busy||server!=="Online"||!!deploying} close={()=>inspect(false)} deploy={handoff=>queue("deploy",undefined,undefined,handoff)}/>}
+      disabled={!!syncError||busy||server!=="Online"||!!deploying} close={()=>inspect(false)} deploy={(handoff,change)=>queue("deploy",undefined,undefined,handoff,change)}/>}
     {syncError&&<div className="notice" role="alert">Refresh failed · {syncError}. Retrying automatically. <button className="px-link" onClick={()=>refresh(n=>n+1)}>Refresh now</button></div>}
     {pending&&(section!=="deployments"||pending.environment!==target.name||deployment&&pending.id!==deployment)&&<a className="run-banner" href={path("deployments")+"/"+pending.id} onClick={()=>{
       const env=plan.environments.find(e=>e.name===pending.environment);

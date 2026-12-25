@@ -143,7 +143,7 @@ async function readBody(req,limit=64000) {
   }
   return JSON.parse(input);
 }
-const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('routes','preview-cleanup','project-delete','project-archive','project-unarchive') AND status IN ('queued','running')").get(id);
+const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND (operation IN ('routes','preview-cleanup','project-delete','project-archive','project-unarchive') OR (operation='deploy' AND json_extract(payload,'$.previousPort') IS NOT NULL)) AND status IN ('queued','running')").get(id);
 function validateRoutes(plan,id,workspace){
   const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(id).map(row=>JSON.parse(row.config));
   const pending=db.prepare("SELECT payload FROM agent_jobs WHERE operation='routes' AND status IN ('queued','running') AND plan_id<>?").all(id);
