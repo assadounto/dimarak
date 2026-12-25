@@ -1,6 +1,6 @@
 "use client";
 import { Operations } from "./views/Operations";
-import { Projects } from "./views/Projects";
+
 
 import { useState, useEffect, useRef } from "react";
 import { CheckCircle2, Users, X } from "lucide-react";
@@ -88,11 +88,21 @@ export default function Home() {
     }
   }
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).has("checkout")?"projects":window.location.hash.slice(1);
+    const legacy=()=>{
+      const params=new URLSearchParams(location.search);
+      const view=location.hash.slice(1);
+      if(["projects","billing"].includes(view)||["checkout","plan","project","alerts"].some(k=>params.has(k))){
+        location.replace("/client"+location.search+(view==="billing"?"#billing":"#projects"));
+        return true;
+      }
+    };
+    if(legacy())return;
+    const raw=location.hash.slice(1);
     if (nav.some((item) => item.id === raw) || raw === "help") setView(raw as View);
     setInviteToken(new URLSearchParams(window.location.search).get("invite") || "");
     void init();
     const handle = () => {
+      if(legacy())return;
       const next = window.location.hash.slice(1);
       if (nav.some((item) => item.id === next) || next === "help") setView(next as View);
     };
@@ -288,8 +298,8 @@ export default function Home() {
             </div>
           )}
           {view === "overview" && <Overview {...shared} />}
-          {(view==="support"||view==="billing"||view==="security")&&<Operations key={view} area={view}/>}
-          {view === "projects" && <Projects account={account}/>}
+          {(view==="support"||view==="security")&&<Operations key={view} area={view}/>}
+
           {view === "apps" && (
             <Catalog
               {...shared}

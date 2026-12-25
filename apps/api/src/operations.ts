@@ -38,7 +38,7 @@ export class Operations{
        FROM tickets t JOIN website_enquiries e ON e.id=t.enquiry JOIN client_projects p ON p.enquiry=e.id
        WHERE ($1 OR e.planner_account=$2) AND position(lower($3) in lower(concat_ws(' ',e.name,e.topic,p.title,t.priority,e.status,e.id)))>0
        ORDER BY e.status='Closed',t.priority='High' DESC,p.updated DESC,e.id LIMIT 21 OFFSET $4`,args);
-     const people=staff?await this.db.query("SELECT id,name FROM accounts WHERE platform_role IN ('owner','admin') ORDER BY name"):[];
+     const people=staff?await this.db.query("SELECT id,name FROM accounts WHERE platform_role IN ('owner','admin') OR EXISTS(SELECT FROM company_staff WHERE account=accounts.id AND support) ORDER BY name"):[];
      return {items:items.slice(0,20),more:items.length>20,people};
    }
    if(area==="billing"){
@@ -101,7 +101,7 @@ export class Operations{
       admin(a);
       const id=key(b.id),status=entry(b.status),owner=b.assignee?entry(b.assignee):null;
       check(["New","In progress","Closed"].includes(status)&&Number.isInteger(b.revision));
-      if(owner)check((await db.query("SELECT id FROM accounts WHERE id=$1 AND platform_role IN ('admin','owner')",[owner])).length);
+      if(owner)check((await db.query("SELECT id FROM accounts WHERE id=$1 AND (platform_role IN ('admin','owner') OR EXISTS(SELECT FROM company_staff WHERE account=accounts.id AND support))",[owner])).length);
       check((await db.query("UPDATE website_enquiries SET status=$2 WHERE id=$1 AND EXISTS(SELECT FROM tickets WHERE enquiry=$1) RETURNING id",[id,status])).length);
       if(!(await db.query("UPDATE client_projects SET assignee=$2,revision=revision+1,updated=now() WHERE enquiry=$1 AND revision=$3 RETURNING enquiry",[id,owner,b.revision])).length)throw new ConflictException("Ticket changed. Refresh and try again.");
       await db.query("UPDATE tickets SET priority=$2 WHERE enquiry=$1",[id,priority]);

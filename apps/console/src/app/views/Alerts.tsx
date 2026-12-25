@@ -32,12 +32,12 @@ export function AlertsPanel({feed,compact=false}:{feed:ReturnType<typeof useAler
       <label><input type="checkbox" checked={prefs.email} onChange={e=>change({action:"preferences",...prefs,email:e.target.checked})}/> Email updates</label>
       {!data.ready&&<small>Email delivery awaits sender setup.</small>}
     </div>}
-    {items.slice(0,compact?3:50).map(n=><a key={n.id} data-new={!n.seen} href={!n.enquiry?"/#overview":n.label==="Review a subscription in Billing"?"/#billing":(n.internal?"/admin":"/")+"?project="+n.enquiry+"#projects"} onClick={async e=>{
+    {items.slice(0,compact?3:50).map(n=><a key={n.id} data-new={!n.seen} href={!n.enquiry?"/#overview":n.label==="Review a subscription in Billing"?"/client#billing":(n.internal?"/admin":"/client")+"?project="+n.enquiry+"#projects"} onClick={async e=>{
       if(n.seen||e.ctrlKey||e.metaKey)return;
       e.preventDefault();const link=e.currentTarget.href;await change({action:"read",id:n.id});window.location.assign(link);
     }}>{n.label}<small>{n.title} · {new Date(n.created).toLocaleString()}</small></a>)}
     {!items.length&&!compact&&<p>No project alerts yet.</p>}
-    {compact&&<a href="/?alerts=1#projects">All alerts & preferences →</a>}
+    {compact&&<a href="/client?alerts=1#projects">All alerts & preferences →</a>}
     {!compact&&setup&&<details className="cp-box"><summary>EmailPad sender · {setup.sender||"Set up"}</summary>
       <p>For the platform owner only. Use a dedicated EmailPad key. New project updates and reminders use this sender for recipients with email enabled. {setup.pending} queued · {setup.failed} failed.</p>
       <form autoComplete="off" onSubmit={async e=>{

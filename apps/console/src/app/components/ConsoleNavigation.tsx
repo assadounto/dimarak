@@ -1,4 +1,4 @@
-import {useAlerts,AlertsPanel} from "../views/Alerts";
+import {BriefcaseBusiness,ClipboardList} from "lucide-react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -69,7 +69,7 @@ export function ConsoleNavigation({
   logout,
 }: Props) {
   const { workspace } = data;
-  const alerts=useAlerts();
+
   const toggle = (next: ActiveMenu) => setMenu(menu === next ? null : next);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState("");
@@ -192,11 +192,11 @@ export function ConsoleNavigation({
                 toggle("activity");
               }}
             >
-              <Bell size={19} />{(unread||!!alerts.data?.unread)&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
+              <Bell size={19} />{unread&&<span className="activity-unread" role="img" aria-label="Unread activity"/>}
             </button>
             {menu === "activity" && (
               <div className="header-popover activity-popover">
-                <AlertsPanel compact feed={alerts}/><h3>Recent activity</h3>
+                <h3>Recent activity</h3>
                 {activityLoading ? (
                   <div className="activity-skeleton" role="status" aria-label="Loading activity">
                     {[0, 1, 2].map((i) => (
@@ -328,6 +328,11 @@ export function ConsoleNavigation({
             ))}
           </div>
         ))}
+        <div className="nav-group">
+          <div className="sidebar-label">Other portals</div>
+          <a href="/client" className="nav-item"><BriefcaseBusiness size={18}/> Client portal</a>
+          {account.staff&&<a href="/staff" className="nav-item"><ClipboardList size={18}/> Staff portal</a>}
+        </div>
         {(account.platformRole === "owner" || account.platformRole === "admin") && (
           <div className="nav-group">
             <div className="sidebar-label">Platform</div>

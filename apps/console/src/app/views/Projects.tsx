@@ -188,7 +188,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
   const m=list?.metrics;
   return <section className="cp" aria-label={staff?"Project CRM":"My projects"}>
     <div className="cp-heading">
-      {detail?.project.ticket?<a className="cp-link" href={(staff?"/admin":"/")+"#support"}>← All tickets</a>:id?<button onClick={()=>choose("")} disabled={busy}><ArrowLeft size={16}/>All projects</button>:staff?<a className="cp-link" href="#pipeline">Sales pipeline <ArrowRight size={15}/></a>:<div><h1>My projects</h1><p>Track your work with Dimarak across all your workspaces.</p></div>}
+      {detail?.project.ticket?<a className="cp-link" href={(staff?"/admin":"/client")+"#support"}>← All tickets</a>:id?<button onClick={()=>choose("")} disabled={busy}><ArrowLeft size={16}/>All projects</button>:staff?<a className="cp-link" href="#pipeline">Sales pipeline <ArrowRight size={15}/></a>:<div><h1>My projects</h1><p>Follow your projects, review quotes and share files with Dimarak.</p></div>}
       <div className="cp-actions">
         <span role="status">{loading?"Loading…":busy?"Saving…":notice}</span>
         <button disabled={busy||loading} onClick={update} aria-label="Refresh projects"><RefreshCw size={16}/></button>

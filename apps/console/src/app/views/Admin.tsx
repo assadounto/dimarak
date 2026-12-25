@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {Directory} from "./Directory";
 import {Operations} from "./Operations";
 import {Pipeline,Finance} from "./Business";
 import { Settings2,Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
@@ -31,6 +32,7 @@ const sections = [
   ["projects","Project CRM",Briefcase,"Client projects","Manage quotes, delivery and payment verification."],
   ["portfolio","Portfolio",Briefcase,"Portfolio","Save drafts and publish case studies to dimarak.com."],
   ["team","Team",Users,"Team profiles","Manage the people shown on Dimarak’s About page."],
+  ["staff","Staff & tasks",Users,"Company staff","Manage staff access, departments and internal to-dos."],
   ["admins","Administrators",ShieldCheck,"Administrators","Only the platform owner can grant or revoke admin access."],
   ["sessions","Sessions",Activity,"Active sessions","View signed-in accounts and end their Dimarak app sessions."],
   ["audit","Audit log",History,"Audit log","Review role changes and session actions across the platform."],
@@ -99,7 +101,7 @@ export function Admin() {
             <Icon size={18}/>{text}{section===id&&<ChevronRight size={15}/>}</a>
         </div>)}
       </nav>
-      <div className="platform-ui-bottom"><a href="/"><ArrowLeft size={17}/>Back to apps</a>
+      <div className="platform-ui-bottom"><a href="/client">Client portal</a>{account.staff&&<a href="/staff">Staff portal</a>}<a href="/"><ArrowLeft size={17}/>Back to apps</a>
         <div className="platform-ui-profile"><IdentityCell person={account} subtitle={account.platformRole==="owner"?"Platform owner":"Administrator"}/>
           <button title="Sign out" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button></div>
       </div>
@@ -107,14 +109,14 @@ export function Admin() {
     <main className="platform-ui-main">
       <header className="platform-ui-top"><button aria-label="Open admin navigation" className="platform-ui-mobile" aria-expanded={open}
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
-        <ShieldCheck size={18}/><strong>Admin</strong><ChevronRight size={14}/><span>{label}</span>
+        <ShieldCheck size={18}/><strong>Company</strong><ChevronRight size={14}/><span>{label}</span>
         <div className="platform-ui-tools"><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
           <RefreshCw size={17}/></button><ThemeSwitch/></div>
       </header>
       <div className="platform-ui-content">
         <div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>
         {error && <p className="alert" role="alert">{error}</p>}
-        {(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
+        {section==="staff"?<Directory refresh={refresh}/>:(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
     </main>
   </div>;

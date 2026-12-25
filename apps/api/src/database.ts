@@ -221,6 +221,18 @@ CREATE INDEX IF NOT EXISTS recent_signins ON signins(account,created DESC);
 ALTER TABLE project_alerts ALTER COLUMN enquiry DROP NOT NULL;
 CREATE TABLE IF NOT EXISTS workflow_rules (name text PRIMARY KEY, enabled boolean NOT NULL);
 INSERT INTO workflow_rules VALUES ('welcome',false),('kickoff',false),('reminders',true) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS company_staff (
+ account text PRIMARY KEY REFERENCES accounts(id), department text NOT NULL, job text NOT NULL,
+ support boolean NOT NULL, created timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS company_tasks (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), assignee text NOT NULL REFERENCES accounts(id),
+ creator text NOT NULL REFERENCES accounts(id), title text NOT NULL, details text NOT NULL,
+ due date NOT NULL, state text NOT NULL DEFAULT 'Planned', updated timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_work ON company_tasks(assignee,due);
+CREATE INDEX IF NOT EXISTS staff_projects ON client_projects(assignee);
+CREATE INDEX IF NOT EXISTS staff_delivery ON project_tasks(assignee,due);
 `;
 
 export async function openDatabase(): Promise<Database> {

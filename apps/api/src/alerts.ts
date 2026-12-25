@@ -70,12 +70,12 @@ export class Alerts {
       RETURNING id,account,label,internal,enquiry,attempts`);
     await Promise.all(batch.map(async n=>{
       const [a]=await this.db.query("SELECT email FROM accounts WHERE id=$1",[n.account]);
-      const url=n.label==="Review a subscription in Billing"?origin+"/#billing":!n.enquiry?origin+"/#overview":origin+(n.internal?"/admin":"/")+"?project="+n.enquiry+"#projects";
+      const url=n.label==="Review a subscription in Billing"?origin+"/client#billing":!n.enquiry?origin+"/#overview":origin+(n.internal?"/admin":"/client")+"?project="+n.enquiry+"#projects";
       let delivery=Number(n.attempts)>=4?"failed":"queued";
       try{
         const reply=await fetch("https://emailpad.dimarak.com/v1/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
           headers:{"Content-Type":"application/json",Authorization:"Bearer "+key,"Idempotency-Key":"project-"+n.id},
-          body:JSON.stringify({from:config.sender,to:a.email,subject:"Dimarak · "+n.label,text:!n.enquiry?"Welcome to Dimarak! Explore your apps, plan a project or ask our support team for help.\n\n"+url:n.label+"\n\nOpen the secure project workspace:\n"+url+"\n\nManage alerts in My projects."})});
+          body:JSON.stringify({from:config.sender,to:a.email,subject:"Dimarak · "+n.label,text:!n.enquiry?"Welcome to Dimarak! Explore your apps or open the client portal to plan a project.\n\n"+url:n.label+"\n\nOpen the secure project workspace:\n"+url+"\n\nManage alerts in My projects."})});
         if(reply.ok){
           const body=await reply.json().catch(()=>null);
           if(body?.id&&body?.status!=="failed")delivery="submitted";

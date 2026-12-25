@@ -24,7 +24,7 @@ export function Operations({area,staff=false,refresh=0}:{area:Area;staff?:boolea
  const [data,set]=useState<Data>(),[error,report]=useState(""),[busy,wait]=useState(false),[saved,say]=useState("");
  const [q,search]=useState(area==="analytics"?"GHS":""),[page,go]=useState(1),[version,reload]=useState(0),[offer,propose]=useState("");
  const endpoint="/operations/"+area;
- const project=(id:string,billing=false)=>(staff?"/admin":"/")+"?project="+id+(billing?"&billing=1":"")+"#projects";
+ const project=(id:string,billing=false)=>(staff?"/admin":"/client")+"?project="+id+(billing?"&billing=1":"")+"#projects";
  useEffect(()=>{
    if(area==="billing"&&staff)propose(new URLSearchParams(location.search).get("offer")||"");
  },[area,staff]);

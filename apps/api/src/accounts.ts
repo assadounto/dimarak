@@ -1,3 +1,4 @@
+import {Company} from "./company.js";
 import {Operations,welcome} from "./operations.js";
 import {Business} from "./business.js";
 import {Alerts,alertProject} from "./alerts.js";
@@ -83,12 +84,13 @@ async function newWorkspace(db: Queryable, accountId: string, name: string) {
 }
 
 export class Accounts {
+  readonly company:Company;
   readonly operations:Operations;
   readonly business:Business;
   readonly alerts: Alerts;
   readonly clientProjects: ClientProjects;
   readonly team: Team;
-  constructor(private readonly db: Database) { this.operations=new Operations(db);this.business=new Business(db);this.alerts=new Alerts(db); this.team = new Team(db); this.clientProjects = new ClientProjects(db); }
+  constructor(private readonly db: Database) { this.company=new Company(db);this.operations=new Operations(db);this.business=new Business(db);this.alerts=new Alerts(db); this.team = new Team(db); this.clientProjects = new ClientProjects(db); }
 
   async ensureIdentity(
     issuer: string,
@@ -448,7 +450,7 @@ export class Accounts {
       ]);
   }
   async profile(account: Account) {
-    return publicAccount(account);
+    return {...publicAccount(account),staff:!!(await this.db.query("SELECT 1 FROM company_staff WHERE account=$1",[account.id])).length};
   }
   async updateProfile(account: Account, input: Record<string, unknown>) {
     const [updated] = await this.db.query<Account>(
@@ -512,10 +514,9 @@ export class Accounts {
       [workspace.id],
     );
     return {
-      account: publicAccount(account),
+      account: await this.profile(account),
       workspaces,
       workspace,
-      planned:(await this.db.query("SELECT 1 FROM project_drafts WHERE account_id=$1 UNION ALL SELECT 1 FROM website_enquiries e WHERE planner_account=$1 AND NOT EXISTS(SELECT FROM tickets WHERE enquiry=e.id) LIMIT 1",[account.id])).length>0,
       roles:managers.includes(workspace.role)?await this.db.query("SELECT id,name,permissions FROM workspace_roles WHERE workspace_id=$1 ORDER BY name",[workspace.id]):[],
       billing: ["owner","billing"].includes(workspace.role)?(await this.db.query("SELECT billing_email FROM workspaces WHERE id=$1",[workspace.id]))[0]:undefined,
       products: products.filter(p=>["owner","admin","member"].includes(workspace.role)||(workspace.role!=="billing"&&p.slug==="vpspad")).map((product) => ({

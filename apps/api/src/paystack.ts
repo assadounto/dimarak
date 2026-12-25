@@ -71,7 +71,7 @@ export class Paystack{
         return {url:prior.url};
       }
       const ref="DMK-"+randomBytes(16).toString("hex");
-      const data=await api(open(config.secret),"transaction/initialize",{email:actor.email,amount:item.amount,currency:item.currency,reference:ref,callback_url:origin+"/?checkout="+ref});
+      const data=await api(open(config.secret),"transaction/initialize",{email:actor.email,amount:item.amount,currency:item.currency,reference:ref,callback_url:origin+"/client?checkout="+ref});
       if(data.reference!==ref||typeof data.authorization_url!=="string"||!/^https:\/\/checkout\.paystack\.com\/[a-zA-Z0-9_-]+$/.test(data.authorization_url))throw unavailable();
       await db.query("INSERT INTO checkout_attempts(ref,invoice,enquiry,version,account,email,amount,currency,url) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",[ref,invoice,item.enquiry,config.version,actor.id,actor.email,item.amount,item.currency,data.authorization_url]);
       return {url:data.authorization_url};

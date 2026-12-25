@@ -93,7 +93,7 @@ export class ClientProjects {
     const tasks=await this.db.query(`SELECT t.id,t.title,t.due::text AS due,t.state,a.name AS manager ${staff?",t.assignee":""}
       FROM project_tasks t LEFT JOIN accounts a ON a.id=t.assignee WHERE t.enquiry=$1 ORDER BY t.due,t.created`,[id]);
     if(!staff)return {project,records,methods,tasks,checkout:await this.paystack.configuration(false)};
-    const people=await this.db.query("SELECT id,name FROM accounts WHERE platform_role IN ('admin','owner') ORDER BY name");
+    const people=await this.db.query("SELECT id,name FROM accounts WHERE platform_role IN ('admin','owner') OR EXISTS(SELECT FROM company_staff WHERE account=accounts.id) ORDER BY name");
     const history=await this.db.query(`SELECT id,topic,status,created_at FROM website_enquiries WHERE id<>$1 AND
       (lower(email)=lower($2) OR planner_account=(SELECT planner_account FROM website_enquiries WHERE id=$1)) ORDER BY created_at DESC LIMIT 15`,[id,project.email]);
     const [profile]=await this.db.query("SELECT contact,notes,revision FROM client_profiles WHERE email=lower($1)",[project.email]);
@@ -115,9 +115,12 @@ export class ClientProjects {
   }
 
   async file(actor:Account,id:string,file:string){
-    await access(this.db,actor,id,staffRole(actor));
-    if(!valid(file))throw new NotFoundException();
-    const [row]=await this.db.query<{body:string;content:Uint8Array}>("SELECT body,content FROM project_records JOIN project_files ON record=id WHERE id=$1 AND enquiry=$2 AND kind='file'",[file,id]);
+    if(!valid(file)||!valid(id))throw new NotFoundException();
+    const [row]=await this.db.query<{body:string;content:Uint8Array}>(`SELECT r.body,f.content FROM project_records r JOIN project_files f ON f.record=r.id
+      JOIN website_enquiries e ON e.id=r.enquiry JOIN client_projects p ON p.enquiry=e.id
+      LEFT JOIN company_staff s ON s.account=$3 LEFT JOIN tickets t ON t.enquiry=e.id
+      WHERE r.id=$1 AND r.enquiry=$2 AND r.kind='file' AND
+        ($4 OR e.planner_account=$3 OR (p.assignee=s.account AND (t.enquiry IS NULL OR s.support)))`,[file,id,actor.id,staffRole(actor)]);
     if(!row)throw new NotFoundException();
     return row;
   }
@@ -154,7 +157,7 @@ export class ClientProjects {
         await record("note","Client profile updated.");
       }else if(action==="task"){
         const title=text(b.title,200),due=date(b.due),manager=b.assignee?text(b.assignee,100):null;
-        if(!due||manager&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND platform_role IN ('owner','admin')",[manager])).length)throw new BadRequestException("Check the deadline and assignee.");
+        if(!due||manager&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND (platform_role IN ('owner','admin') OR EXISTS(SELECT FROM company_staff WHERE account=accounts.id))",[manager])).length)throw new BadRequestException("Check the deadline and assignee.");
         await db.query("INSERT INTO project_tasks(id,enquiry,title,due,state,assignee) VALUES($1,$2,$3,$4,'Planned',$5)",[randomUUID(),id,title,due,manager]);
         await record("event","Task added · "+title+" · Due "+due);
       }else if(action==="progress"){
@@ -164,7 +167,7 @@ export class ClientProjects {
         await record("event",task.title+" · "+b.state);
       }else if(action==="manage"){
         const title=text(b.title,100),followup=date(b.followup),assignee=b.assignee?text(b.assignee,100):null;
-        if(assignee&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND platform_role IN ('owner','admin')",[assignee])).length)throw new BadRequestException("Select an administrator.");
+        if(assignee&&!(await db.query("SELECT id FROM accounts WHERE id=$1 AND (platform_role IN ('owner','admin') OR EXISTS(SELECT FROM company_staff WHERE account=accounts.id))",[assignee])).length)throw new BadRequestException("Select an active staff member.");
         if(!["New","In progress","Closed"].includes(String(b.status))||typeof b.status!=="string")throw new BadRequestException();
         await db.query("UPDATE client_projects SET title=$2,assignee=$3,followup=$4 WHERE enquiry=$1",[id,title,assignee,followup]);
         await db.query("UPDATE website_enquiries SET status=$2 WHERE id=$1",[id,b.status]);

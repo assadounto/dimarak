@@ -1,4 +1,5 @@
 export type Account = {
+  staff?:boolean;
   platformRole: "user" | "admin" | "owner";
   id: string;
   name: string;
@@ -37,7 +38,6 @@ export type Invitation = { projects?:string[]; role: Workspace['role']; id: stri
 export type Activity = { id: string; label: string; created_at: string };
 export type DailyActivity = { day: string; total: number; apps: number; team: number };
 export type Dashboard = {
-  planned?:boolean;
   roles?:{id:string;name:string;permissions:string[]}[];
   billing?:{billing_email?:string};
   account: Account;

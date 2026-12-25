@@ -19,7 +19,7 @@ export function Overview(props: ConsoleProps) {
           <p>
             Welcome, {account.name.split(" ")[0]}. Here’s what’s happening in {data.workspace.name}.
           </p>
-          <a className="plan-link" href="/?plan=1#projects"><Plus size={16}/>Plan a project</a>
+          <a className="plan-link" href="#apps"><Plus size={16}/>Explore applications</a>
         </div>
         <div className="metrics">
           <Metric
@@ -47,12 +47,12 @@ export function Overview(props: ConsoleProps) {
           />
         </div>
       </div>
-      {(!data.planned||!enabled.length)&&<section className="cp" aria-label="Getting started">
+      {!enabled.length&&<section className="cp" aria-label="Getting started">
         <details className="cp-box">
-          <summary>Getting started · {1+Number(!!data.planned)+Number(!!enabled.length)} of 3 complete</summary>
+          <summary>Getting started · 1 of 2 complete</summary>
           <p>✓ Workspace ready</p>
           <p>{enabled.length?"✓ First app enabled":<a href="#apps">Choose your first app →</a>}</p>
-          <p>{data.planned?"✓ Project planned":<a href="/?plan=1#projects">Save or submit a project plan →</a>}</p>
+
           <a href="#support">Get help from support</a>
         </details>
       </section>}
