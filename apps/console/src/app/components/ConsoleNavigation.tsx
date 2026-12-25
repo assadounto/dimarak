@@ -7,7 +7,6 @@ import {
   Building2,
   Check,
   ChevronDown,
-  ChevronRight,
   ChevronsUpDown,
   CircleHelp,
   Cloud,
@@ -323,7 +322,6 @@ export function ConsoleNavigation({
               >
                 <item.icon size={18} />
                 {item.label}
-                {view === item.id && <ChevronRight size={15} className="nav-arrow" />}
               </button>
             ))}
           </div>
@@ -339,7 +337,6 @@ export function ConsoleNavigation({
             <a href="/admin" title="Admin" aria-current={view === "admin" ? "page" : undefined}
               className={view === "admin" ? "nav-item selected" : "nav-item"}>
               <ShieldCheck size={18} /> Admin
-              {view === "admin" && <ChevronRight size={15} className="nav-arrow" />}
             </a>
           </div>
         )}

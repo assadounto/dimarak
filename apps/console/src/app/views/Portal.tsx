@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {LayoutDashboard,ClipboardList,Headphones,BriefcaseBusiness,Wallet,ShieldCheck,Menu,X,LogOut,RefreshCw,ArrowLeft,ChevronRight} from "lucide-react";
 import {ThemeSwitch} from "../../../../../packages/ui/ThemeSwitch";
 import {PortalSearch} from "./PortalSearch";
@@ -27,6 +27,20 @@ const links=[
 ] as const;
 export function Portal({staff}:{staff:boolean}){
  const [session,set]=useState<Session>(),[error,report]=useState(""),[open,menu]=useState(false),[view,show]=useState("overview"),[version,reload]=useState(0);
+ const trigger=useRef<HTMLButtonElement>(null);
+ const dismiss=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{
+   if(!open)return;
+   const desktop=matchMedia("(min-width:801px)");
+   const resize=()=>{if(desktop.matches)menu(false)};
+   const button=trigger.current;
+   desktop.addEventListener("change",resize);
+   dismiss.current?.focus({preventScroll:true});
+   return ()=>{
+     desktop.removeEventListener("change",resize);
+     button?.focus({preventScroll:true});
+   };
+ },[open]);
  const base=staff?"/staff":"/client",title=staff?"Staff portal":"Client portal";
  const nav=links.filter(([id])=>staff?id!=="billing":id!=="tasks");
  async function load(){
@@ -54,9 +68,9 @@ export function Portal({staff}:{staff:boolean}){
  if(staff&&!a.staff)return <div className="loading-screen"><Logo/><h1>Staff access required</h1><p>Ask a company administrator to add {a.email} to Staff &amp; tasks.</p>
   <a className="button secondary" href="/">Back to Apps</a><button onClick={logout}>Sign out</button>{error}</div>;
  return <div className="console admin-shell dedicated-portal">
-  {open&&<button className="platform-ui-backdrop" onClick={()=>menu(false)} aria-label="Close navigation"/>}
+  {open&&<button className="platform-ui-backdrop" tabIndex={-1} onClick={()=>menu(false)} aria-label="Close navigation"/>}
   <aside id="portal-rail" className={"platform-ui-rail"+(open?" is-open":"")}>
-   <div className="platform-ui-brand"><a href={base}><Logo small/></a><button className="platform-ui-mobile" onClick={()=>menu(false)} aria-label="Close menu"><X/></button></div>
+   <div className="platform-ui-brand"><a href={base}><Logo small/></a><button ref={dismiss} className="platform-ui-mobile" onClick={()=>menu(false)} aria-label="Close menu"><X/></button></div>
    <nav aria-label={title}><p className="platform-ui-label">{title}</p>
     {nav.map(([id,label,Icon])=><a key={id} href={base+"#"+id} aria-current={view===id?"page":undefined} onClick={()=>menu(false)}><Icon size={17}/>{staff&&id==="support"?"Support desk":label}</a>)}
    </nav>
@@ -66,11 +80,11 @@ export function Portal({staff}:{staff:boolean}){
     <div className="platform-ui-profile"><div className="platform-ui-identity"><div><b>{a.name}</b><small>{a.email}</small></div></div><button aria-label="Sign out" onClick={logout}><LogOut size={17}/></button></div>
    </div>
   </aside>
-  <main className="platform-ui-main">
+  <main className="platform-ui-main" inert={open}>
    <header className="platform-ui-top">
-    <button className="platform-ui-mobile" aria-label="Open menu" aria-controls="portal-rail" aria-expanded={open} onClick={()=>menu(true)}><Menu/></button>
+    <button ref={trigger} className="platform-ui-mobile" aria-label="Open menu" aria-controls="portal-rail" aria-expanded={open} onClick={()=>menu(true)}><Menu/></button>
     <strong>{title}</strong><ChevronRight size={14}/><span>{nav.find(([id])=>id===view)?.[1]}</span>
-    <div className="platform-ui-tools"><PortalSearch pages={nav}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={a.name}>{initials(a.name)}</span></div>
+    <div className="platform-ui-tools"><PortalSearch pages={nav} current={view} base={base}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={a.name}>{initials(a.name)}</span></div>
    </header>
    <div className="platform-ui-content">
     {error&&<p role="alert">{error}</p>}
@@ -88,7 +102,7 @@ function Home({name,refresh}:{name:string;refresh:number}){
    <div className="cp-heading"><div><h1>Welcome, {name.split(" ")[0]}</h1><p>Manage the work you’ve commissioned from Dimarak.</p></div><a className="cp-primary" href="/client?plan=1#projects">Plan a project →</a></div>
    {error&&<p role="alert">{error}</p>}
    {data&&<fieldset>
-     <div className="cp-stats">{([["active","Active projects","projects"],["review","Awaiting review","projects"],["due","Invoices due","billing"],["tickets","Open tickets","support"]] as const).map(([k,label,target])=><div key={k}><a href={"#"+target}>{label}</a><b>{data.counts[k]}</b></div>)}</div>
+     <div className="cp-stats">{([["active","Active projects","projects"],["review","Awaiting review","projects"],["due","Invoices due","billing"],["tickets","Open tickets","support"]] as const).map(([k,label,target])=><a key={k} href={"#"+target}>{label}<b>{data.counts[k]}</b></a>)}</div>
      <article className="cp-box"><div className="cp-line"><h3>Recent projects</h3><a href="#projects">View all →</a></div>
       {!data.items.length&&<p>Plan a project or open Projects to connect an existing enquiry.</p>}
       {data.items.map(p=><div key={p.id} className="cp-line"><a href={"/client?project="+p.id+"#projects"}>{p.title}</a><small>{p.status} · {date(p.updated)}</small></div>)}
@@ -98,6 +112,7 @@ function Home({name,refresh}:{name:string;refresh:number}){
  </section>
 }
 function Desk({view,refresh}:{view:string;refresh:number}){
+ const [status,filter]=useState("");
  const [data,set]=useState<Work>(),[thread,read]=useState<Thread>(),[id,select]=useState(""),[error,report]=useState(""),[busy,wait]=useState(false),[version,reload]=useState(0);
  useEffect(()=>{
    let active=true;
@@ -118,6 +133,7 @@ function Desk({view,refresh}:{view:string;refresh:number}){
  const list=view==="support"?tickets:projects;
  const pending=tasks.filter(t=>t.state!=="Done");
  const p=thread?.project,home=view==="overview";
+ const visibleTasks=home?pending.slice(0,5):tasks.filter(t=>!status||t.state===status);
  return <section className="cp">
    <div className="cp-heading"><div><h1>{home?"My work":view==="tasks"?"My tasks":view==="support"?"Support desk":"Assigned projects"}</h1><p>{staff.department} · {staff.job}</p></div></div>
    {error&&<p role="alert" className="cp-error">{error}</p>}
@@ -137,10 +153,13 @@ function Desk({view,refresh}:{view:string;refresh:number}){
       </form>}
     </>}
    </>:<>
-    {home&&<div className="cp-stats">{[[pending.length,"Open tasks","tasks"],[projects.length,"Projects","projects"],[tickets.filter(t=>t.status!=="Closed").length,"Active tickets","support"],[queue.length,"Available tickets","support"]].map(([n,label,target])=><div key={label}><a href={"#"+target}>{label}</a><b>{n}</b></div>)}</div>}
-    {(home||view==="tasks")&&<article className="cp-box"><div className="cp-line"><h3>{home?"Next deadlines":"All assignments"}</h3>{home&&<a href="#tasks">All tasks →</a>}</div>
-     {!(home?pending:tasks).length&&<p>No tasks here yet.</p>}
-     {(home?pending.slice(0,5):tasks).map(t=><div className="cp-history" key={t.id}>
+    {home&&<div className="cp-stats">{[[pending.length,"Open tasks","tasks"],[projects.length,"Projects","projects"],[tickets.filter(t=>t.status!=="Closed").length,"Active tickets","support"],[queue.length,"Available tickets","support"]].map(([n,label,target])=><a key={label} href={"#"+target}>{label}<b>{n}</b></a>)}</div>}
+    {(home||view==="tasks")&&<article className="cp-box"><div className="cp-line"><h3>{home?"Next deadlines":"All assignments"}</h3>{home?<a href="#tasks">All tasks →</a>:
+       <select aria-label="Filter tasks by status" value={status} onChange={e=>filter(e.target.value)}>
+        <option value="">All statuses</option><option>Planned</option><option>In progress</option><option>Done</option>
+       </select>}</div>
+     {!visibleTasks.length&&(status?<p>No tasks match. <button type="button" onClick={()=>filter("")}>Clear filter</button></p>:<p>No tasks here yet.</p>)}
+     {visibleTasks.map(t=><div className="cp-history" key={t.id}>
       <div className="cp-line"><div><small>{t.source} · Due {t.due}</small><h3>{t.title}</h3></div>
        <label>Status<select aria-label={"Status for "+t.title} value={t.state} onChange={e=>save(t.source==="Project"?"progress":"internal",t.id,{state:e.target.value})}>
         <option>Planned</option><option>In progress</option><option>Done</option>

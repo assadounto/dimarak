@@ -34,10 +34,11 @@
 .project-page .button,.project-page .px-choice {min-height:38px;padding:8px 14px;font-size:13px;border-radius:10px;gap:7px;justify-content:center;line-height:1.4;white-space:normal}
 .project-page .button:disabled {cursor:not-allowed}
 .project-page .px-nav {
-  padding:0;gap:clamp(12px,2vw,32px);border-bottom:var(--px-line);overflow:auto;scrollbar-width:thin;background:none;border-radius:0
+  padding:0;gap:5px;border-bottom:0;overflow:auto;scrollbar-width:thin;background:none;border-radius:0
 }
-.project-page .px-nav a {flex:none;font-weight:550;gap:8px;font-size:14px;line-height:22px;padding:8px 1px 13px;border-bottom:2px solid transparent}
-.project-page .px-nav a[aria-current],.project-page .px-nav a:hover {color:var(--blue);border-color:var(--accent)}
+.project-page .px-nav a {flex:none;font-weight:550;gap:8px;font-size:14px;line-height:22px;padding:10px 13px;border-radius:9px;color:var(--ink)}
+.project-page .px-nav a:hover {background:var(--soft)}
+.project-page .px-nav a[aria-current] {background:var(--selected)}
 .project-page .px-grid {display:grid;grid-template-columns:minmax(0,2fr) minmax(310px,1fr);align-items:start;gap:20px}
 .project-page :is(.px-stack,.px-card,.px-meta,form) {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:18px}
 .project-page .px-card {background:var(--surface);border:var(--px-line);border-radius:17px;padding:var(--px-pad);box-shadow:0 3px 6px #10245803}
@@ -82,7 +83,7 @@
 .project-page :is(select,input:not([type="checkbox"]),textarea) {font:inherit;width:100%;min-width:0;border:var(--px-line);border-radius:9px;padding:10px 12px;min-height:38px}
 .project-page .px-head select {width:auto;font-size:13px}
 .project-page .px-choice {background:var(--soft);border:1px solid transparent}
-.project-page .px-choice[aria-pressed=true] {background:var(--selected);color:var(--blue);border-color:var(--accent)}
+.project-page .px-choice[aria-pressed=true] {background:var(--selected)}
 .project-page .px-suffix {gap:0;background:var(--soft);border-radius:10px}
 .project-page .px-suffix span {padding:0 12px;white-space:nowrap}
 @container (max-width:950px) {
@@ -91,7 +92,7 @@
 @container (max-width:650px) {
   .project-page .px-deploy {grid-template-columns:minmax(0,1fr)}
   .project-page .px-art {min-height:116px}
-  .project-page .px-nav {gap:20px}
+  .project-page .px-nav {gap:4px}
   .project-page .px-history summary {grid-template-columns:minmax(80px,1fr) auto auto;gap:8px}
   .project-page .px-history time {grid-column:1/-1;grid-row:2;text-align:left}
   .project-page .px-job-icon {display:none}
@@ -118,9 +119,9 @@
 .host-charts {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}
 .host-layout {display:grid;align-items:start;grid-template-columns:180px minmax(0,1fr);gap:22px}
 .host-layout .host-nav {display:flex;flex-direction:column;gap:4px;background:var(--surface);border:var(--px-line);padding:9px;border-radius:16px}
-.host-layout .host-nav a {display:flex;align-items:center;gap:11px;padding:12px;color:var(--muted);text-decoration:none;font-weight:530;font-size:14px;line-height:20px;border-radius:9px}
-.host-layout .host-nav a[aria-current],.host-layout .host-nav a:hover {color:var(--blue);background:var(--selected)}
-.host-layout .host-nav a[aria-current] {font-weight:650}
+.host-layout .host-nav a {display:flex;align-items:center;gap:11px;padding:12px;color:var(--ink);text-decoration:none;font-weight:530;font-size:14px;line-height:20px;border-radius:9px}
+.host-layout .host-nav a:hover {background:var(--soft)}
+.host-layout .host-nav a[aria-current] {background:var(--selected)}
 .host-layout .host-nav svg {stroke-width:1.85}
 .project-page .host-facts,.host-metrics,.host-strips {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .project-page .host-facts {gap:0;padding:18px 6px}

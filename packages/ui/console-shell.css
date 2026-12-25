@@ -521,7 +521,7 @@ body:has(.product-shell),
   .compact .fold {
     transform: rotate(180deg);
   }
-  .sidebar.compact :is(.nav-item, .workspace-select) {
+  .console.console .sidebar.compact :is(.nav-item, .workspace-select) {
     font-size: 0;
     gap: 0;
     justify-content: center;
@@ -990,12 +990,12 @@ body:has(.product-shell), .console.console {
 }
 .console.console :is(.platform-ui-rail,.sidebar){background:var(--rail);border-right:1px solid var(--line)}
 .console.console :is(.platform-ui-rail nav a,.sidebar .nav-item){
-  font-size:14px;letter-spacing:-.012em;font-weight:500;border-radius:9px;gap:12px;
+  font-size:14px;letter-spacing:-.012em;font-weight:550;border-radius:9px;gap:12px;color:var(--ink);
 }
 .console.console :is(.sidebar .nav-item.selected,.platform-ui-rail nav a[aria-current]){
-  background:var(--selected);color:var(--blue);font-weight:650;
+  background:var(--selected);box-shadow:none;
 }
-.console.console :is(.sidebar .nav-item.selected svg,.platform-ui-rail nav a[aria-current] svg){color:var(--blue)}
+.console.console :is(.sidebar .nav-item svg,.platform-ui-rail nav a svg){color:var(--muted)}
 .console.console :is(.global-search,.workspace-select,.theme-switch){
   border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--muted)
 }
@@ -1007,7 +1007,7 @@ body:has(.product-shell), .console.console {
 .console.console .platform-ui-identity>span{border-radius:50%}
 .console.console :is(.main,.platform-ui-content,.cp-planner) h1{
   color:var(--ink);letter-spacing:-.045em;line-height:1.2;
-  font-size:var(--title-size);font-weight:750;
+  font-size:var(--title-size);font-weight:700;
 }
 .console.console :is(.main .overview-head,.main .heading,.main .page-heading,.platform-ui-title){
   padding-bottom:0;border-bottom:0;
@@ -1063,13 +1063,13 @@ body:has(.product-shell), .console.console {
 }
 .console.console .main .metrics .metric div{min-width:0}
 .console.console :is(.main .metric strong,.platform-ui-metrics b,.directory-metrics b){
-  font-weight:720;color:var(--ink);font-size:clamp(26px,2.4vw,38px);line-height:1.15;letter-spacing:-.045em;
+  font-weight:700;color:var(--ink);font-size:clamp(26px,2.4vw,38px);line-height:1.15;letter-spacing:-.045em;
 }
 .console.console :is(.main .metric small,.platform-ui-metrics small,.directory-metrics small){
   font-size:14px;font-weight:500;color:var(--muted);line-height:1.4;white-space:normal;
 }
 .console.console :is(.main .metrics .metric,.directory-metrics>div):not(:first-child){border-left:1px solid var(--line)}
-.console.console :is(.platform-ui-metrics>a,.metrics .metric,.cp-stats>button):hover{background:var(--soft)}
+.console.console :is(.platform-ui-metrics>a,.metrics .metric,.cp-stats>button,.cp-stats>a):hover{background:var(--soft)}
 .console.console .cp .cp-stats b{font-size:clamp(19px,1.6vw,26px);line-height:1.25;letter-spacing:-.035em;margin-top:6px;font-weight:700}
 @media(min-width:1101px){
   .console.console :is(.platform-ui-metrics>a,.cp .cp-stats>*):not(:first-child){border-left:1px solid var(--line)}
@@ -1091,3 +1091,36 @@ body:has(.product-shell), .console.console {
 }
 .console.console .main .overview-head .plan-link{border-radius:9px;padding:9px 14px;min-height:40px;text-decoration:none}
 .console.console .cp button:disabled{cursor:default}
+
+/* Shared workspace and product navigation */
+.console.console :is(.main,.platform-ui-content) :is(h1,h2,h3,b,strong,legend,.cp-total),
+.console.console :is(.platform-ui-top>strong,.platform-ui-identity b,.rail-profile strong){font-weight:700}
+.console.console .ranges button{color:var(--ink);min-height:32px;font-size:12px}
+.console.console .cp .cp-title nav button[aria-pressed],
+.console.console .cp .cp-steps button,
+.console.product-shell .setup-modes button[aria-pressed]{
+  color:var(--ink);background:transparent;border-color:transparent;box-shadow:none;font-weight:600;border-radius:9px
+}
+.console.console .cp .cp-title nav button:hover,
+.console.console .cp .cp-steps button:enabled:hover,
+.console.product-shell .setup-modes button:hover{background:var(--soft)}
+.console.console .cp .cp-title nav button[aria-pressed=true],
+.console.console .cp .cp-steps button[aria-current=step],
+.console.product-shell .setup-modes button[aria-pressed=true]{background:var(--selected)}
+.console.console #page-options [aria-selected=true]{background:var(--selected);color:var(--ink)}
+.console.product-shell #page-options{max-height:min(52dvh,400px);overflow:auto;overscroll-behavior:contain}
+.console.product-shell #page-options a{display:flex;align-items:center;justify-content:space-between;padding:12px;gap:12px;border-radius:9px}
+.console.product-shell #page-options small{font-size:12px;color:var(--muted)}
+.console.dedicated-portal .platform-ui-rail nav a{padding:10px 12px;margin-block:2px;min-height:40px}
+.console.dedicated-portal .cp .cp-stats>a{color:var(--muted);text-decoration:none;font-weight:550}
+.console.dedicated-portal .cp .cp-stats>a:focus-visible{outline-offset:-3px}
+.console.dedicated-portal .cp-box>.cp-line{gap:12px;padding-block:12px}
+.console.dedicated-portal .cp-box>.cp-line:first-child{padding-top:0}
+.console.dedicated-portal .cp-box>.cp-line:last-child{padding-bottom:0}
+@media(max-width:800px){
+ body:has(.dedicated-portal .platform-ui-rail.is-open){overflow:hidden}
+ .console.dedicated-portal .platform-ui-rail nav a{min-height:44px}
+ .console.dedicated-portal .platform-ui-rail.is-open{height:100dvh}
+ .console.console .cp .cp-steps button[aria-current=step]{padding-inline:12px}
+ .console.product-shell .page-finder input{font-size:16px}
+}

@@ -4,6 +4,7 @@ import { ArrowRight, ExternalLink, LockKeyhole, Search, ShieldCheck, Users } fro
 import type { ConsoleProps, Dialog } from "../types";
 import { request } from "../request";
 import { ProductIcon, Status, Modal } from "./ui";
+import { usePageSearch } from "../../../../../packages/ui/usePageSearch";
 import { nav } from "../navigation";
 
 type Props = Pick<
@@ -51,6 +52,11 @@ export function ConsoleDialog({
 }: Props) {
   const [assigned,setAssigned]=useState<string[]>([]);
   const [inviteRole,setInviteRole]=useState("member");
+  const terms = search.trim().toLowerCase().split(/\s+/);
+  const matches = (value:string) => terms.every(term => value.toLowerCase().includes(term));
+  const pages = nav.filter(item => matches(item.label));
+  const products = data.products.filter(p => matches(p.name+" "+p.category));
+  const finder = usePageSearch(pages.length + products.length);
   return (
     <Modal
       title={
@@ -259,20 +265,22 @@ export function ConsoleDialog({
             <Search size={18} />
             <input
               autoFocus
+              {...finder.input}
+              aria-label="Search apps or console pages"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={event=>{
-                if(event.key==="Enter"&&!event.nativeEvent.isComposing)
-                  event.currentTarget.closest(".dialog-form")?.querySelector<HTMLButtonElement>(".search-results button")?.click();
+              onChange={event => {
+                finder.reset();
+                setSearch(event.target.value);
+                document.getElementById("page-options")?.scrollTo(0,0);
               }}
               placeholder="Search apps or console pages"
             />
           </label>
-          <div className="search-results">
-            {nav
-              .filter((item) => item.label.toLowerCase().includes(search.toLowerCase()))
-              .map((item) => (
+          {!pages.length && !products.length && <p role="status">No matching pages or apps</p>}
+          <div className="search-results" id="page-options" role="listbox" aria-label="Pages and apps">
+            {pages.map((item,i) => (
                 <button
+                  {...finder.option(i)}
                   key={item.id}
                   onClick={() => {
                     setDialog(null);
@@ -284,12 +292,8 @@ export function ConsoleDialog({
                   <ArrowRight size={15} />
                 </button>
               ))}
-            {data.products
-              .filter((product) =>
-                `${product.name} ${product.category}`.toLowerCase().includes(search.toLowerCase()),
-              )
-              .map((product) => (
-                <button key={product.slug} onClick={() => openDialog({ type: "product", product })}>
+            {products.map((product,i) => (
+                <button {...finder.option(pages.length+i)} key={product.slug} onClick={() => openDialog({ type: "product", product })}>
                   <ProductIcon product={product} />
                   <span>
                     {product.name}

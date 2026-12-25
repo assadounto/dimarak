@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Search,ChevronRight,X} from "lucide-react";
 
-export function PortalSearch({pages,current,groupName}:{current?:string;groupName?:(id:string)=>string;pages:ReadonlyArray<readonly [string,string,...unknown[]]>}){
+export function PortalSearch({pages,current,groupName,base=""}:{base?:string;current?:string;groupName?:(id:string)=>string;pages:ReadonlyArray<readonly [string,string,...unknown[]]>}){
  const ref=useRef<HTMLDialogElement>(null);
  const [q,search]=useState("");
  const [index,select]=useState(0);
@@ -44,7 +44,7 @@ export function PortalSearch({pages,current,groupName}:{current?:string;groupNam
    }}/><button aria-label="Close" onClick={()=>ref.current?.close()}><X size={18}/></button></div>
    {!matches.length&&<p>No matching pages</p>}
    <div id="portal-options" role="listbox" aria-label="Pages">
-    {matches.map(([id,label],i)=><a role="option" id={"portal-result-"+i} aria-selected={i===index} tabIndex={-1} href={"#"+id} key={id} onClick={()=>ref.current?.close()}>
+    {matches.map(([id,label],i)=><a role="option" id={"portal-result-"+i} aria-selected={i===index} tabIndex={-1} href={base+"#"+id} key={id} onClick={()=>ref.current?.close()}>
       <span>{label}{groupName&&<small>{groupName(id)}</small>}</span>
       {id===current?<small>Current page</small>:<ChevronRight size={16}/>}
     </a>)}

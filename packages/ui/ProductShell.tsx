@@ -21,6 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { usePageSearch } from "./usePageSearch";
 import { Sidebar, RailProfile, PageShortcuts } from "./Sidebar";
 import { AppBar, names } from "./Dashboard";
 import { ThemeSwitch } from "./ThemeSwitch";
@@ -77,9 +78,18 @@ export function ProductShell({
     ? [["Email tools",["overview","emails","inboxes"]],["Configuration",["domains","keys","suppressions"]],["Resources",["docs"]]]
     : [["Deployment",["overview","projects","agents"]],["Integrations",["marketplace","github"]],["Resources",["guide"]]];
   const settings = portal && portal.split(/[?#]/)[0] + "#settings";
+  const terms = query.trim().toLowerCase().split(/\s+/);
+  const matches = links.filter(([key,label]) => {
+    const group = groups.find(([, keys]) => keys.includes(key))?.[0];
+    const text = [key,label,group].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+  const finder = usePageSearch(matches.length);
   const open = () => {
+    finder.reset();
     search("");
     dialog.current?.showModal();
+    dialog.current?.querySelector("section")?.scrollTo(0,0);
   };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
@@ -87,7 +97,7 @@ export function ProductShell({
       if (
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "k" &&
-        !document.querySelector("dialog[open]")
+        !document.querySelector("dialog[open], .sidebar-open")
       ) {
         e.preventDefault();
         open();
@@ -165,7 +175,6 @@ export function ProductShell({
                   >
                     <Icon size={18} />
                     {label}
-                    {page === key && <ChevronRight className="nav-arrow" size={14} />}
                   </a>
                 );
               })}
@@ -190,30 +199,30 @@ export function ProductShell({
         <div>
           <input
             autoFocus
-            onKeyDown={e=>{
-              if(e.key==="Enter"&&!e.nativeEvent.isComposing)dialog.current?.querySelector<HTMLAnchorElement>("a")?.click()
-            }}
+            {...finder.input}
             placeholder="Search pages"
             aria-label="Search pages"
             type="search"
             value={query}
-            onChange={(e) => search(e.target.value)}
+            onChange={(e) => {
+              finder.reset();
+              search(e.target.value);
+              dialog.current?.querySelector("section")?.scrollTo(0,0);
+            }}
           />
           <button aria-label="Close" onClick={() => dialog.current?.close()}>
             <X size={18} />
           </button>
         </div>
-        {links
-          .filter(([, label]) => label.toLowerCase().includes(query.trim().toLowerCase()))
-          .map(([key, label]) => (
-            <a key={key} href={"#" + key} onClick={() => dialog.current?.close()}>
+        <section id="page-options" role="listbox" aria-label="Pages">
+          {matches.map(([key, label], i) => (
+            <a key={key} {...finder.option(i)} href={"#" + key} onClick={() => dialog.current?.close()}>
               {label}
-              <ChevronRight size={16} />
+              {key===page ? <small>Current page</small> : <ChevronRight size={16} />}
             </a>
           ))}
-        {!links.some(([, label]) => label.toLowerCase().includes(query.trim().toLowerCase())) && (
-          <p>No matching pages</p>
-        )}
+        </section>
+        {!matches.length && <p role="status">No matching pages</p>}
       </dialog>
     </div>
   );
