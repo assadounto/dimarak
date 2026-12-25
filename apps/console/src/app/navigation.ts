@@ -1,4 +1,4 @@
-import { BriefcaseBusiness } from "lucide-react";
+import { Headphones,Wallet,ShieldCheck,BriefcaseBusiness } from "lucide-react";
 import { Building2, Grid2X2, House, Settings2, Users, type LucideIcon } from "lucide-react";
 import type { View } from "./types";
 
@@ -11,6 +11,8 @@ export const groups: { label: string; items: NavItem[] }[] = [
       { id: "overview", label: "Dashboard", icon: House },
       { id: "apps", label: "Application catalog", icon: Grid2X2 },
       { id: "projects", label: "My projects", icon: BriefcaseBusiness },
+      { id: "billing", label: "Billing", icon: Wallet },
+      { id: "support", label: "Support", icon: Headphones },
     ],
   },
   {
@@ -19,6 +21,7 @@ export const groups: { label: string; items: NavItem[] }[] = [
       { id: "workspaces", label: "Workspaces", icon: Building2 },
       { id: "team", label: "Team & access", icon: Users },
       { id: "settings", label: "Account settings", icon: Settings2 },
+      { id: "security", label: "Security", icon: ShieldCheck },
     ],
   },
 ];

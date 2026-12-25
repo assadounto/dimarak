@@ -25,7 +25,7 @@ function requireStaff(actor:Account){
   if(!staffRole(actor))throw new ForbiddenException("Administrator access required.");
 }
 const base=` FROM website_enquiries e LEFT JOIN client_projects p ON p.enquiry=e.id `;
-const fields=`e.id,e.name,e.company,e.topic,e.status,e.created_at,coalesce(p.title,e.topic) AS title,
+const fields=`EXISTS(SELECT FROM tickets WHERE enquiry=e.id) AS ticket,e.id,e.name,e.company,e.topic,e.status,e.created_at,coalesce(p.title,e.topic) AS title,
   coalesce(p.revision,0) AS revision,coalesce(p.updated,e.created_at) AS updated,
   (e.planner_account IS NOT NULL) AS connected`;
 const privateFields=`,e.planner_account AS client_id,e.email,p.assignee,p.followup::text AS followup,
@@ -71,14 +71,14 @@ export class ClientProjects {
     const items=await this.db.query(`SELECT ${fields},${stage} AS stage ${staff?privateFields:""},
       (SELECT count(*)::int FROM project_records WHERE enquiry=e.id AND kind='milestone') AS total,
       (SELECT count(*)::int FROM project_records WHERE enquiry=e.id AND kind='milestone' AND state='Approved') AS done
-      ${base} WHERE ($1::boolean OR e.planner_account=$2)
+      ${base} WHERE NOT EXISTS(SELECT FROM tickets WHERE enquiry=e.id) AND ($1::boolean OR e.planner_account=$2)
       AND (position(lower($3) in lower(concat_ws(' ',e.topic,p.title,e.id::text${staff?",e.name,e.company,e.email":""}))) > 0 OR EXISTS (SELECT 1 FROM project_records x WHERE x.enquiry=e.id AND x.kind='invoice' AND lower(x.payment_ref)=lower($3)))
       AND ($4='All' OR $4=(${stage}) OR ($4='Due' AND p.followup<=current_date AND e.status<>'Closed') OR ($4='Mine' AND p.assignee=$2) OR ($4='Checking' AND EXISTS(SELECT 1 FROM project_records rr WHERE rr.enquiry=e.id AND rr.kind='invoice' AND rr.state='Checking')))
       ORDER BY updated DESC,e.id LIMIT 21 OFFSET $5`,[staff,actor.id,q.trim(),filter,(Number(page)-1)*20]);
     if(!staff)return {items:items.slice(0,20),more:items.length>20};
     const [metrics]=await this.db.query(`SELECT count(*)::int AS leads,
       count(*) FILTER(WHERE EXISTS(SELECT 1 FROM project_records r WHERE r.enquiry=e.id AND kind='quote' AND state='Approved'))::int AS won,
-      count(*) FILTER(WHERE p.followup<=current_date AND e.status<>'Closed')::int AS due ${base}`);
+      count(*) FILTER(WHERE p.followup<=current_date AND e.status<>'Closed')::int AS due ${base} WHERE NOT EXISTS(SELECT FROM tickets WHERE enquiry=e.id)`);
     const payments=await this.db.query("SELECT currency,sum(amount)::text AS amount FROM project_records WHERE kind='invoice' AND state='Paid' GROUP BY currency ORDER BY currency");
     const methods=actor.platform_role==="owner"?await this.db.query("SELECT id,kind,label,recipient,destination,currency,enabled FROM client_payment_methods ORDER BY updated DESC"):[];
     return {items:items.slice(0,20),more:items.length>20,metrics,payments,methods,checkout:await this.paystack.configuration(true),owner:actor.platform_role==="owner"};
@@ -86,7 +86,7 @@ export class ClientProjects {
 
   async detail(actor:Account,id:string,staff:boolean){
     const project=await access(this.db,actor,id,staff);
-    const records=await this.db.query(`SELECT id,kind,body,state,author,created,due::text AS due,amount::text AS amount,currency,
+    const records=await this.db.query(`SELECT subscription,id,kind,body,state,author,created,due::text AS due,amount::text AS amount,currency,
       (SELECT ref FROM checkout_attempts a WHERE a.invoice=project_records.id AND a.state='open') AS checkout_ref,payment_ref,method,reported,paid_at ${staff?",receipt":""}
       FROM project_records WHERE enquiry=$1 AND ($2::boolean OR kind<>'note') ORDER BY created,id`,[id,staff]);
     const methods=await this.db.query("SELECT id,kind,label,recipient,destination,currency,enabled FROM client_payment_methods WHERE (enabled AND currency IN (SELECT currency FROM project_records WHERE enquiry=$1 AND kind='invoice' AND state='Due')) OR id::text IN (SELECT method FROM project_records WHERE enquiry=$1) ORDER BY kind,label",[id]);
@@ -138,6 +138,7 @@ export class ClientProjects {
         return key;
       };
       const action=b.action;
+      if(p.ticket&&!["message","file","note"].includes(String(action)))throw new BadRequestException("Use Support to update this ticket.");
       if(!staff&&!["message","file","approve","changes","report"].includes(String(action)))throw new ForbiddenException();
       if(staff&&["approve","changes","report"].includes(String(action)))throw new ForbiddenException();
       if(action==="move"){
@@ -214,13 +215,16 @@ export class ClientProjects {
           if(item.kind==="quote"&&action==="approve"&&item.deadline&&String(item.deadline)<new Date().toISOString().slice(0,10))
             throw new BadRequestException("Ask for an updated quote before approving.");
           await db.query("UPDATE project_records SET state=$2 WHERE id=$1",[item.id,action==="approve"?"Approved":"Changes requested"]);
-          if(action==="approve"&&item.kind==="quote")await db.query("UPDATE client_projects SET pipeline='Won' WHERE enquiry=$1",[id]);
+          if(action==="approve"&&item.kind==="quote"){
+            await db.query("UPDATE client_projects SET pipeline='Won' WHERE enquiry=$1",[id]);
+            await db.query("INSERT INTO project_tasks(id,enquiry,title,due,state,assignee) SELECT gen_random_uuid(),enquiry,'Schedule project kickoff',current_date+2,'Planned',assignee FROM client_projects WHERE enquiry=$1 AND EXISTS(SELECT FROM workflow_rules WHERE name='kickoff' AND enabled)",[id]);
+          }
           await record("event",(action==="approve"?"Approved ":"Requested changes to ")+item.kind+" #"+ref+(action==="changes"?" · "+text(b.body,1500):""));
         }else if(action==="review"&&item.kind==="milestone"&&["Planned","Changes requested"].includes(String(item.state))){
           await db.query("UPDATE project_records SET state='Review' WHERE id=$1",[item.id]);
           await record("event","Ready for review · "+item.body);
         }else if(action==="invoice"&&item.kind==="quote"&&item.state==="Approved"){
-          const [used]=await db.query("SELECT coalesce(sum(amount),0)::text AS value FROM project_records WHERE enquiry=$1 AND kind='invoice' AND state<>'Void'",[id]);
+          const [used]=await db.query("SELECT coalesce(sum(amount),0)::text AS value FROM project_records WHERE enquiry=$1 AND kind='invoice' AND subscription IS NULL AND state<>'Void'",[id]);
           const remaining=Number(item.amount)-Number(used.value);
           if(remaining<=0)throw mismatch();
           const due=date(b.due);

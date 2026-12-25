@@ -14,7 +14,7 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { parse, serialize } from "cookie";
-import { Accounts, type Account } from "./accounts.js";
+import { digest, Accounts, type Account } from "./accounts.js";
 import { IdentityProvider } from "./oidc.js";
 import { AppAccess } from "./app-access.js";
 import { mode, origin, secureCookie, cookieName, oidcCookie, socialProviders } from "./config.js";
@@ -123,7 +123,7 @@ export class PlatformController {
       result.name,
     );
     res.setHeader("Set-Cookie", [
-      sessionCookie(await this.accounts.createSession(account)),
+      sessionCookie(await this.accounts.createSession(account,req.headers["user-agent"])),
       flowCookie("", 0),
     ]);
     res.redirect(origin + result.returnPath);
@@ -176,6 +176,13 @@ export class PlatformController {
   }
   @Get("pipeline") async pipeline(@Req() req:Request,@Query("q") q="",@Query("page") page="1"){
     return this.accounts.business.board(await this.user(req),q,page);
+  }
+  @Get("operations/:area") async operations(@Req() req:Request,@Param("area") area:string,@Query("staff") staff:string,@Query("page") page:string,@Query("q") q:string){
+    return this.accounts.operations.read(await this.user(req),area,staff==="1",digest(cookies(req)[cookieName]||""),Number(page||1),q||"");
+  }
+  @Post("operations/:area") async operate(@Req() req:Request,@Param("area") area:string,@Body() body:unknown){
+    if(req.headers.origin!==origin)throw new BadRequestException("Invalid origin.");
+    return this.accounts.operations.write(await this.user(req),area,objectBody(body),digest(cookies(req)[cookieName]||""));
   }
   @Get("finance") async finance(@Req() req:Request,@Query("period") period:string,@Query("currency") currency:string){
     return this.accounts.business.finance(await this.user(req),period,currency);

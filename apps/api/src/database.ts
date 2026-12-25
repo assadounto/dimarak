@@ -201,6 +201,26 @@ CREATE TABLE IF NOT EXISTS activity (
   id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id),
   label text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS tickets (
+ enquiry uuid PRIMARY KEY REFERENCES client_projects(enquiry), priority text NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), enquiry uuid NOT NULL REFERENCES client_projects(enquiry),
+ client text NOT NULL REFERENCES accounts(id), creator text NOT NULL REFERENCES accounts(id),
+ label text NOT NULL, amount bigint NOT NULL CHECK(amount>0), currency text NOT NULL,
+ months integer NOT NULL CHECK(months IN (1,12)), start_day date NOT NULL, next_due date NOT NULL,
+ state text NOT NULL DEFAULT 'Proposed', accepted timestamptz, cancelled timestamptz
+);
+CREATE INDEX IF NOT EXISTS renewals ON subscriptions(next_due) WHERE state='Active';
+ALTER TABLE project_records ADD COLUMN IF NOT EXISTS subscription uuid REFERENCES subscriptions(id);
+CREATE UNIQUE INDEX IF NOT EXISTS cycle_invoice ON project_records(subscription,due) WHERE subscription IS NOT NULL;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device text NOT NULL DEFAULT 'Unknown device';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS public_id uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE TABLE IF NOT EXISTS signins(account text REFERENCES accounts(id) ON DELETE CASCADE, device text NOT NULL, created timestamptz DEFAULT now());
+CREATE INDEX IF NOT EXISTS recent_signins ON signins(account,created DESC);
+ALTER TABLE project_alerts ALTER COLUMN enquiry DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS workflow_rules (name text PRIMARY KEY, enabled boolean NOT NULL);
+INSERT INTO workflow_rules VALUES ('welcome',false),('kickoff',false),('reminders',true) ON CONFLICT DO NOTHING;
 `;
 
 export async function openDatabase(): Promise<Database> {

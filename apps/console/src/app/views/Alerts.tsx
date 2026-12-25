@@ -32,7 +32,7 @@ export function AlertsPanel({feed,compact=false}:{feed:ReturnType<typeof useAler
       <label><input type="checkbox" checked={prefs.email} onChange={e=>change({action:"preferences",...prefs,email:e.target.checked})}/> Email updates</label>
       {!data.ready&&<small>Email delivery awaits sender setup.</small>}
     </div>}
-    {items.slice(0,compact?3:50).map(n=><a key={n.id} data-new={!n.seen} href={(n.internal?"/admin":"/")+"?project="+n.enquiry+"#projects"} onClick={async e=>{
+    {items.slice(0,compact?3:50).map(n=><a key={n.id} data-new={!n.seen} href={!n.enquiry?"/#overview":n.label==="Review a subscription in Billing"?"/#billing":(n.internal?"/admin":"/")+"?project="+n.enquiry+"#projects"} onClick={async e=>{
       if(n.seen||e.ctrlKey||e.metaKey)return;
       e.preventDefault();const link=e.currentTarget.href;await change({action:"read",id:n.id});window.location.assign(link);
     }}>{n.label}<small>{n.title} · {new Date(n.created).toLocaleString()}</small></a>)}

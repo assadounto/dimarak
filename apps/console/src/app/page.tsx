@@ -1,4 +1,5 @@
 "use client";
+import { Operations } from "./views/Operations";
 import { Projects } from "./views/Projects";
 
 import { useState, useEffect, useRef } from "react";
@@ -287,6 +288,7 @@ export default function Home() {
             </div>
           )}
           {view === "overview" && <Overview {...shared} />}
+          {(view==="support"||view==="billing"||view==="security")&&<Operations key={view} area={view}/>}
           {view === "projects" && <Projects account={account}/>}
           {view === "apps" && (
             <Catalog

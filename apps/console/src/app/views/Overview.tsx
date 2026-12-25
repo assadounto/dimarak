@@ -47,6 +47,15 @@ export function Overview(props: ConsoleProps) {
           />
         </div>
       </div>
+      {(!data.planned||!enabled.length)&&<section className="cp" aria-label="Getting started">
+        <details className="cp-box">
+          <summary>Getting started · {1+Number(!!data.planned)+Number(!!enabled.length)} of 3 complete</summary>
+          <p>✓ Workspace ready</p>
+          <p>{enabled.length?"✓ First app enabled":<a href="#apps">Choose your first app →</a>}</p>
+          <p>{data.planned?"✓ Project planned":<a href="/?plan=1#projects">Save or submit a project plan →</a>}</p>
+          <a href="#support">Get help from support</a>
+        </details>
+      </section>}
       <div className="overview-grid">
         <AppBreakdown products={data.products} onView={() => navigate("apps")} />
         <Panel

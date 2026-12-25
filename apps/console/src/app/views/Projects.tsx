@@ -8,8 +8,8 @@ import {Planner} from "./Planner";
 import type {Account} from "../types";
 import { request } from "../request";
 
-type Project={created_at:string;id:string;title:string;topic:string;name:string;email:string;company:string;stage:string;status:string;description:string;connected:boolean;revision:number;updated:string;done:number;total:number;assignee:string;followup:string;overdue:boolean};
-type Entry={checkout_ref?:string;id:string;kind:string;body:string;state:string;due:string;author:string;created:string;amount:string;currency:string;payment_ref:string;method:string;reported:string;receipt:string;paid_at:string};
+type Project={ticket?:boolean;created_at:string;id:string;title:string;topic:string;name:string;email:string;company:string;stage:string;status:string;description:string;connected:boolean;revision:number;updated:string;done:number;total:number;assignee:string;followup:string;overdue:boolean};
+type Entry={subscription?:string;checkout_ref?:string;id:string;kind:string;body:string;state:string;due:string;author:string;created:string;amount:string;currency:string;payment_ref:string;method:string;reported:string;receipt:string;paid_at:string};
 type Method={id:string;kind:string;label:string;currency:string;destination:string;recipient:string;enabled:boolean};
 type Summary={checkout?:Checkout;items:Project[];more:boolean;metrics:{leads:number;won:number;due:number};payments:Entry[];owner:boolean;methods:Method[]};
 type Detail={tasks?:{id:string;title:string;state:string;due:string;manager:string}[];balances?:{currency:string;received:string;remaining:string}[];profile?:{contact:string;notes:string;revision:number};checkout?:Checkout;project:Project;records:Entry[];people:{name:string;id:string}[];history:Project[];methods:Method[]};
@@ -116,6 +116,7 @@ function checkoutMessage(result:Verified){
   return result.paid?"Payment confirmed":result.state==="failed"?"Payment was unsuccessful. You can try again.":result.state==="review"?"Payment received. Staff will review it.":"Awaiting confirmation. We’ll check again automatically.";
 }
 export function Projects({account,staff=false,refresh=0}:{account?:Account;staff?:boolean;refresh?:number}){
+  const [invoiceView,setInvoiceView]=useState(false);
   const [planning,plan]=useState(false),[payment,receipt]=useState("");
   const [id,select]=useState(""),[query,search]=useState(""),[filter,filterBy]=useState("All"),[page,go]=useState(1);
   const [list,show]=useState<Summary>(),[detail,open]=useState<Detail>();
@@ -124,6 +125,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
   useEffect(()=>{
     const url=new URL(window.location.href);
     const project=url.searchParams.get("project");
+    if(project&&url.searchParams.has("billing")){setInvoiceView(true);url.searchParams.delete("billing")}
     if(!staff&&project&&/^[a-f0-9-]{36}$/i.test(project)){select(project);url.searchParams.delete("project")}
     if(!staff){
       if(url.searchParams.has("plan")){plan(true);url.searchParams.delete("plan")}
@@ -142,7 +144,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
     }
   },[staff]);
   const update=()=>reload(n=>n+1);
-  const choose=(key:string)=>{receipt("");load(true);show(undefined);select(key);open(undefined);code("");report("");notify("");window.scrollTo(0,0)};
+  const choose=(key:string)=>{setInvoiceView(false);receipt("");load(true);show(undefined);select(key);open(undefined);code("");report("");notify("");window.scrollTo(0,0)};
   useEffect(()=>{
     let active=true;
     load(true);report("");
@@ -186,7 +188,7 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
   const m=list?.metrics;
   return <section className="cp" aria-label={staff?"Project CRM":"My projects"}>
     <div className="cp-heading">
-      {id?<button onClick={()=>choose("")} disabled={busy}><ArrowLeft size={16}/>All projects</button>:staff?<a className="cp-link" href="#pipeline">Sales pipeline <ArrowRight size={15}/></a>:<div><h1>My projects</h1><p>Track your work with Dimarak across all your workspaces.</p></div>}
+      {detail?.project.ticket?<a className="cp-link" href={(staff?"/admin":"/")+"#support"}>← All tickets</a>:id?<button onClick={()=>choose("")} disabled={busy}><ArrowLeft size={16}/>All projects</button>:staff?<a className="cp-link" href="#pipeline">Sales pipeline <ArrowRight size={15}/></a>:<div><h1>My projects</h1><p>Track your work with Dimarak across all your workspaces.</p></div>}
       <div className="cp-actions">
         <span role="status">{loading?"Loading…":busy?"Saving…":notice}</span>
         <button disabled={busy||loading} onClick={update} aria-label="Refresh projects"><RefreshCw size={16}/></button>
@@ -230,13 +232,13 @@ export function Projects({account,staff=false,refresh=0}:{account?:Account;staff
       </div>}
       {(page>1||list?.more)&&<div className="cp-actions"><button disabled={page===1} onClick={()=>go(page-1)}>Previous</button>Page {page}<button disabled={!list?.more} onClick={()=>go(page+1)}>Next</button></div>}
     </>}
-    {id&&detail&&<Project billing={!!payment} refresh={update} key={id} data={detail} staff={staff} submit={submit} choose={choose} invite={invite}/>}
+    {id&&detail&&<Project billing={!!payment||invoiceView} refresh={update} key={id} data={detail} staff={staff} submit={submit} choose={choose} invite={invite}/>}
     </fieldset>
   </section>;
 }
 function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:boolean;refresh:()=>void;data:Detail;staff:boolean;submit:Submit;choose:(key:string)=>void;invite:string}){
   const {project:p,records}=data;
-  const [tab,change]=useState(billing?"Quotes & invoices":"Overview");
+  const [tab,change]=useState(p.ticket?"Discussion":billing?"Quotes & invoices":"Overview");
   const tasks=data.tasks||[],complete=tasks.filter(t=>t.state==="Done").length;
   const steps=records.filter(r=>r.kind==="milestone");
   const done=steps.filter(r=>r.state==="Approved").length;
@@ -244,7 +246,7 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
     const rank=(r:Entry)=>r.kind==="invoice"?(r.state==="Void"?3:r.state==="Paid"?2:0):1;
     return rank(a)-rank(b)||(rank(a)===0?a.due.localeCompare(b.due):0);
   });
-  const invoices=docs.filter(r=>r.kind==="invoice"&&r.state!=="Void");
+  const invoices=docs.filter(r=>!r.subscription&&r.kind==="invoice"&&r.state!=="Void");
   const billed=invoices.reduce((n,r)=>n+Number(r.amount),0);
   const paid=invoices.reduce((n,r)=>n+(r.state==="Paid"?Number(r.amount):0),0);
   const download=(r:Entry,kind:string)=>exportDocument({kind,number:short(r.id),recipient:p.company||p.name,project:p.title,
@@ -257,9 +259,10 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
   };
   return <>
     <div className="cp-box cp-title">
-      <div className="cp-line"><div><p>Project #{short(p.id)} · {p.topic}</p><h2>{p.title}</h2></div><Tag value={p.stage}/></div>
+      <div className="cp-line"><div><p>{p.ticket?"Ticket":"Project"} #{short(p.id)} · {p.topic}</p><h2>{p.title}</h2></div><Tag value={p.ticket?p.status:p.stage}/></div>
+
       {steps.length>0&&<><progress value={done} max={steps.length} aria-label="Approved milestones"/><p>{done} of {steps.length} milestones approved</p></>}
-      <nav aria-label="Project sections">{["Overview","Quotes & invoices","Tasks & timeline","Milestones","Discussion","Files"].map(t=>
+      <nav aria-label="Project sections">{(p.ticket?["Discussion","Files"]:["Overview","Quotes & invoices","Tasks & timeline","Milestones","Discussion","Files"]).map(t=>
         <button key={t} aria-pressed={tab===t} onClick={()=>change(t)}>{t}</button>)}</nav>
     </div>
     {tab==="Overview"&&<div className="cp-columns">
@@ -309,6 +312,7 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
       </div>
     </div>}
     {tab==="Quotes & invoices"&&<>
+      {staff&&p.connected&&<a className="cp-link" href={"/admin?offer="+p.id+"#billing"}>Propose a subscription →</a>}
       {staff&&canQuote&&<form className="cp-box" onSubmit={post("quote")}>
         <h3>New proposal</h3><p>Issuing a quotation replaces any pending offer. The client sees it in their portal.</p>
         <label>Scope, deliverables, timeline and terms<textarea name="body" required maxLength={4000} rows={5}/></label>
@@ -316,7 +320,7 @@ function Project({data,staff,submit,choose,invite,billing,refresh}:{billing:bool
           <label>Valid through (optional)<input type="date" name="due"/></label></div>
         <button className="cp-primary">Issue quotation</button>
       </form>}
-      {!!invoices.length&&<div className="cp-box cp-line"><strong>Invoiced {money({...invoices[0],amount:String(billed)})}</strong><span>Paid {money({...invoices[0],amount:String(paid)})}</span><b>Outstanding {money({...invoices[0],amount:String(billed-paid)})}</b></div>}
+      {!!invoices.length&&<div className="cp-box cp-line"><strong>Quote invoiced {money({...invoices[0],amount:String(billed)})}</strong><span>Paid {money({...invoices[0],amount:String(paid)})}</span><b>Outstanding {money({...invoices[0],amount:String(billed-paid)})}</b></div>}
       {!docs.length&&!staff&&<div className="cp-box">No quotations or invoices yet.</div>}
       {docs.map(r=><article className="cp-box cp-doc" key={r.id}>
         <div className="cp-line"><div><small>Dimarak · {p.title}</small><h3><FileText size={17}/> {r.kind==="invoice"?"Invoice":"Quotation"} #{short(r.id)}</h3></div><Tag value={r.state}/></div>

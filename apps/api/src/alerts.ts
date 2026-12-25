@@ -15,13 +15,13 @@ export async function alertProject(db:Queryable,id:string,label:string,audience:
     AND (coalesce(p.inbox,true) OR coalesce(p.email,true))
     ON CONFLICT(account,dedupe) DO NOTHING`,[id,label,audience,exclude,key]);
 }
-const allowed="((n.internal AND a.platform_role IN ('admin','owner')) OR (NOT n.internal AND e.planner_account=a.id))";
-const joins=" FROM project_alerts n JOIN accounts a ON a.id=n.account JOIN website_enquiries e ON e.id=n.enquiry ";
+const allowed="((n.internal AND a.platform_role IN ('admin','owner')) OR (NOT n.internal AND (n.enquiry IS NULL OR e.planner_account=a.id)))";
+const joins=" FROM project_alerts n JOIN accounts a ON a.id=n.account LEFT JOIN website_enquiries e ON e.id=n.enquiry ";
 export class Alerts {
   constructor(private db:Database){}
   async list(actor:Account){
     const [prefs]=await this.db.query("SELECT email,inbox FROM project_preferences WHERE account=$1",[actor.id]);
-    const items=await this.db.query(`SELECT n.id,n.label,n.enquiry,n.internal,n.seen,n.created,coalesce(c.title,e.topic) AS title,
+    const items=await this.db.query(`SELECT n.id,n.label,n.enquiry,n.internal,n.seen,n.created,coalesce(c.title,e.topic,'Getting started') AS title,
       count(*) FILTER(WHERE NOT n.seen) OVER()::int AS unread ${joins}
       LEFT JOIN client_projects c ON c.enquiry=e.id WHERE n.account=$1 AND n.visible AND ${allowed}
       ORDER BY n.created DESC,n.id DESC LIMIT 50`,[actor.id]);
@@ -52,6 +52,7 @@ export class Alerts {
     return this.list(actor);
   }
   async reminders(){
+    if(!(await this.db.query("SELECT 1 FROM workflow_rules WHERE name='reminders' AND enabled")).length)return;
     const due=await this.db.query(`SELECT enquiry,'Follow-up due' AS label,'staff' AS audience,'follow:'||enquiry||':'||followup AS key
       FROM client_projects JOIN website_enquiries ON enquiry=id WHERE followup<=current_date AND status<>'Closed'
       UNION ALL SELECT enquiry,CASE WHEN due=current_date THEN 'Invoice due today' ELSE 'Invoice overdue' END,'both','invoice:'||id||':'||(current_date-due)
@@ -69,12 +70,12 @@ export class Alerts {
       RETURNING id,account,label,internal,enquiry,attempts`);
     await Promise.all(batch.map(async n=>{
       const [a]=await this.db.query("SELECT email FROM accounts WHERE id=$1",[n.account]);
-      const url=origin+(n.internal?"/admin":"/")+"?project="+n.enquiry+"#projects";
+      const url=n.label==="Review a subscription in Billing"?origin+"/#billing":!n.enquiry?origin+"/#overview":origin+(n.internal?"/admin":"/")+"?project="+n.enquiry+"#projects";
       let delivery=Number(n.attempts)>=4?"failed":"queued";
       try{
         const reply=await fetch("https://emailpad.dimarak.com/v1/emails",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
           headers:{"Content-Type":"application/json",Authorization:"Bearer "+key,"Idempotency-Key":"project-"+n.id},
-          body:JSON.stringify({from:config.sender,to:a.email,subject:"Dimarak · "+n.label,text:n.label+"\n\nOpen the secure project workspace:\n"+url+"\n\nManage alerts in My projects."})});
+          body:JSON.stringify({from:config.sender,to:a.email,subject:"Dimarak · "+n.label,text:!n.enquiry?"Welcome to Dimarak! Explore your apps, plan a project or ask our support team for help.\n\n"+url:n.label+"\n\nOpen the secure project workspace:\n"+url+"\n\nManage alerts in My projects."})});
         if(reply.ok){
           const body=await reply.json().catch(()=>null);
           if(body?.id&&body?.status!=="failed")delivery="submitted";

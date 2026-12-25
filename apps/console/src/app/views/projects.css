@@ -1,3 +1,4 @@
+.cp .ops-search input{flex:1 1 130px;width:auto}
 .cp{width:100%;color:var(--ink);font-size:14px;min-width:0;overflow-wrap:anywhere;max-width:1280px;margin-inline:auto}
 .cp fieldset,.cp .cp-columns>div,.cp form,.cp-payment,.cp-decision{display:grid;min-width:0;border:0;padding:0;margin:0;gap:16px;align-content:start;grid-template-columns:minmax(0,1fr)}
 .cp :is(h1,h2,h3,p){margin:0;letter-spacing:normal;line-height:1.5}

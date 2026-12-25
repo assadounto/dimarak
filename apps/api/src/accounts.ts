@@ -1,3 +1,4 @@
+import {Operations,welcome} from "./operations.js";
 import {Business} from "./business.js";
 import {Alerts,alertProject} from "./alerts.js";
 import {
@@ -82,11 +83,12 @@ async function newWorkspace(db: Queryable, accountId: string, name: string) {
 }
 
 export class Accounts {
+  readonly operations:Operations;
   readonly business:Business;
   readonly alerts: Alerts;
   readonly clientProjects: ClientProjects;
   readonly team: Team;
-  constructor(private readonly db: Database) { this.business=new Business(db);this.alerts=new Alerts(db); this.team = new Team(db); this.clientProjects = new ClientProjects(db); }
+  constructor(private readonly db: Database) { this.operations=new Operations(db);this.business=new Business(db);this.alerts=new Alerts(db); this.team = new Team(db); this.clientProjects = new ClientProjects(db); }
 
   async ensureIdentity(
     issuer: string,
@@ -107,6 +109,7 @@ export class Accounts {
             [issuer, subject],
           )
         )[0];
+      if(inserted.length)await welcome(tx,account.id);
       if (inserted.length)
         await newWorkspace(
           tx,
@@ -180,7 +183,7 @@ export class Accounts {
     const action=body.action;
     if(action==="list"){
       const drafts=await this.db.query("SELECT id,content,saved_at,revision FROM project_drafts WHERE account_id=$1 ORDER BY saved_at DESC",[actor.id]);
-      const enquiries=await this.db.query("SELECT left(id::text,8) AS reference,topic,status,created_at FROM website_enquiries WHERE planner_account=$1 ORDER BY created_at DESC LIMIT 50",[actor.id]);
+      const enquiries=await this.db.query("SELECT left(id::text,8) AS reference,topic,status,created_at FROM website_enquiries WHERE planner_account=$1 AND NOT EXISTS(SELECT FROM tickets WHERE enquiry=website_enquiries.id) ORDER BY created_at DESC LIMIT 50",[actor.id]);
       return {account:actor.id,email:actor.email,drafts,enquiries};
     }
     if(body.account!==actor.id)throw new ConflictException("Reconnect to your account.");
@@ -264,7 +267,7 @@ export class Accounts {
     if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
     if (!["All","New","In progress","Closed"].includes(status) || typeof page!=="string" || !/^[1-9]\d{0,5}$/.test(page))
       throw new BadRequestException("Invalid filter.");
-    const rows = await this.db.query(`SELECT * FROM website_enquiries WHERE ($1::text='All' OR status=$1)
+    const rows = await this.db.query(`SELECT * FROM website_enquiries WHERE NOT EXISTS(SELECT FROM tickets WHERE enquiry=website_enquiries.id) AND ($1::text='All' OR status=$1)
       ORDER BY created_at DESC,id LIMIT 21 OFFSET $2`,[status,(Number(page)-1)*20]);
     return {items:rows.slice(0,20),more:rows.length>20};
   }
@@ -272,7 +275,7 @@ export class Accounts {
     if (!["admin","owner"].includes(actor.platform_role)) throw new ForbiddenException("Admin access required.");
     if (typeof status!=="string" || !["New","In progress","Closed"].includes(status) ||
         !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) throw new BadRequestException("Invalid update.");
-    const [row]=await this.db.query("UPDATE website_enquiries SET status=$2 WHERE id=$1 RETURNING id,status",[id,status]);
+    const [row]=await this.db.query("UPDATE website_enquiries SET status=$2 WHERE id=$1 AND NOT EXISTS(SELECT FROM tickets WHERE enquiry=website_enquiries.id) RETURNING id,status",[id,status]);
     if (!row) throw new NotFoundException("Enquiry not found.");
     return row;
   }
@@ -378,6 +381,7 @@ export class Accounts {
           "INSERT INTO accounts(id,issuer,subject,email,name,password_hash) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
           [randomUUID(), "local", randomUUID(), email, name, passwordHash],
         );
+        await welcome(tx,account.id);
         await newWorkspace(tx, account.id, `${name.split(" ")[0]} Workspace`);
         return account;
       });
@@ -416,12 +420,13 @@ export class Accounts {
       "Dimarak Demo",
     );
   }
-  async createSession(account: Account) {
+  async createSession(account: Account, agent="") {
+    const device=(agent.match(/Edg|Firefox|Chrome|Safari|Opera/i)?.[0]||"Browser")+" · "+(agent.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/i)?.[0]||"Unknown OS");
     const token = randomBytes(32).toString("base64url");
     await this.db.query("DELETE FROM sessions WHERE expires_at <= now()");
     await this.db.query(
-      "INSERT INTO sessions(digest,account_id,expires_at) VALUES($1,$2,now()+interval '12 hours')",
-      [digest(token), account.id],
+      "WITH s AS (INSERT INTO sessions(digest,account_id,expires_at,device) VALUES($1,$2,now()+interval '12 hours',$3) RETURNING account_id,device) INSERT INTO signins(account,device) SELECT account_id,device FROM s",
+      [digest(token), account.id,device],
     );
     return token;
   }
@@ -510,6 +515,7 @@ export class Accounts {
       account: publicAccount(account),
       workspaces,
       workspace,
+      planned:(await this.db.query("SELECT 1 FROM project_drafts WHERE account_id=$1 UNION ALL SELECT 1 FROM website_enquiries e WHERE planner_account=$1 AND NOT EXISTS(SELECT FROM tickets WHERE enquiry=e.id) LIMIT 1",[account.id])).length>0,
       roles:managers.includes(workspace.role)?await this.db.query("SELECT id,name,permissions FROM workspace_roles WHERE workspace_id=$1 ORDER BY name",[workspace.id]):[],
       billing: ["owner","billing"].includes(workspace.role)?(await this.db.query("SELECT billing_email FROM workspaces WHERE id=$1",[workspace.id]))[0]:undefined,
       products: products.filter(p=>["owner","admin","member"].includes(workspace.role)||(workspace.role!=="billing"&&p.slug==="vpspad")).map((product) => ({

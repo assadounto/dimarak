@@ -37,6 +37,7 @@ export type Invitation = { projects?:string[]; role: Workspace['role']; id: stri
 export type Activity = { id: string; label: string; created_at: string };
 export type DailyActivity = { day: string; total: number; apps: number; team: number };
 export type Dashboard = {
+  planned?:boolean;
   roles?:{id:string;name:string;permissions:string[]}[];
   billing?:{billing_email?:string};
   account: Account;
@@ -48,7 +49,7 @@ export type Dashboard = {
   recent: Activity[];
   daily?: DailyActivity[];
 };
-export type View = "overview" | "projects" | "apps" | "workspaces" | "team" | "settings" | "help" | "admin";
+export type View = "overview" | "support" | "billing" | "security" | "projects" | "apps" | "workspaces" | "team" | "settings" | "help" | "admin";
 export type Dialog = {
   type: "workspace" | "invite" | "product" | "search";
   product?: Product;

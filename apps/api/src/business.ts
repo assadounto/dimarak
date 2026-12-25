@@ -50,7 +50,7 @@ export class Business{
         r.currency,r.amount::text,r.state,coalesce(p.updated,e.created_at) AS updated
         FROM website_enquiries e LEFT JOIN client_projects p ON p.enquiry=e.id
         LEFT JOIN accounts a ON a.id=p.assignee LEFT JOIN project_records r ON r.enquiry=e.id AND r.kind='quote' AND r.state IN ('Approved','Pending') AND (r.state='Approved' OR r.due IS NULL OR r.due>=current_date)
-        WHERE position(lower($1) in lower(concat_ws(' ',e.email,e.name,e.company,p.title,e.topic,e.id::text)))>0),
+        WHERE NOT EXISTS(SELECT FROM tickets WHERE enquiry=e.id) AND position(lower($1) in lower(concat_ws(' ',e.email,e.name,e.company,p.title,e.topic,e.id::text)))>0),
         ranked AS (SELECT *,row_number() OVER(PARTITION BY lane ORDER BY updated DESC,id) AS pos,count(*) OVER(PARTITION BY lane)::int AS total FROM cards)
         SELECT * FROM ranked WHERE pos>$2::int AND pos<=$2::int+15 ORDER BY pos`,[q.trim(),(Number(page)-1)*15]);
     const potential=await this.db.query(`SELECT r.currency,sum(r.amount)::text AS amount FROM project_records r JOIN website_enquiries e ON e.id=r.enquiry LEFT JOIN client_projects p ON p.enquiry=r.enquiry

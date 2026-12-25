@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {Operations} from "./Operations";
 import {Pipeline,Finance} from "./Business";
-import { Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
+import { Settings2,Columns3,Wallet,Activity, ArrowLeft, ArrowUpRight, Building2, ChevronRight, Grid2X2, History, LayoutDashboard,
   Briefcase, Inbox, LogOut, Menu, RefreshCw, Search, ShieldCheck, Users, X, type LucideIcon } from "lucide-react";
 import { DataTable, Panel } from "../../../../../packages/ui/Panel";
 import { ThemeSwitch } from "../../../../../packages/ui/ThemeSwitch";
@@ -22,6 +23,10 @@ const sections = [
   ["applications","Applications",Grid2X2,"Applications","See which products are enabled across workspaces."],
   ["enquiries","Enquiries",Inbox,"Website enquiries","Review messages from dimarak.com and follow up by email."],
   ["pipeline","Sales pipeline",Columns3,"Sales pipeline","Track sales opportunities and open quotations."],
+  ["support","Support",Inbox,"Support","Assign tickets and reply to clients."],
+  ["billing","Billing",Wallet,"Billing","Manage subscription offers and invoices."],
+  ["analytics","Analytics",Activity,"Analytics","Review sales and service performance."],
+  ["automation","Automation",Settings2,"Automation","Manage automatic updates."],
   ["finance","Finance",Wallet,"Finance","Review payments, expenses and expected receipts."],
   ["projects","Project CRM",Briefcase,"Client projects","Manage quotes, delivery and payment verification."],
   ["portfolio","Portfolio",Briefcase,"Portfolio","Save drafts and publish case studies to dimarak.com."],
@@ -109,7 +114,7 @@ export function Admin() {
       <div className="platform-ui-content">
         <div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>
         {error && <p className="alert" role="alert">{error}</p>}
-        {section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
+        {(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
     </main>
   </div>;

@@ -76,7 +76,7 @@ async function bootstrap() {
   const checkouts=setInterval(()=>{void accounts.clientProjects.paystack.reconcile().catch(()=>console.warn("Payment checks delayed."))},30000);
   checkouts.unref();
   const dispatch=()=>void accounts.alerts.deliver().catch(()=>console.warn("Project email delayed."));
-  const remind=()=>void accounts.alerts.reminders().catch(()=>console.warn("Project reminders delayed."));
+  const remind=()=>void Promise.all([accounts.operations.renew(),accounts.alerts.reminders()]).catch(()=>console.warn("Project reminders delayed."));
   const email=setInterval(dispatch,60000), reminders=setInterval(remind,3600000);
   remind();
   const stop = async () => {
