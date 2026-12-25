@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory(dir="/root") as temp:
  path=pathlib.Path(temp)/"agent.py"
  path.write_text(data["agent"],encoding="utf-8")
  sys.exit(subprocess.run([sys.executable,"-I",str(path),"install","--url",data["origin"],"--enrollment-stdin"],input=data["token"]+"\\n",text=True).returncode)'`;
+const syncCommand="/usr/bin/python3 -I -c 'import base64;exec(base64.b64decode(\""+readFileSync(new URL('../server/sync-agent.py',import.meta.url)).toString('base64')+"\"))'";
 const agent=readFileSync(new URL('../server/vps-agent.py',import.meta.url),'utf8');
 
 export function allowedAddress(ip){
@@ -26,22 +27,23 @@ export function allowedAddress(ip){
 
 class SetupError extends Error {}
 const failed='Installation could not be confirmed. Check the VPS agent and server requirements before retrying.';
-export function session(address,proof,credentials,enroll,makeClient=()=>new Client()){
+export function session(address,proof,credentials,enroll,makeClient=()=>new Client(),update=false){
   return new Promise((resolve,reject)=>{
     const client=makeClient();
     let done=false,verified=false,started=false;
-    const timer=setTimeout(()=>finish(null,started?failed:'SSH connection timed out.'),proof?90000:12000);
+    const failure=update?'Sync interrupted. Refresh the server status before retrying.':failed;
+    const timer=setTimeout(()=>finish(null,started?failure:'SSH connection timed out.'),proof?90000:12000);
     function finish(value,message){
       if(done)return;
       done=true;
       clearTimeout(timer);
       if(credentials)delete credentials.password;
-      if(client.config)client.config.password=undefined;
+      if(client.config){client.config.password=undefined;client.config.privateKey=undefined;}
       client.destroy();
       if(message)reject(new SetupError(message));else resolve(value);
     }
     function lost(){
-      finish(null,started?failed:verified?'SSH login failed. Check root password access or use manual setup.':'Could not verify SSH on port 22.');
+      finish(null,started?failure:verified?update?'SSH login failed. Check the root credentials.':'SSH login failed. Check root password access or use manual setup.':'Could not verify SSH on port 22.');
     }
     client.on('error',lost).once('close',lost).once('ready',()=>{
       if(done||!proof||!verified)return lost();
@@ -49,20 +51,20 @@ export function session(address,proof,credentials,enroll,makeClient=()=>new Clie
       started=true;
       try{
         const input=enroll();
-        client.exec(command,(error,stream)=>{
+        client.exec(update?syncCommand:command,(error,stream)=>{
           if(done)return;
           if(error)return lost();
           stream.on('error',lost);
           stream.stderr.on('error',lost).resume();
           stream.resume();
-          stream.once('close',code=>code===0?finish(true):lost());
-          stream.end(JSON.stringify({...input,agent}));
+          stream.once('close',code=>code===0?finish(true):update&&[42,43,44].includes(code)?finish(code):lost());
+          stream.end(JSON.stringify(update?input:{...input,agent}));
         });
       }catch{lost();}
     });
     try{
       client.connect({host:address,port:22,username:'root',readyTimeout:10000,
-        authHandler:proof?['password']:[],password:credentials?.password,
+        authHandler:proof?[credentials?.key?'publickey':'password']:[],password:credentials?.password,privateKey:credentials?.key,passphrase:credentials?.passphrase,
         hostVerifier(key){
           const fingerprint='SHA256:'+createHash('sha256').update(key).digest('base64').replace(/=+$/,'');
           if(!proof){finish(fingerprint);return false;}
@@ -70,7 +72,7 @@ export function session(address,proof,credentials,enroll,makeClient=()=>new Clie
           verified=true;
           return true;
         }});
-    }catch{lost();}finally{if(credentials)delete credentials.password;}
+    }catch{if(update&&credentials?.key)finish(null,'Check your SSH key and passphrase.');else lost();}finally{if(credentials){delete credentials.password;delete credentials.key;delete credentials.passphrase;}}
   });
 }
 

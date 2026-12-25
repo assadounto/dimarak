@@ -1,3 +1,12 @@
+.agent-sync .px-card,.agent-sync form,.agent-sync .sync-target{display:grid;gap:14px;justify-items:stretch}
+.agent-sync .sync-target{border-top:1px solid var(--line);padding-top:14px}
+.agent-sync .sync-target code{white-space:normal;overflow-wrap:anywhere;font-size:12px}
+.agent-sync .sync-target span{font-weight:600;font-size:13px}
+.agent-sync .px-card>.button,.agent-sync form>.button{justify-self:start}
+.agent-sync label{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.agent-sync input[type=checkbox]{width:17px;height:17px;margin:0}
+.agent-sync input:not([type=checkbox]),.agent-sync select{width:100%;min-width:0;max-width:480px}
+.agent-sync [role=alert]{color:var(--danger,#ac3030)}
 .project-page {
   --px-line: 1px solid var(--line);
   --px-pad: clamp(18px,1.7vw,28px);

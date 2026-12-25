@@ -107,6 +107,11 @@ def install(args):
     for name in ("deploy", "manage"):
         write_private(ROOT / (name + ".sh"), registration["scripts"][name])
     write_private(ROOT / "backup.py", registration["scripts"]["backup"])
+    digest = hashlib.sha256()
+    for name in ("agent.py", "deploy.sh", "manage.sh", "backup.py"):
+        digest.update(hashlib.sha256((ROOT / name).read_bytes()).digest())
+    (ROOT / "release").write_text(digest.hexdigest())
+    (ROOT / "release").chmod(0o644)
     for user in (AGENT_USER, BUILD_USER):
         subprocess.run(["useradd", "--system", "--no-create-home", "--shell", "/usr/sbin/nologin", user], check=True)
     account = pwd.getpwnam(AGENT_USER)
@@ -2241,7 +2246,12 @@ def host_sample(previous, root=Path("/proc")):
 
 def run():
     config = json.loads((STATE / "config.json").read_text())
+    release = (ROOT / "release").read_text().strip() if (ROOT / "release").is_file() else ""
     identity = {"id": config["id"]}
+    ready = None
+    if re.fullmatch("[0-9a-f]{64}", release):
+        identity["agentRelease"] = release
+        ready = STATE / f"ready-{os.getpid()}-{release}"
     previous = {}
     pending = STATE / "pending-result.json"
     while True:
@@ -2254,6 +2264,10 @@ def run():
             with contextlib.suppress(OSError, KeyError, ValueError, IndexError, ArithmeticError):
                 sample = host_sample(previous)
             job = post(config["url"], "/agent/poll", {**identity, "sample":sample, "handoff": True, "workers": True}, config["credential"]).get("job")
+            if ready:
+                with contextlib.suppress(OSError):
+                    ready.touch()
+                    ready = None
             if job:
                 try:
                     if not job.get("envelope"):

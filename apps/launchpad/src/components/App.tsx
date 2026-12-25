@@ -336,7 +336,7 @@ export default function Launchpad() {
                 ) : page === "marketplace" ? (
                   <Marketplace agents={data.agents} owner={owner} refresh={refresh}/>
                 ) : page === "agents" ? (
-                  <Servers id={id} tab={tab} plans={data.plans} agents={data.agents} owner={owner} refresh={refresh} />
+                  <Servers canSync={data.workspace.role==="owner"} id={id} tab={tab} plans={data.plans} agents={data.agents} owner={owner} refresh={refresh} />
                 ) : page === "github" ? (
                   <Integration plans={data.plans} key={page + revision} owner={owner} />
                 ) : (

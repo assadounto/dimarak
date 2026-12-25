@@ -1,3 +1,4 @@
+import {agentSync,release as agentRelease} from './agent-sync.mjs';
 import {sshSetup} from './ssh-setup.mjs';
 import {monitor} from './monitor.mjs';
 import {policies} from './policy.mjs';
@@ -39,6 +40,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS plans (
 ); CREATE INDEX IF NOT EXISTS plans_workspace ON plans(workspace_id, updated_at);`);
 
 const agents = agentControl(db, secret);
+const sync=agentSync(db);
 const setup=sshSetup(agents,origin);
 const policy=policies(db,agents);
 const health=monitor(db,secret);
@@ -246,6 +248,7 @@ const server = createServer(async (req, res) => {
       if (!agent) return json(res, 401, { error: 'Invalid agent credential.' });
       if (path === '/agent/poll') {
         agents.sample(agent,input.sample);
+        if(sync.report(agent.id,input.agentRelease))return json(res,200,{job:null});
         const job = agents.poll(agent);
         if(job?.operation==="deploy"&&job.payload.environment?.workers?.length&&input.workers!==true){
           agents.finish(agent,job.id,false,"Update the VPS agent to deploy background processes.");
@@ -302,6 +305,17 @@ const server = createServer(async (req, res) => {
     if (!workspace) return json(res, 401, { error: 'Open VPS Launchpad from Dimarak Accounts.' });
     if (!['GET', 'HEAD'].includes(req.method) && (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && req.headers.origin !== origin))) {
       return json(res, 403, { error: 'Cross-site request blocked.' });
+    }
+    if(path==='/api/agents/sync'){
+      if(workspace.role!=='owner'||!origin.startsWith('https://'))return json(res,403,{error:'Use the workspace owner account over HTTPS.'});
+      const wid=workspace.workspaceId;
+      if(req.method==='GET')return json(res,200,{release:agentRelease.slice(0,12),
+        targets:agents.list(wid).map(a=>({id:a.id,address:a.address,...sync.status(wid,a.id)}))});
+      if(req.method!=='POST'||req.headers.origin!==origin||
+         (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))
+        return json(res,403,{error:'Use the HTTPS dashboard.'});
+      try{return json(res,200,await sync.update(wid,sessionId(sessionKey(req)),await readBody(req,24576)));}
+      catch(error){return json(res,400,{error:/^(Review the server|Check your SSH|Enter root credentials|Registration mismatch|Update failed|No matching heartbeat|SSH host key changed|SSH login failed|Sync limit reached|Sync interrupted)/.test(error.message)?error.message:'Could not verify the VPS. Check SSH on port 22.'});}
     }
     const membershipRole=workspace.role;
     if(workspace.role==='admin'){workspace.role='owner';workspace.platformOwner=false;}

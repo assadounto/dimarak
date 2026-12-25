@@ -1,3 +1,4 @@
+import {AgentSync} from "./AgentSync";
 import {Terminal} from "./Terminal";
 import {Infrastructure,Security,type Grant} from "./Infrastructure";
 import {Recovery} from "./Recovery";
@@ -205,7 +206,7 @@ function Monitoring({agent}:{agent:Agent}){
      {health.map(s=><div key={s.name} className="px-bar"><strong>{s.name}</strong><small>{s.detail||s.state}</small></div>)}
    </section></>
 }
-export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:string;plans:Project[];agents:Agent[];owner:boolean;refresh:()=>Promise<void>}){
+export function Servers({agents,owner,refresh,id,tab,plans,canSync}:{canSync?:boolean;id?:string;tab?:string;plans:Project[];agents:Agent[];owner:boolean;refresh:()=>Promise<void>}){
   const agent=agents.find(a=>a.id===id);
   if(id&&!agent)return <a href="#agents">Return to VPS servers</a>;
   if(agent){
@@ -255,6 +256,7 @@ export function Servers({agents,owner,refresh,id,tab,plans}:{id?:string;tab?:str
     {owner&&<><button className="button secondary" data-action="import">Import from server</button>
       <button className="button primary" data-action="add-server"><Plus size={16}/> Add VPS</button></>}
   </Heading>
+  {canSync&&agents.length>0&&<AgentSync/>}
   <div className="project-page host-list">{agents.map(agent=><ServerCard compact key={agent.id} agent={agent} owner={owner} refresh={refresh}/>)}</div>
   {!agents.length&&<div className="panel empty"><h3>No connected servers</h3><p>Add your VPS and install the agent to connect it.</p></div>}
   </>;
