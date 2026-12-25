@@ -237,7 +237,7 @@ export default function Launchpad() {
     window.addEventListener("hashchange",sync);
     return ()=>window.removeEventListener("hashchange",sync);
   },[]);
-  const [section,id,tab] = route.split("/");
+  const [section,id,tab,deployment] = route.split("/");
   const page = Object.hasOwn(items,section) ? section as keyof typeof items : "overview";
   // Keep the active section visible when a detail menu switches to a horizontal strip.
   const loaded=!!data;
@@ -321,7 +321,7 @@ export default function Launchpad() {
               {error && <p role="alert">{error}</p>}
               <section id="view" aria-live="polite">
                 {page==="projects" && id ? project ?
-                  <ProjectPage plans={data.plans} agent={owner?data.agents.find(a=>a.address===project.plan.vps):undefined} key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
+                  <ProjectPage deployment={tab==="deployments"?deployment:undefined} plans={data.plans} agent={owner?data.agents.find(a=>a.address===project.plan.vps):undefined} key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
                     refreshProject={refresh} {...actions(project)} />
                   : owner && host && stack ? <StackProject key={id} agent={host} link={stack} refresh={refresh}/>
                   : <div className="empty"><h2>Project unavailable</h2><p>Check your workspace or return to the project list.</p><a className="button secondary" href="#projects">All projects</a></div>

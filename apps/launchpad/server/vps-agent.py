@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Dimarak VPS agent. Install on a dedicated, supported Ubuntu/Debian VPS."""
 import argparse
+from collections import deque
 import ipaddress
 import hashlib
 import base64
@@ -584,6 +585,10 @@ def template_config(template, port, password):
         "mongo": ("mongo:8.0", 27017, "/data/db", {"MONGO_INITDB_ROOT_USERNAME":"admin","MONGO_INITDB_ROOT_PASSWORD":password}),
         "mysql": ("mysql:8.4", 3306, "/var/lib/mysql", {"MYSQL_ROOT_PASSWORD":password}),
         "redis": ("redis:7-alpine", 6379, "/data", {}),
+        "directus": ("directus/directus:12.8.0",8055,"/directus/database",
+                     {"SECRET":secrets.token_hex(32),"DB_CLIENT":"sqlite3","DB_FILENAME":"/directus/database/data.db",
+                      "ADMIN_EMAIL":"admin@example.com","ADMIN_PASSWORD":password}),
+        "pocketbase": (None,8090,"/pb/pb_data",{}),
         "n8n": ("docker.n8n.io/n8nio/n8n:2", 5678, "/home/node/.n8n", {"N8N_ENCRYPTION_KEY":password}),
         "wordpress": ("wordpress:6-apache", 80, "/var/www/html", {"WORDPRESS_DB_HOST":"db:3306",
                        "WORDPRESS_DB_USER":"wordpress","WORDPRESS_DB_PASSWORD":password,"WORDPRESS_DB_NAME":"wordpress"})
@@ -597,6 +602,17 @@ def template_config(template, port, password):
     if template == "redis":
         primary["command"] = ["redis-server","/config/redis.conf"]
         primary["volumes"].append("./redis.conf:/config/redis.conf:ro")
+    if template == "directus":
+        data["volumes"]["uploads"]={}
+        primary["volumes"].append("uploads:/directus/uploads")
+    if template == "pocketbase":
+        del primary["image"]
+        primary["build"]={"context":".","dockerfile_inline":"""FROM alpine:3
+ARG TARGETARCH
+WORKDIR /pb
+RUN case "$TARGETARCH" in amd64) hash=0e1f609158ed945f809f8a02ae012aa0427129c66ebb63c1aee76f2c0309373f ;; arm64) hash=d22c66ceb67ca92b7d767f36d826e848a276bcfa3c197ead20bf87c42208984f ;; *) exit 1 ;; esac && wget -O /tmp/pb.zip "https://github.com/pocketbase/pocketbase/releases/download/v0.40.6/pocketbase_0.40.6_linux_${TARGETARCH}.zip" && echo "$hash  /tmp/pb.zip" | sha256sum -c - && unzip /tmp/pb.zip pocketbase && rm /tmp/pb.zip
+ENTRYPOINT ["/pb/pocketbase","serve","--http=0.0.0.0:8090"]
+""".replace("$","$$")}
     if template == "wordpress":
         data["volumes"]["database"] = {}
         data["services"]["db"] = {"image":"mysql:8.4", "restart":"unless-stopped", "volumes":["database:/var/lib/mysql"],
@@ -1233,13 +1249,50 @@ def encrypted_dump(ids,engine,recipient,commands,folder_name):
                     dump.kill()
 
 
+def install_supabase(path, project, port):
+    """Install the reviewed upstream Docker distribution, exposing only its local gateway."""
+    revision = "9a003b4ac08434d9b2cdce9d024ebf3785f653ca"
+    def run(cwd, *args):
+        return subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=480, check=True).stdout
+    run(path, "git", "init", "--quiet")
+    run(path, "git", "remote", "add", "origin", "https://github.com/supabase/supabase.git")
+    run(path, "git", "fetch", "--depth=1", "--filter=blob:none", "origin", revision)
+    run(path, "git", "checkout", revision, "--", "docker")
+    root = path / "docker"
+    env = root / ".env"
+    write_private(env, (root / ".env.example").read_text())
+    run(root, "sh", "utils/generate-keys.sh", "--update-env")
+    values=env.read_text().replace("http://localhost:8000", "http://localhost:"+str(port))
+    if "this_password_is_insecure_and_should_be_updated" in values:
+        raise ValueError("Supabase credentials were not initialized.")
+    write_private(env, values)
+    # Bind only the gateway. Postgres and the pooler remain private to this stack.
+    compose=root / "docker-compose.yml"
+    source=compose.read_text()
+    source,count=re.subn(r'^      - .*:8000/tcp$', '      - "127.0.0.1:%d:8000/tcp"'%port,source,flags=re.M)
+    source,removed=re.subn(r'    ports:\n      - \$\{POSTGRES_PORT\}:5432\n      - \$\{POOLER_PROXY_PORT_TRANSACTION\}:6543\n','',source)
+    if count!=1 or removed!=1:
+        raise ValueError("Unexpected gateway configuration.")
+    write_private(compose,source)
+    cmd=["docker","compose","-p",project,"-f",compose.name]
+    config=json.loads(run(root,*cmd,"config","--format","json"))
+    bindings=[p for service in config["services"].values() for p in service.get("ports",[])]
+    if len(bindings)!=1 or bindings[0].get("host_ip")!="127.0.0.1" or str(bindings[0]["published"])!=str(port):
+        raise ValueError("Expected only a private gateway.")
+    run(root,*cmd,"up","-d","--wait","--wait-timeout","300")
+    return True
+
+
 def install_template(payload):
     name, port, template = payload.get("instance"), payload.get("port"), payload.get("template")
     if not isinstance(name,str) or not re.fullmatch("[a-z][a-z0-9-]{0,23}", name):
         raise ValueError("Invalid instance name.")
     credential = payload.get("value", secrets.token_hex(32))
     password = credential if template == "redis" else secrets.token_hex(32)
-    data = template_config(template, port, password)
+    if type(port) is not int or not 1024<=port<=65535:
+        raise ValueError("Invalid marketplace port.")
+    data = None if template=="supabase" else template_config(template, port, password)
     project = "pad-market-" + name
     root = ROOT / "marketplace"
     root.mkdir(mode=0o700, exist_ok=True)
@@ -1251,6 +1304,8 @@ def install_template(payload):
         if subprocess.check_output(["docker","volume","ls","-q","--filter","name=^"+project+"_"],timeout=15):
             return False
         path.mkdir(mode=0o700)
+        if template=="supabase":
+            return install_supabase(path,project,port)
         if template in DATABASES:
             configure_database(path, template, port, credential, data)
         if template == "redis":
@@ -1686,26 +1741,80 @@ def project_action(app, repo, env, action):
         return True, "Applied " + action + " to " + str(len(ids)) + " app replica(s)."
 
 
+# Build commands, source excerpts and arbitrary container output may contain secrets.
+# Only pass recognized messages or fixed summaries across the privileged helper boundary.
+def build_message(line):
+    line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+    if line in ("Rollback completed.", "Rollback incomplete. The next deployment will retry recovery."):
+        return line
+    if re.fullmatch(r"VPS port \d{1,5} is already in use. Choose another port in Launchpad\.", line):
+        return "VPS port already in use"
+    if line.startswith("VPS_STAGE "):
+        stage = line[10:]
+        return stage if stage in ("Preparing source", "Building image", "Starting services",
+                                  "Checking app health", "Updating HTTPS", "Rolling update", "Starting candidate",
+                                  "Routing candidate", "Handoff complete", "Handoff unavailable") else None
+    step = re.fullmatch(r"#(\d{1,4}) (.+)", line)
+    if not step:
+        return None
+    number, body = step.groups()
+    if re.fullmatch(r"(DONE|CACHED|ERROR)( \d{1,5}(\.\d{1,3})?s)?", body):
+        return "Build step " + number + " " + body
+    if body.startswith("ERROR:"):
+        code = re.search(r"exit code: (\d{1,3})\b", body)
+        return "Build step " + number + " ERROR" + (" · exit code " + code[1] if code else "")
+    prefix = "#" + number + " "
+    layer = re.match(r"\[[^]]{1,64}\] (RUN|COPY|WORKDIR|FROM|ADD|ENV|CMD|ENTRYPOINT)\b", body)
+    if layer:
+        return prefix + layer[1] + " layer"
+    if body.startswith("[internal] load build context"):
+        return prefix + "Loading build context"
+    if body.startswith("exporting "):
+        return prefix + "Exporting image"
+    body = re.sub(r"^\d{1,5}\.\d{1,4}\s+", "", body).strip()
+    message = re.fullmatch(
+        r"(?:[✓▲○]\s*)?(?:"
+        r"Next\.js \d{1,3}\.\d{1,3}\.\d{1,4}(?: \((?:Turbopack|webpack)\))?|"
+        r"Creating an optimized production build|Running TypeScript|Checking validity of types|"
+        r"Collecting page data|Finalizing page optimization|Collecting build traces|"
+        r"Generat(?:ing|ed) static pages(?: \(\d{1,6}/\d{1,6}\))?|"
+        r"Compiled successfully|Failed to compile|Build failed|computing gzip size|"
+        r"rendering chunks|transforming|built|vite v\d{1,2}\.\d{1,3}\.\d{1,4} building for production|"
+        r"\d{1,6} modules transformed|added \d{1,6} packages?(?:, and audited \d{1,6} packages?)?|"
+        r"found \d{1,5} vulnerabilities|Packages: \+\d{1,6}|"
+        r"Progress: resolved \d{1,6}, reused \d{1,6}, downloaded \d{1,6}, added \d{1,6}(?:, done)?|"
+        r"npm (?:ERR!|error) code (?:ERESOLVE|EACCES|ENOENT|E404|E401|EINTEGRITY|ETIMEDOUT|EUSAGE|ENOSPC)"
+        r")(?: using \d{1,3} workers?)?(?: \(\d{1,6}/\d{1,6}\))?(?: in \d{1,5}(?:\.\d{1,3})?m?s)?[. …]{0,5}", body)
+    if message:
+        return prefix + body
+    issue = re.search(r"\berror TS(\d{3,5}):", body)
+    if issue:
+        return prefix + "TypeScript error TS" + issue[1]
+    for marker in ("Module not found", "Type error", "JavaScript heap out of memory",
+                   "No space left on device", "Cannot find module", "SyntaxError"):
+        if marker in body:
+            return prefix + marker
+    return None
+
+
 def build_events(path, stop):
-    # Only structured milestones go to the dashboard. Build commands can echo secrets.
-    seen = set()
+    previous = None
     with path.open(errors="replace") as stream:
-        while not stop.wait(1):
-            # Heartbeats let the agent receive cancellation even during a quiet build.
-            print(json.dumps({"progress": ""}), flush=True)
+        while True:
+            finished = stop.wait(1)
+            if not finished:
+                # Keep accepting cancellation during quiet builds.
+                print(json.dumps({"progress": ""}), flush=True)
             for _ in range(4000):
                 line = stream.readline(4096)
                 if not line:
                     break
-                step = re.match(r"^#(\d{1,4}) (DONE|CACHED|ERROR)\b", line)
-                milestone = re.match(r"^VPS_STAGE (.{1,60})$", line)
-                event = "Build step " + " ".join(step.groups()) if step else None
-                if milestone and milestone[1] in ("Preparing source", "Building image", "Starting services",
-                                                   "Checking app health", "Updating HTTPS", "Rolling update"):
-                    event = milestone[1]
-                if event and event not in seen and len(seen) < 100:
-                    seen.add(event)
+                event = build_message(line)
+                if event and event != previous:
+                    previous = event
                     print(json.dumps({"progress": event}), flush=True)
+            if finished:
+                break
 
 
 def console_command(payload):
@@ -1800,6 +1909,10 @@ def execute(job, config):
     runtime = dict(os.environ)
     if env.get("homepageCheck") is True or env.get("internal") is True:
         runtime["LAUNCHPAD_HEALTH_PATH"] = "/"
+    if operation=="deploy" and env.get("workers"):
+        if "LAUNCHPAD_WORKERS" not in (ROOT / "deploy.sh").read_text():
+            return False, "Update the deployment helper before adding workers."
+        runtime["LAUNCHPAD_WORKERS"]=json.dumps(env["workers"])
     aliases = env.get("aliases", [])
     if not isinstance(aliases, list) or len(aliases) > 19 or any(
             not isinstance(host, str) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", host)
@@ -1893,6 +2006,10 @@ def execute(job, config):
                     raise ValueError("Redis already configured.")
                 runtime.update(database_connection(payload["cache"],directory,True))
             runtime.update(build_options(payload.get("build", {})))
+            if operation == "deploy" and payload.get("handoff") is True:
+                if "LAUNCHPAD_HANDOFF" not in (ROOT / "deploy.sh").read_text():
+                    return False, "Update the VPS agent before requesting a protected handoff."
+                runtime["LAUNCHPAD_HANDOFF"] = "1"
             runtime["LAUNCHPAD_CANCEL_FILE"] = str(STATE / ("cancel-" + job["id"]))
             limits = payload.get("limits", {})
             cpu, memory = limits.get("cpu", 0), limits.get("memory", 0)
@@ -1902,18 +2019,15 @@ def execute(job, config):
             archive = directory / "source.tar.gz"
             scoped_token = payload.get("githubToken")
             source_config = {"scopedToken": scoped_token} if scoped_token else ({} if payload.get("publicSource") else config)
+            print(json.dumps({"progress": "Fetching GitHub source"}), flush=True)
             commit = github_source(repo, env["branch"], source_config, archive)
             if payload.get("revision") and payload["revision"] != commit:
                 return False, "The requested Git revision was not returned."
             args = ["bash", str(ROOT / "deploy.sh"), *common, commit, email,
                     str(int(env.get("postgres") is True)), str(int(env.get("redis") is True)),
                     str(int(env.get("prisma") is True))]
-            if operation=="build-check":
-                with archive.open("rb") as source:
-                    test = subprocess.run([*args,"build-check"],stdin=source,stdout=subprocess.DEVNULL,
-                                          stderr=subprocess.DEVNULL,timeout=3600,env=runtime)
-                return test.returncode==0, ("Test build passed for "+commit+". No deployment." if test.returncode==0
-                                            else "Test build failed. Check the environment files, source and build settings.")
+            if operation == "build-check":
+                args.append("build-check")
             log = ROOT / ("job-" + job["id"] + ".log")
             with archive.open("rb") as source, log.open("wb") as output:
                 os.chmod(log, 0o600)
@@ -1925,6 +2039,9 @@ def execute(job, config):
                 finally:
                     stop.set()
                     monitor.join(2)
+            if operation == "build-check":
+                return result.returncode == 0, ("Test build passed for "+commit+". No deployment." if result.returncode == 0
+                                                else "Test build failed. Check the environment files, source and build settings.")
             if result.returncode == 87 and Path(runtime["LAUNCHPAD_CANCEL_FILE"]).exists():
                 return False, "Cancelled before activation."
             return result.returncode == 0, ("Deployed commit " + commit if result.returncode == 0 else
@@ -2062,7 +2179,7 @@ def invoke_helper(job, config):
         try:
             process.stdin.write(json.dumps(job["envelope"]))
             process.stdin.close()
-            history, response, last = [], None, 0
+            history, response, last = deque(maxlen=200), None, 0
             for line in process.stdout:
                 entry = json.loads(line)
                 if "tail" in entry:
@@ -2072,7 +2189,7 @@ def invoke_helper(job, config):
                 elif "progress" in entry:
                     if entry["progress"]:
                         history.append(time.strftime("%H:%M:%S", time.gmtime()) + " UTC  " + entry["progress"])
-                    if time.monotonic() - last >= 3:
+                    if time.monotonic() - last >= 2:
                         last = time.monotonic()
                         with contextlib.suppress(OSError, ValueError):
                             reply = post(config["url"], "/agent/progress", {"id":config["id"],"jobId":job["id"],
@@ -2136,7 +2253,7 @@ def run():
             sample = None
             with contextlib.suppress(OSError, KeyError, ValueError, IndexError, ArithmeticError):
                 sample = host_sample(previous)
-            job = post(config["url"], "/agent/poll", {**identity, "sample":sample}, config["credential"]).get("job")
+            job = post(config["url"], "/agent/poll", {**identity, "sample":sample, "handoff": True, "workers": True}, config["credential"]).get("job")
             if job:
                 try:
                     if not job.get("envelope"):

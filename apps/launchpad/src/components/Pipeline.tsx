@@ -5,7 +5,7 @@ import type {Project} from "./PlanForm";
 
 type Revision={id:string;sha:string;stage:string;app:string;source:string;date:string};
 type Report={candidates:Revision[];staging?:string};
-export function Pipeline({project,automatic}:{project:Project;automatic:boolean}){
+export function Pipeline({project,automatic,refresh}:{refresh:()=>void;project:Project;automatic:boolean}){
   const {id,plan,version}=project,base="/api/plans/"+id;
   const staging=plan.app.endsWith("-staging");
   const [data,show]=useState<Report>(),[busy,wait]=useState(false),[message,note]=useState("");
@@ -30,7 +30,7 @@ export function Pipeline({project,automatic}:{project:Project;automatic:boolean}
     wait(true);
     try{
       await request(base+"/jobs",{operation:"deploy",environment,version,promote:selected.id,sha:selected.sha,approval});
-      type("");select(undefined);note("Approved release queued. Check deployment history.");
+      type("");select(undefined);note("Approved release queued.");refresh();
     }catch(e){note((e as Error).message)}finally{wait(false)}
   }
   return <section className="px-card">

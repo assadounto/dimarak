@@ -97,8 +97,13 @@ rollback() {
   echo "Recovering the previous state for $project."
   if [[ -f $pending/previous.yml ]]; then
     install -m 0600 -- "$pending/previous.yml" "$directory/compose.restore" &&
-      mv -f -- "$directory/compose.restore" "$active" &&
+      mv -f -- "$directory/compose.restore" "$active" || return 1
+    if [[ -f $pending/handoff ]]; then
+      # Do not retire the candidate until the old upstream and route are restored.
+      compose "$active" up -d --no-deps app && health_on_port "$host_port" || return 1
+    else
       compose "$active" up -d --remove-orphans || return 1
+    fi
   elif [[ -f $active ]]; then
     compose "$active" down --remove-orphans && rm -f -- "$active" || return 1
   fi
@@ -110,6 +115,9 @@ rollback() {
   fi
   if [[ -f $pending/previous.caddy || -f $pending/proxy-touched || $route_removed == 1 ]]; then
     write_proxy_config || { echo "Rollback failed while validating or reloading the proxy." >&2; return 1; }
+  fi
+  if [[ -f $pending/handoff ]]; then
+    compose "$active" up -d --no-recreate --remove-orphans || return 1
   fi
   clear_pending || return 1
 }
@@ -298,6 +306,16 @@ fi
 
 read_replica_ports "$active"
 old_ports=("${replica_ports[@]}")
+if [[ ${LAUNCHPAD_HANDOFF:-0} == 1 ]]; then
+  [[ $operation == deploy && $proxy_kind != internal && -f $site && -f $active &&
+     ${#old_ports[@]} == 1 && ${old_ports[0]} == "$host_port" &&
+     $(sed -n '2p' "$directory/.launchpad-owner") == "$domain" &&
+     -z ${LAUNCHPAD_PRIVATE_NETWORK:-} && $prisma == 0 ]] &&
+     grep -Fq "127.0.0.1:$host_port:$app_port" "$active" &&
+     { [[ $proxy_kind != nginx ]] || [[ -s $nginx_cert/fullchain.pem && -s $nginx_cert/privkey.pem ]]; } ||
+     { echo 'VPS_STAGE Handoff unavailable'; exit 1; }
+  health_on_port "$host_port"
+fi
 if [[ $operation == scale ]]; then
   phase='replica scaling'
   [[ -f $site && ! -L $site && $(sed -n '2p' "$directory/.launchpad-owner") == "$domain" &&
@@ -395,9 +413,8 @@ if [[ -s $build_values ]]; then
 fi
 
 if [[ ! -f Dockerfile ]]; then
-  [[ -f package.json ]] || { echo "A root package.json or Dockerfile is required." >&2; exit 1; }
-  echo "Generating the default Node Dockerfile (npm or pnpm, Prisma generation when needed, optional build, app startup)."
-  cat > "$work/Dockerfile" <<'DOCKERFILE'
+  echo "Detecting framework and generating the build recipe."
+  cat > "$work/node-default" <<'DOCKERFILE'
 FROM node:22-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl \
@@ -459,14 +476,26 @@ RUN --mount=type=secret,id=launchpad_build_env \
          ./node_modules/.bin/prisma generate; \
        fi \
     && if [ -n "$DIMARAK_SCRIPT" ]; then "$manager" run "$DIMARAK_SCRIPT"; else "$manager" run --if-present build; fi
+# Next.js writes optimized images at runtime. Keep the build itself read-only.
+RUN if [ -d .next ] && [ -f .next/BUILD_ID ]; then \
+      test ! -L .next && test ! -L .next/cache \
+      && mkdir -p .next/cache && chown -R node:node .next/cache; \
+    fi
 ENV NODE_ENV=production
 USER node
+RUN if [ -f .next/BUILD_ID ]; then test -w .next/cache && test -x .next/cache; fi
 RUN node -e 'require("node:fs").accessSync("package.json", require("node:fs").constants.R_OK)'
 CMD ["sh", "-c", "manager=$(cat /usr/local/share/launchpad-package-manager) && if [ \"$manager\" = pnpm ] && node -e 'process.exit(require(\"./package.json\").scripts?.start ? 1 : 0)'; then exec node server.js; else exec \"$manager\" start; fi"]
 DOCKERFILE
+  # Parse manifests with the unprivileged build account, never as root.
+  generator=$(cat <<'BUILDER'
+# __LAUNCHPAD_AUTOMATIC_BUILD__
+BUILDER
+)
+  runuser -u "$build_user" -- python3 -I -B -c "$generator" < "$work/node-default" > "$work/Dockerfile"
   # Dockerfile-specific ignore rules apply even when the project supplies .dockerignore.
   if [[ -f .dockerignore ]]; then cp -- .dockerignore "$work/Dockerfile.dockerignore"; fi
-  printf '%s\n' '' 'node_modules' '**/node_modules' '.git' '**/.git' \
+  printf '%s\n' '' 'node_modules' '**/node_modules' '.git' '**/.git' '.venv' '**/.venv' '.ssh' '**/.ssh' '.npmrc' '**/.npmrc' '*.pem' '**/*.pem' \
     '.env' '.env.*' '**/.env' '**/.env.*' >> "$work/Dockerfile.dockerignore"
   build_options+=(--build-arg "DIMARAK_SCRIPT=${LAUNCHPAD_BUILD_SCRIPT:-}")
   DOCKER_BUILDKIT=1 docker build "${build_options[@]}" -f "$work/Dockerfile" -t "$image" .
@@ -557,6 +586,35 @@ if [[ -n $proxy_network ]]; then
           - $project
 COMPOSE
 fi
+# Only generated Compose settings are used. Worker commands are container argv.
+if [[ -n ${LAUNCHPAD_WORKERS:-} ]]; then
+  python3 -I -B - "$work/compose.yml" <<'WORKERS'
+import json, os, re, sys
+from pathlib import Path
+file=Path(sys.argv[1])
+workers=json.loads(os.environ["LAUNCHPAD_WORKERS"])
+if not isinstance(workers,list) or len(workers)>6:
+    sys.exit("Invalid process count")
+base=file.read_text().split("  app:\n",1)[1]
+base=re.sub(r"    ports:\n      - [^\n]+\n","",base)
+base=base.split("      proxy:\n")[0]
+base=re.sub(r"        aliases: .*\n","",base)
+base=re.sub(r"        aliases:\n          - .*\n","",base)
+names=set()
+with file.open("a") as target:
+    for item in workers:
+        name,cmd,minutes=item["name"],item["command"],item["minutes"]
+        if (not re.fullmatch("[a-z][a-z0-9-]{0,23}",name) or name in names or len(cmd)>300 or
+            not re.fullmatch("[A-Za-z0-9_./:@=,+-]+(?: +[A-Za-z0-9_./:@=,+-]+)*",cmd) or
+            type(minutes)!=int or not 0<=minutes<=43200):
+            sys.exit("Invalid worker settings")
+        names.add(name)
+        args=cmd.split()
+        if minutes:
+            args=["/bin/sh","-c",'while :; do "$$@" || echo "Scheduled run failed" >&2; sleep %d; done'%(minutes*60),"schedule",*args]
+        target.write("  job-"+name+":\n"+base+"    entrypoint: "+json.dumps(args)+"\n    command: []\n")
+WORKERS
+fi
 append_services >> "$work/compose.yml"
 if [[ -n $proxy_network || -n $db_name || -n $cache_name || -n $private_net ]]; then
   printf 'networks:\n' >> "$work/compose.yml"
@@ -620,7 +678,9 @@ fi
 startup_started=$(date -u +%FT%T.%NZ)
 echo 'VPS_STAGE Checking app health'
 phase='application startup and health check'
-if (( ${#replica_ports[@]} > 1 )) && [[ -f $pending/previous.caddy &&
+if [[ ${LAUNCHPAD_HANDOFF:-0} == 1 ]]; then
+  protected_handoff
+elif (( ${#replica_ports[@]} > 1 )) && [[ -f $pending/previous.caddy &&
     $(sed -n '2p' "$pending/previous.owner") == "$domain" &&
     "${old_ports[*]}" == "${replica_ports[*]}" ]] &&
     grep -Fxq "$(printf '      - "127.0.0.1:%s:%s"' "$host_port" "$app_port")" "$pending/previous.yml" &&
@@ -643,6 +703,14 @@ else
   for port in "${replica_ports[@]}"; do health_on_port "$port"; done
 fi
 
+if [[ -n ${LAUNCHPAD_WORKERS:-} ]]; then
+  mapfile -t jobs < <(sed -n 's/^  \(job-[a-z0-9-]*\):$/\1/p' "$active")
+  (( ${#jobs[@]} > 0 ))
+  compose "$active" up -d --no-deps "${jobs[@]}"
+  for job in "${jobs[@]}"; do
+    [[ -n $(compose "$active" ps --status running -q "$job") ]] || exit 1
+  done
+fi
 if [[ $proxy_kind != internal ]]; then
 echo 'VPS_STAGE Updating HTTPS'
 phase='proxy routing and TLS'

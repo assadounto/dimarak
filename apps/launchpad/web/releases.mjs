@@ -1,13 +1,4 @@
-export function buildProfile(files,pkg={}) {
-  if(files.includes('Dockerfile'))return {framework:'Docker',build:'docker build',start:'Image entrypoint'};
-  if(!files.includes('package.json'))throw new Error('A root package.json or Dockerfile is required.');
-  const deps={...pkg.devDependencies,...pkg.dependencies};
-  const manager=pkg.packageManager?.split('@')[0]||(files.includes('pnpm-lock.yaml')?'pnpm':'npm');
-  const framework=Object.entries({next:'Next.js',nuxt:'Nuxt',astro:'Astro',vite:'Vite','@nestjs/core':'NestJS',express:'Express',fastify:'Fastify'}).find(([k])=>deps[k])?.[1]||'Node.js';
-  return {framework,build:pkg.scripts?.build?manager+' run build':'No build script',
-    start:pkg.scripts?.start?manager+' start':files.includes('server.js')?'node server.js':'Missing start script',
-    warning:['npm','pnpm'].includes(manager)?'':'Provide a Dockerfile for '+manager};
-}
+export {buildProfile} from './profiles.mjs';
 export function rollbackCommit(jobs,id,plan,name){
   const prior=jobs.find(j=>j.id===id&&j.operation==='deploy'&&j.status==='succeeded'&&j.environment===name&&
     j.repository===plan.repository&&j.app===plan.app);

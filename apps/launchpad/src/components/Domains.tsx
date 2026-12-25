@@ -24,11 +24,31 @@ export function useHostname(project:Project,target:Env,enabled:boolean,release?:
   const key=[identity,tick,release].join("/");
   useEffect(()=>{
     if(!enabled)return;
-    let alive=true;
-    request<Result>("/api/plans/"+project.id+"/domains",{environment:target.name,domain:target.domain})
-      .then(data=>{if(alive&&data.domain===target.domain)set({key,identity,data});})
-      .catch(err=>{if(alive)set(old=>({key,identity,data:old?.identity===identity?old.data:undefined,error:err.message}));});
-    return ()=>{alive=false;};
+    let alive=true,loading=false,attempts=0;
+    let timer:ReturnType<typeof setTimeout>;
+    async function check(){
+      if(!alive||loading||document.hidden)return;
+      clearTimeout(timer);
+      loading=true;
+      let healthy=false;
+      try{
+        const data=await request<Result>("/api/plans/"+project.id+"/domains",{environment:target.name,domain:target.domain});
+        if(!alive||data.domain!==target.domain)return;
+        healthy=data.ready&&!!data.expires&&Date.parse(data.expires)>Date.now();
+        set({key,identity,data:{...data,expires:healthy?data.expires:null}});
+      }catch(err){
+        if(alive)set(old=>({key,identity,data:old?.identity===identity?old.data:undefined,error:(err as Error).message}));
+      }finally{
+        loading=false;
+        if(alive){
+          attempts=healthy?0:attempts+1;
+          timer=setTimeout(check,healthy?300000:attempts<=12?8000:attempts<=30?20000:60000);
+        }
+      }
+    }
+    void check();
+    document.addEventListener("visibilitychange",check);
+    return ()=>{alive=false;clearTimeout(timer);document.removeEventListener("visibilitychange",check)};
   },[enabled,key,project.id,target.domain,target.name]);
   const current=entry?.key===key?entry:undefined;
   return {data:enabled&&entry?.identity===identity?entry.data:undefined,error:current?.error,checking:enabled&&!current,recheck:()=>bump(n=>n+1)};
@@ -63,12 +83,12 @@ function StatusRows({data,name,vps,checking,error,preview=false}:{data?:Result;n
       return <div className="dns-step" key={title}><strong><Icon size={16}/>{title}</strong>
         <span className={ok?"confirmed":""}><State size={15}/><span title={text}>{data?text:checking?"Checking…":"Unavailable"}</span></span></div>
     })}
-    <small role="status">{checking?data?"Refreshing · Previous results shown":"Checking DNS…":error?"Check failed · Retry to update":data?.checkedAt?"Last checked "+new Date(data.checkedAt).toLocaleTimeString():""}</small>
+    <small role="status">{checking?data?"Refreshing · Previous results shown":"Checking DNS…":error?"Check failed · Retrying automatically":data?.checkedAt?"Last checked "+new Date(data.checkedAt).toLocaleTimeString():""}</small>
   </div>
 }
 
 type Props={project:Project;target:Env;owner:boolean;platformOwner:boolean;refreshProject:()=>Promise<void>;
-  check:ReturnType<typeof useHostname>;liveDomain?:string;deployHref:string;job?:{id:string;status:string;result?:string}};
+  onQueued?:(job:string)=>void;check:ReturnType<typeof useHostname>;liveDomain?:string;deployHref:string;job?:{id:string;status:string;result?:string}};
 
 function Host({project,target,owner,check,liveDomain,name,busy,apply}:Props&{
   name:string;busy:boolean;apply:(action:string,name:string)=>void}){
@@ -104,7 +124,7 @@ function Host({project,target,owner,check,liveDomain,name,busy,apply}:Props&{
 }
 
 export function Domains(props:Props){
-  const {project,target,owner,platformOwner,refreshProject,job,deployHref}=props;
+  const {project,target,owner,platformOwner,job,deployHref}=props;
   const {plan,id,version}=project;
   const internal=target.domain.endsWith(".internal.invalid");
   const canManage=platformOwner&&plan.vps==="187.7.23.201";
@@ -124,13 +144,29 @@ export function Domains(props:Props){
   const pending=job?.status==="queued"||job?.status==="running"||!!queued&&queued!==job?.id;
   const busy=saving||pending;
   const ready=preview?.domain===next&&preview.ready;
-  useEffect(()=>{if(queued===job?.id&&job.status==="succeeded")void refreshProject()},[queued,job?.id,job?.status]);
+  useEffect(()=>{
+    if(!editing||busy||!preview||preview.domain!==next||ready)return;
+    let alive=true;
+    let timer:ReturnType<typeof setTimeout>;
+    async function verify(){
+      if(!alive)return;
+      if(!document.hidden){
+        try{
+          const data=await request<Result>("/api/plans/"+id+"/domains",{environment:target.name,domain:next,action:"preview",version,redirect,rules});
+          if(alive){setPreview(data);fail("")}
+        }catch(e){if(alive)fail((e as Error).message)}
+      }
+      if(alive)timer=setTimeout(verify,15000);
+    }
+    timer=setTimeout(verify,15000);
+    return ()=>{alive=false;clearTimeout(timer)};
+  },[editing,busy,preview?.domain,next,ready,id,target.name,version,redirect,rules]);
   async function apply(action:string,domain:string){
     fail("");wait(true);actionSet(action);
     try{
       const result=await request<Result&{id:string}>("/api/plans/"+id+"/domains",{environment:target.name,domain,action,version,redirect,rules});
       if(action==="preview"||action==="dns")setPreview(result);
-      else {setQueued(result.id);edit(false);}
+      else {setQueued(result.id);props.onQueued?.(result.id);edit(false);}
     }catch(e){fail((e as Error).message);if(action==="add")setPreview(undefined);}
     finally{wait(false);}
   }
@@ -154,7 +190,7 @@ export function Domains(props:Props){
           <label>Hostname<input placeholder="shop.example.com" required maxLength={253} value={custom} onChange={e=>setCustom(e.target.value)}/></label>}
         <div className="dns-preview" tabIndex={0} aria-label="DNS verification results">
           {preview?.domain===next?<><StatusRows name={next} vps={plan.vps} data={preview} preview checking={saving&&actionName==="preview"} error={problem}/>
-            <p>{ready?"Ready to connect. HTTPS will be requested automatically.":"DNS changes can take time. Check the records below and verify again."}</p>
+            <p>{ready?"Ready to connect. HTTPS will be requested automatically.":"DNS changes can take time. We’ll recheck these records automatically."}</p>
             {!ready&&preview.provider&&<button className="button secondary" disabled={busy} type="button" onClick={()=>{if(confirm("Create the missing records shown below in Cloudflare for "+next+"?"))void apply("dns",next)}}>Create missing records in Cloudflare</button>}
             <Records data={preview}/></>:<div className="dns-placeholder">
             {saving?<RefreshCw className="dns-spin" size={22}/>:<Globe2 size={22}/>}

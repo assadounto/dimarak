@@ -12,7 +12,7 @@ if sys.platform == "win32":
 spec=importlib.util.spec_from_file_location('agent', Path(__file__).parents[1]/"server/vps-agent.py")
 agent=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
-for key in ("postgres","mysql","redis","mongo","n8n","wordpress"):
+for key in ("postgres","mysql","redis","mongo","n8n","wordpress","pocketbase","directus"):
     data=agent.template_config(key,14500,"test-password")
     primary=data["services"]["main"]
     assert primary["ports"][0].startswith("127.0.0.1:14500:")
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as folder:
     with patch("builtins.print") as output:
         agent.build_events(path,stop)
         assert output.call_count==3 and "private-value" not in str(output.call_args_list)
-print("6 marketplace templates, host samples and filtered build logs passed")
+print("8 marketplace templates, host samples and filtered build logs passed")
 
 assert agent.env_records([["A","value"],["B",""]]) == "A:dmFsdWU=\nB=\n"
 assert agent.build_options({"root":"apps/ui","script":"build:prod"})["LAUNCHPAD_SOURCE_ROOT"] == "apps/ui"

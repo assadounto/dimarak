@@ -99,6 +99,28 @@ async function accountCall(operation, data) {
   if (!response.ok) throw new Error('Dimarak Accounts temporarily unavailable.');
   return response.json();
 }
+// Commit the notice with the job, then deliver outside the agent request.
+let delivering=false;
+async function deliverDeployments(){
+  if(delivering)return;
+  delivering=true;
+  try{
+    const rows=db.prepare(`SELECT n.job,n.attempts,j.workspace_id,j.plan_id,j.status,
+      json_extract(j.payload,'$.app') AS app,json_extract(j.payload,'$.environment.name') AS environment
+      FROM deployment_notifications n JOIN agent_jobs j ON j.id=n.job WHERE n.retry<=? ORDER BY n.retry LIMIT 10`).all(Date.now());
+    for(const row of rows){
+      try{
+        const result=await accountCall('deployment',{workspace:row.workspace_id,plan:row.plan_id,job:row.job,
+          status:row.status,app:row.app,environment:row.environment});
+        if(result?.accepted){db.prepare('DELETE FROM deployment_notifications WHERE job=?').run(row.job);continue}
+      }catch{/* Retry after Accounts recovers. */}
+      db.prepare('UPDATE deployment_notifications SET retry=?,attempts=attempts+1 WHERE job=?')
+        .run(Date.now()+Math.min(3600000,15000*2**row.attempts),row.job);
+    }
+  }finally{delivering=false}
+}
+const noticeTimer=setInterval(()=>deliverDeployments().catch(()=>console.error('Deployment alerts delayed')),10000);
+noticeTimer.unref();
 async function access(req) {
   const key = sessionKey(req);
   const session = sessions.get(key);
@@ -225,6 +247,14 @@ const server = createServer(async (req, res) => {
       if (path === '/agent/poll') {
         agents.sample(agent,input.sample);
         const job = agents.poll(agent);
+        if(job?.operation==="deploy"&&job.payload.environment?.workers?.length&&input.workers!==true){
+          agents.finish(agent,job.id,false,"Update the VPS agent to deploy background processes.");
+          return json(res,200,{job:null});
+        }
+        if(job?.payload.handoff&&input.handoff!==true){
+          agents.finish(agent,job.id,false,'Update the VPS agent before requesting a protected handoff.');
+          return json(res,200,{job:null});
+        }
         if(job?.operation==='stack-release'){
           try{await stackGit.prepare(agent.workspace_id,job);}
           catch{agents.finish(agent,job.id,false,'Repository access or revision changed. Refresh the project.');return json(res,200,{job:null});}
@@ -244,11 +274,12 @@ const server = createServer(async (req, res) => {
         return json(res, 200, { job });
       }
       if(path==='/agent/progress'&&typeof input.progress==='string'){
-        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND (operation='deploy' OR (operation='logs' AND json_extract(payload,'$.follow')=1))").run(input.progress.slice(-12000),input.jobId,agent.id);
+        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND (operation IN ('deploy','build-check') OR (operation='logs' AND json_extract(payload,'$.follow')=1))").run(input.progress.slice(-12000),input.jobId,agent.id);
         return json(res,changed.changes?200:409,{accepted:!!changed.changes,cancel:!!db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND agent_id=? AND json_extract(payload,'$.cancel')=1").get(input.jobId,agent.id)});
       }
       if (path === '/agent/finish') {
         const accepted = agents.finish(agent, input.jobId, input.success, input.result);
+        if(accepted)void deliverDeployments().catch(()=>console.error('Deployment alerts delayed'));
         return json(res, accepted ? 200 : 409, { accepted });
       }
       return json(res, 404, { error: 'Not found.' });
@@ -359,6 +390,15 @@ const server = createServer(async (req, res) => {
       if (workspace.role !== 'owner') return json(res, 403, { error: 'Only owners may manage GitHub access.' });
       try { return json(res, 200, { installations: await github.repositoryManagers(workspace.workspaceId) }); }
       catch (error) { return json(res, 400, { error: error.message }); }
+    }
+    if(path==='/api/github/profile'&&req.method==='POST'){
+      if(workspace.role!=='owner')return json(res,403,{error:'Owner required.'});
+      try{
+        const {repository,branch}=await readBody(req);
+        if(typeof repository!=='string'||typeof branch!=='string'||!branch||branch.length>200)throw Error('Choose a repository and branch.');
+        const {files,pkg,sha,python}=await github.source(workspace.workspaceId,repository,branch,true);
+        return json(res,200,{...buildProfile(files,pkg,python),sha});
+      }catch(e){return json(res,400,{error:e.message})}
     }
     if (path === '/api/github/branches' && req.method === 'GET') {
       try {
@@ -564,8 +604,8 @@ const server = createServer(async (req, res) => {
           return json(res,200,result);
         }
         if(action==='inspect'){
-          const {files,pkg,sha}=await github.source(wid,plan.repository,target.branch,true,policy.read(row.id,environment).root);
-          const profile=buildProfile(files,pkg),script=policy.read(row.id,environment).script;
+          const {files,pkg,sha,python}=await github.source(wid,plan.repository,target.branch,true,policy.read(row.id,environment).root);
+          const profile=buildProfile(files,pkg,python),script=policy.read(row.id,environment).script;
           if(script)profile.build=files.includes('Dockerfile')?'Clear the script override for Docker':pkg.scripts?.[script]?'Run '+script:'Missing script '+script;
           return json(res,200,{...profile,sha});
         }
@@ -646,7 +686,7 @@ const server = createServer(async (req, res) => {
       const row = getPlan(workspace.workspaceId, jobMatch[1]);
       if (!row) return json(res, 404, { error: 'Project not found.' });
       if (req.method === 'GET') {
-        const jobs = agents.jobs(workspace.workspaceId, row.id);
+        const jobs = agents.jobs(workspace.workspaceId, row.id,new URL(req.url,origin).searchParams.get('deployment')||'');
         const address = JSON.parse(row.config).vps;
         const agent = agents.list(workspace.workspaceId).find(item=>item.address===address);
         return json(res, 200, { agent: agent ? {lastSeen:agent.lastSeen,pending:agent.pending} : null, jobs: workspace.role === 'owner' ? jobs : jobs.map(job => ({ ...job, result: '' })) });

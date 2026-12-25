@@ -1,3 +1,4 @@
+import {Preflight} from "./Preflight";
 import {ImportEnv} from "./ImportEnv";
 import {Pause,Play,RotateCw,Square} from "lucide-react";
 import {ProjectDatabases} from "./ProjectDatabases";
@@ -13,10 +14,10 @@ const date=(value?:string)=>value?new Date(value).toLocaleString(undefined,{mont
 const commit=(job?:Job)=>job?.result?.match(/^Deployed commit ([a-f0-9]{40})/i)?.[1];
 const title=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
 function Badge({value}:{value:string}){
-  const tone=["Online","succeeded","Ready"].includes(value)?"positive":value==="failed"?"negative":"";
+  const tone=["Online","succeeded","Ready","Deployed","HTTPS verified"].includes(value)?"positive":value==="failed"?"negative":"";
   return <span className={"px-tag "+tone}><i/>{title(value)}</span>;
 }
-function History({rows,owner,restore}:{rows?:Job[];owner:boolean;restore?:(j:Job)=>void}){
+function History({rows,owner,restore,base}:{base?:string;rows?:Job[];owner:boolean;restore?:(j:Job)=>void}){
   if(!rows)return <p>Loading activity…</p>;
   if(!rows.length)return <p>No activity yet for this environment.</p>;
   return <div className="px-history">{rows.map(job=>
@@ -28,6 +29,7 @@ function History({rows,owner,restore}:{rows?:Job[];owner:boolean;restore?:(j:Job
         <Badge value={job.status}/><time dateTime={job.created_at}>{date(job.created_at)}</time><ChevronRight size={15}/>
       </summary>
       <div className="px-expanded"><p>{title(job.environment)} · {job.domain||"Internal only"} · {job.id.slice(0,8)}</p>
+        {base&&<a className="px-link" href={base+"/"+job.id}>View deployment <ChevronRight size={14}/></a>}
         {owner&&<pre>{job.result||(["queued","running"].includes(job.status)?"Waiting for the VPS agent…":"No output recorded.")}</pre>}
         {restore&&commit(job)&&job.status==="succeeded"&&<button className="button secondary" onClick={()=>restore(job)}>Roll back to {commit(job)?.slice(0,7)}</button>}
       </div>
@@ -38,31 +40,15 @@ import { serverState, type Agent } from "./Servers";
 import { useState, useEffect, useRef } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
-export function BuildMonitor({status,result}:{status:string;result?:string}){
-  const log=useRef<HTMLPreElement>(null);
-  const follow=useRef(true);
-  useEffect(()=>{
-    const el=log.current;
-    if(el&&follow.current)el.scrollTop=el.scrollHeight;
-  },[result,status]);
-  const step=status==="queued"?0:status==="running"?1:2;
-  return <div className="build-monitor">
-    <div className="px-bar"><strong>Deployment log</strong><small role="status">{status}</small></div>
-    <div className="build-track" data-state={status} aria-hidden="true">
-      {["Queued","Running","Finished"].map((label,i)=><span key={label} className={i<=step?"reached":""}>{label}</span>)}
-    </div>
-    <pre ref={log} tabIndex={0} aria-label="Latest deployment output" onScroll={e=>{
-      const el=e.currentTarget;
-      follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<24;
-    }}>{result||(step===0?"Waiting for a runner…":step===1?"Waiting for output…":"No output recorded.")}</pre>
-  </div>
-}
+import {BuildMonitor,progressStage} from "./BuildMonitor";
+export {BuildMonitor};
 
 type Job = {
   id: string;
-  cancelling?:boolean;operation: string;trigger?:string;
+  revision?:string;handoff?:boolean;cancelling?:boolean;operation: string;trigger?:string;
   environment: string;
   status: string;
+  started_at?:string;
   created_at: string;
   result?: string; branch?:string; domain?:string; app?:string; repository?:string; hostPort?:number; appPort?:number; finished_at?:string;
 };
@@ -91,14 +77,14 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 export function ProjectPage({
-  tab,platformOwner,refreshProject,agent,plans,
+  deployment,tab,platformOwner,refreshProject,agent,plans,
   project,
   owner,
   connect,
   edit,
   remove,
 }: {
-  plans?:Project[];
+  deployment?:string;plans?:Project[];
   agent?:import("./Servers").Agent; tab?:string; platformOwner:boolean; refreshProject:()=>Promise<void>;
   project: Project;
   owner: boolean;
@@ -118,35 +104,62 @@ export function ProjectPage({
     [busy, wait] = useState(false),
     [notice, notify] = useState(""),
     [revision, refresh] = useState(0);
-  const target = plan.environments.find(env => env.name===environment) ?? plan.environments[0];
+  const [review,inspect]=useState(false);
+  const pinned=deployment?jobs?.find(j=>j.id===deployment&&j.operation==="deploy"):undefined;
+  const target = plan.environments.find(env => env.name===(pinned?.environment||environment)) ?? plan.environments[0];
   const internal = target.domain.endsWith(".internal.invalid");
   const destination = internal ? "127.0.0.1:"+target.hostPort : target.domain;
   const deploying = jobs?.some(job=>job.operation==="deploy" && ["queued","running"].includes(job.status));
-  const server = deploying && status==="Offline" ? "Deployment in progress" : status;
+  const server=status;
+  const fastPoll=review||deploying||jobs?.some(j=>["routes","build-check"].includes(j.operation)&&["queued","running"].includes(j.status));
+  const routing=useRef(new Set<string>());
+  const [seen,setSeen]=useState<string>(),[syncError,sync]=useState("");
+  const pending=jobs?.find(j=>j.operation==="deploy"&&["running","queued"].includes(j.status));
+  const pendingStage=progressStage(pending?.result);
+  const focusRun=(showRun=true)=>{
+    refresh(n=>n+1);
+    if(showRun)document.querySelector(".project-page .px-head")?.scrollIntoView({block:"center"});
+  };
   const url = "/api/plans/" + id + "/jobs";
+  const statusUrl=deployment?url+"?deployment="+encodeURIComponent(deployment):url;
   useEffect(() => {
     let alive = true;
+    let timer:ReturnType<typeof setTimeout>,loading=false;
     async function poll() {
+      if(!alive||loading||document.hidden)return;
+      clearTimeout(timer);
+      loading=true;
       try {
-        const result = await request<{ jobs: Job[]; agent: Pick<Agent,"lastSeen"|"pending"> | null }>(url);
+        const result = await request<{ jobs: Job[]; agent: Pick<Agent,"lastSeen"|"pending"> | null }>(statusUrl);
         if (alive) {
+          sync("");
+          setSeen(result.agent?.lastSeen||undefined);
           setJobs(result.jobs);
+          for(const job of result.jobs){
+            if(job.operation!=="routes")continue;
+            if(["queued","running"].includes(job.status))routing.current.add(job.id);
+            else if(routing.current.delete(job.id)&&job.status==="succeeded")void refreshProject();
+          }
           setStatus(result.agent ? serverState(result.agent) : "Not connected");
           if (!result.jobs.some(job=>job.status==="running" || job.status==="queued"))
             notify(value=>value==="Operation queued for the VPS agent." ? "" : value);
         }
       } catch (e) {
-        if (alive) notify((e as Error).message);
+        if(alive)sync((e as Error).message||"Connection interrupted");
+      }finally{
+        loading=false;
+        if(alive)timer=setTimeout(poll,following||fastPoll?1500:5000);
       }
     }
     void poll();
-    const timer = setInterval(poll, following||deploying?1500:5000);
+    document.addEventListener("visibilitychange",poll);
     return () => {
       alive = false;
-      clearInterval(timer);
+      document.removeEventListener("visibilitychange",poll);
+      clearTimeout(timer);
     };
-  }, [url, revision, following, deploying]);
-  useEffect(()=>{follow(false);search("")},[environment,tab]);
+  }, [statusUrl, revision, following, fastPoll, refreshProject]);
+  useEffect(()=>{follow(false);search("");inspect(false)},[environment,tab,deployment]);
   useEffect(()=>{
     if(!owner||!following||tab!=="logs")return;
     let active=true;
@@ -170,7 +183,7 @@ export function ProjectPage({
     try{await request(url,{operation:"cancel",jobId:job.id});refresh(n=>n+1)}
     catch(e){notify((e as Error).message)}finally{wait(false)}
   }
-  async function queue(operation: Operation, fields?: FormData, rollback?:Job) {
+  async function queue(operation: Operation, fields?: FormData, rollback?:Job,handoff=false) {
     if (
       operation === "deploy" &&
       !confirm(
@@ -192,11 +205,11 @@ export function ProjectPage({
     wait(true);
     notify("");
     try {
-      await request(url, { operation:operation==="env-set"&&fields?.get("scope")==="build"?"build-env-set":operation, environment:target.name,rollback:rollback?.id, ...input });
+      const queued=await request<{id:string}>(url, { handoff,operation:operation==="env-set"&&fields?.get("scope")==="build"?"build-env-set":operation, environment:target.name,rollback:rollback?.id, ...input });
       refresh((n) => n + 1);
       notify("Operation queued for the VPS agent.");
       select(undefined);
-      if(operation==="deploy")location.hash="#projects/"+id+"/deployments";
+      if(operation==="deploy"){inspect(false);location.hash="#projects/"+id+"/deployments/"+queued.id;}
     } catch (e) {
       notify((e as Error).message);
     } finally {
@@ -208,14 +221,18 @@ export function ProjectPage({
   const path=(key:string)=>root+(key==="overview"?"":"/"+key);
   const current=jobs?.filter(j=>j.environment===target.name);
   const releases=current?.filter(j=>j.operation==="deploy");
-  const last=releases?.[0],live=releases?.find(j=>j.status==="succeeded");
+  const last=deployment?pinned:(pending?.environment===target.name?pending:releases?.[0]),live=releases?.find(j=>j.status==="succeeded");
   const active=!!live && (target.routed||live.domain===(internal?"":target.domain)) && live.app===plan.app &&
     live.repository===plan.repository && live.branch===target.branch && live.hostPort===target.hostPort && live.appPort===plan.appPort;
   const hash=commit(live);
   const lifecycle=current?.find(j=>j.operation.startsWith("project-")||j.operation==="preview-cleanup");
   const paused=current?.find(j=>j.status==="succeeded"&&(j.operation.startsWith("project-")||["deploy","scale","preview-cleanup"].includes(j.operation)))?.operation;
-  const state=paused==="project-stop"?"Paused":paused==="preview-cleanup"?"Preview closed":last?.status==="succeeded"?(active?"Ready":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
+  const state=paused==="project-stop"?"Paused":paused==="preview-cleanup"?"Preview closed":last?.status==="succeeded"?(active?"Deployed":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
   const host=useHostname(project,target,owner&&!internal,live?.id);
+  const httpsReady=!!host.data?.expires&&!host.error&&!host.checking&&host.data.ready;
+  const routeInstalled=target.routed||live?.domain===target.domain;
+  const updatingRoute=pending?.environment===target.name&&pendingStage.index===5;
+  const certificate=host.error?"Check unavailable":host.checking?"Checking certificate":!host.data?.ready?"Waiting for DNS":updatingRoute?"Updating HTTPS":!routeInstalled?pending?.environment===target.name?"Waiting for routing":"Awaiting deployment":httpsReady?"HTTPS verified":"Certificate pending";
   const repo="https://github.com/"+plan.repository;
   const form=kind&&(
               <form
@@ -267,11 +284,11 @@ export function ProjectPage({
                 </div>
               </form>
   );
-  const open=!internal&&(target.routed||live?.domain===target.domain) && (!owner||host.data?.expires);
+  const open=!internal&&(target.routed||live?.domain===target.domain) && (!owner||httpsReady);
   const deployButton=owner && (server==="Not connected"||server==="Enrollment expired"?
       <button className="button primary" onClick={connect}>Connect VPS</button>:
-      <button className="button primary" disabled={busy||server!=="Online"||deploying||!jobs}
-        onClick={()=>queue("deploy")}><ArrowUp size={16}/>{deploying?"Deploying…":active?"Redeploy":"Deploy"}</button>);
+      <button className="button primary" disabled={busy||server!=="Online"||deploying||!jobs||!!syncError}
+        onClick={()=>inspect(true)}><ArrowUp size={16}/>{deploying?"Deploying…":active?"Redeploy":"Deploy"}</button>);
   const activity=(rows?:Job[])=><History rows={rows} owner={owner}/>;
   const tools=(list:Operation[])=>owner && <div className="px-row">{list.map(op=>
     <button className="button secondary" key={op} disabled={busy||server!=="Online"} onClick={()=>queue(op)}>{operations[op]}</button>)}</div>;
@@ -281,7 +298,7 @@ export function ProjectPage({
       <div className="px-identity"><span className="px-mark"><Box size={27}/></span><div><h1>{plan.app}</h1>
         <a href={repo} target="_blank" rel="noreferrer"><FolderGit2 size={15}/>{plan.repository}<ArrowUpRight size={13}/></a></div></div>
       <div className="px-row">
-        <select aria-label="Project environment" value={target.name} disabled={busy} onChange={e=>{select(undefined);setEnvironment(e.target.value as typeof environment);}}>
+        <select aria-label="Project environment" value={target.name} disabled={busy} onChange={e=>{select(undefined);setEnvironment(e.target.value as typeof environment);if(deployment)location.hash=path("deployments");}}>
           {plan.environments.map(e=><option key={e.name} value={e.name}>{e.name==="development"?"Staging / development":title(e.name)}</option>)}
         </select>
         {open&&<a className="button secondary" href={"https://"+target.domain} target="_blank" rel="noreferrer">Visit site <ArrowUpRight size={16}/></a>}
@@ -290,6 +307,15 @@ export function ProjectPage({
     </header>
     <nav className="px-nav" aria-label="Project sections">{tabs.map(([key,label,Icon])=>
       <a key={key} href={path(key)} aria-current={section===key?"page":undefined}><Icon size={16}/>{label}</a>)}</nav>
+    {review&&owner&&<Preflight key={target.name+project.version} project={project} target={target} jobs={current||[]}
+      ready={internal||!!host.data?.ready&&!host.error&&!host.checking} eligible={active&&!internal&&!target.prisma&&paused!=="project-stop"}
+      disabled={!!syncError||busy||server!=="Online"||!!deploying} close={()=>inspect(false)} deploy={handoff=>queue("deploy",undefined,undefined,handoff)}/>}
+    {syncError&&<div className="notice" role="alert">Refresh failed · {syncError}. Retrying automatically. <button className="px-link" onClick={()=>refresh(n=>n+1)}>Refresh now</button></div>}
+    {pending&&(section!=="deployments"||pending.environment!==target.name||deployment&&pending.id!==deployment)&&<a className="run-banner" href={path("deployments")+"/"+pending.id} onClick={()=>{
+      const env=plan.environments.find(e=>e.name===pending.environment);
+      if(env)setEnvironment(env.name);
+    }}><Activity size={16}/><strong>{title(pending.environment)} · {pending.cancelling?"Cancelling":pending.status==="queued"?"Queued":pendingStage.index?pendingStage.label:"Running"}</strong>
+      <span>View deployment <ChevronRight size={15}/></span></a>}
     {notice&&<div className="notice" role="status">{notice}</div>}
     {server==="Offline"&&<p role="status">The VPS agent is offline. Deployment will be available when it reconnects.</p>}
     {section==="overview"&&<div className="px-grid">
@@ -323,28 +349,47 @@ export function ProjectPage({
         <aside className="px-card"><h2><Globe2 size={18}/>Domain</h2>
           <strong>{destination}</strong>
           {owner&&!internal&&<div className="px-row"><Badge value={host.checking?"Checking":host.error?"Unavailable":host.data?.ready?"DNS verified":"DNS pending"}/>
-            <Badge value={host.data?.expires?"HTTPS valid":"HTTPS pending"}/></div>}
+            <Badge value={certificate}/></div>}
           {internal&&<p>Private on this VPS. Choose a hostname to publish.</p>}
           <a className="px-link" href={path("domains")}>Domain settings <ChevronRight size={15}/></a>
         </aside>
       </div>
     </div>}
-    {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} check={host} liveDomain={target.routed?target.domain:live?.domain} job={current?.find(j=>j.operation==="routes")} deployHref={path("deployments")}/>}
+    {section==="domains"&&<Domains key={target.name+project.version} {...{project,target,owner,platformOwner,refreshProject}} onQueued={job=>{routing.current.add(job);refresh(n=>n+1)}} check={host} liveDomain={target.routed?target.domain:live?.domain} job={current?.find(j=>j.operation==="routes")} deployHref={path("deployments")}/>}
     {section==="deployments"&&<div className="px-grid"><div className="px-stack"><section className="px-card">
-      <div className="px-bar"><h2>Deployments</h2><Badge value={state}/></div>
-      {!!releases?.length&&<p>{releases.filter(j=>j.status==="succeeded").length} successful · {releases.filter(j=>j.status==="failed").length} failed · {releases.length} recent deployments</p>}
-      {last&&<BuildMonitor key={last.id} status={last.status} result={last.result}/>}
+      {deployment&&<a className="px-link" href={path("deployments")}>← Latest deployment</a>}
+      <div className="px-bar"><h2>{deployment?"Deployment #"+deployment.slice(0,8):"Latest deployment"}</h2><button className="button secondary" onClick={()=>refresh(n=>n+1)}><RefreshCw size={14}/>Refresh</button></div>
+      {!last&&<p>{!jobs?"Checking deployments…":deployment?"This deployment could not be found in this project.":owner?"Deploy the selected branch to start tracking this environment.":"No deployments for this environment yet."}</p>}
+      {last&&<div className="px-bar">
+        <div><strong>{last.domain||"Internal only"}</strong><small>{date(last.created_at)} · {last.handoff?"Protected handoff":"Deployment"}</small></div>
+        {(commit(last)||last.revision)&&<a className="px-link" href={"https://github.com/"+last.repository+"/commit/"+(commit(last)||last.revision)} target="_blank" rel="noreferrer"><GitCommitHorizontal size={16}/>{(commit(last)||last.revision)?.slice(0,10)}</a>}
+        {deployment?<CopyValue value={location.href} label="deployment URL"/>:<a className="px-link" href={path("deployments")+"/"+last.id}>View details →</a>}
+      </div>}
+      {last&&<BuildMonitor key={last.id} {...last} owner={owner} lastSeen={seen} stale={!!syncError}/>}
+      {owner&&!internal&&<div className="run-certificate" aria-label="Certificate status">
+        <div className="px-bar"><strong><Globe2 size={15}/> HTTPS</strong><Badge value={certificate}/></div>
+        <small role="status">{host.error?"Verification failed. Retrying automatically.":host.checking?"Verifying DNS and HTTPS…":updatingRoute?"The VPS is updating routing. We’ll verify the certificate when it finishes.":httpsReady&&routeInstalled?
+          "Valid until "+new Date(host.data!.expires!).toLocaleDateString():!host.data?.ready?"Checking DNS routing and ownership automatically.":routeInstalled?
+          "The release is routed. Checking for a valid certificate automatically.":"Certificate checks continue after routing."}</small>
+        {host.data?.checkedAt&&<small>Last checked {new Date(host.data.checkedAt).toLocaleTimeString()}</small>}
+      </div>}
       {owner&&last&&<div className="build-actions">
       {["running","queued"].includes(last.status)&&<div className="px-row">
         <button className="button secondary" disabled={busy||last.cancelling} onClick={()=>cancel(last)}><Square size={14}/>{last.cancelling?"Cancellation requested":"Cancel deployment"}</button>
         <small>Stops before activation if the build is still in progress.</small></div>}
-      {owner&&last&&["failed","cancelled"].includes(last.status)&&<button className="button secondary" disabled={busy||deploying||server!=="Online"} onClick={()=>queue("deploy")}><RotateCw size={15}/>Retry latest on {target.branch}</button>}
-      {last.status==="succeeded"&&<small>Deployment complete. See release history below.</small>}
+      {owner&&last&&["failed","cancelled"].includes(last.status)&&<button className="button secondary" disabled={busy||deploying||server!=="Online"} onClick={()=>inspect(true)}><RotateCw size={15}/>Retry latest on {target.branch}</button>}
+      {last.status==="succeeded"&&last.id===live?.id&&<small>{active&&paused!=="project-stop"&&paused!=="preview-cleanup"?"Release matches the current settings.":"Check Overview for the current target and service status."}</small>}
       </div>}
-      <History rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
     </section>
-    {owner&&<Releases latest={current?.find(j=>j.operation==="build-check")} refresh={()=>refresh(n=>n+1)} key={target.name+project.version} project={project} target={target} shared={platformOwner&&plan.vps==="187.7.23.201"}/>}
-    </div><aside className="px-card"><h2>Deployment target</h2><p>For rolling updates, scale to at least two healthy replicas in Settings. Keep the same ports and hostname.</p><strong>{destination}</strong><p>{target.branch} · {plan.vps}</p>
+    <section className="px-card">
+      <div className="px-bar"><h2>Release history</h2>
+        {!!releases?.length&&<small>{releases.filter(j=>j.status==="succeeded").length} successful · {releases.filter(j=>j.status==="failed").length} failed</small>}
+      </div>
+      <History base={path("deployments")} rows={releases} owner={owner} restore={owner&&!deploying&&!busy&&server==="Online"?(job)=>void queue("deploy",undefined,job):undefined}/>
+    </section>
+    {owner&&!deployment&&<Releases latest={current?.find(j=>j.operation==="build-check")} refresh={focusRun} key={target.name+project.version} project={project} target={target} shared={platformOwner&&plan.vps==="187.7.23.201"}/>}
+    </div><aside className="px-card"><h2>Deployment target</h2>
+<p>For rolling updates, scale to at least two healthy replicas in Settings. Keep the same ports and hostname.</p><strong>{destination}</strong><p>{target.branch} · {plan.vps}</p>
       {owner&&!internal&&<label>Certificate email (optional)<input type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
       <a className="px-link" href={path("domains")}>Check routing <ChevronRight size={15}/></a>
       {owner&&<button className="button secondary" onClick={edit}>Edit deployment settings</button>}</aside></div>}

@@ -7,7 +7,10 @@ export const services = {
   prisma: "Prisma migrations",
   actions: "GitHub Actions",
 };
+type ProcessSpec={name:string;command:string;minutes:number};
+type Profile={framework:string;port:number;build:string;start:string;warning:string;homepage:boolean;compose?:string;sha:string};
 type Environment = {
+  workers?:ProcessSpec[];
   name: "production" | "development";
   hostPort: number;
   homepageCheck?: boolean;
@@ -51,7 +54,28 @@ export async function change<T>(url: string, method: string, body?: object): Pro
 }
 type Props = { platformOwner:boolean; plans:Project[]; servers:string[]; repository?:string; project?: Project; draft?: Draft; close: () => void; saved: (id: string) => void };
 
+function Processes({name,initial=[]}:{name:string;initial?:ProcessSpec[]}){
+  const [jobs,set]=useState(initial);
+  function edit(i:number,change:Partial<ProcessSpec>){set(rows=>rows.map((row,k)=>k===i?{...row,...change}:row))}
+  return <details className="repo-controls">
+    <summary>Background workers & scheduled jobs · {jobs.length}</summary>
+    <p>Each process runs in its own container with the app image and variables. Use simple command arguments without secrets or shell syntax.</p>
+    <input type="hidden" name={name+".workers"} value={JSON.stringify(jobs)}/>
+    {jobs.map((job,i)=><fieldset key={i}>
+      <legend>Process {i+1}</legend>
+      <div className="field-grid">
+        <label>Name<input required pattern="[a-z][a-z0-9\-]*" maxLength={24} value={job.name} placeholder="queue" onChange={e=>edit(i,{name:e.target.value})}/></label>
+        <label>Command<input required maxLength={300} value={job.command} placeholder="node worker.js" onChange={e=>edit(i,{command:e.target.value})}/></label>
+        <label>Repeat after (minutes)<input type="number" min="0" max="43200" required value={job.minutes} onChange={e=>edit(i,{minutes:Number(e.target.value)})}/></label>
+        <button type="button" className="button secondary" onClick={()=>set(jobs.filter((_,k)=>i!==k))}>Remove process</button>
+      </div>
+    </fieldset>)}
+    <small>Zero keeps a worker running. A timed job starts immediately and waits after each run. Timed jobs need /bin/sh and sleep in the image.</small>
+    {jobs.length<6&&<button type="button" className="button secondary" onClick={()=>set([...jobs,{name:"",command:"",minutes:0}])}>Add process</button>}
+  </details>
+}
 function Fields({
+  home,onBranch,
   projectName, managed,
   name,
   env,
@@ -60,6 +84,7 @@ function Fields({
   port,
   confirm,
 }: {
+  home?:boolean;onBranch?:(value:string)=>void;
   projectName: string; managed:boolean;
   name: Environment["name"];
   env?: Environment;
@@ -83,7 +108,7 @@ function Fields({
           Git branch
           {branches ? (
             <select
-              name={name + ".branch"}
+              onChange={e=>onBranch?.(e.target.value)} name={name + ".branch"}
               defaultValue={branches.includes(branch) ? branch : fallback}
               required
             >
@@ -133,7 +158,7 @@ function Fields({
         </label>
       </div>
       <div className="checks">
-        <label><input type="checkbox" key={String(internal)} name={name+".homepageCheck"} defaultChecked={internal || env?.homepageCheck} disabled={internal}/> Check homepage instead of /health</label>
+        <label><input type="checkbox" key={String(internal)+String(home)} name={name+".homepageCheck"} defaultChecked={internal || (env?.homepageCheck??home)} disabled={internal}/> Check homepage instead of /health</label>
         {Object.entries(services).map(([key, label]) => (
           <label key={key}>
             <input
@@ -145,6 +170,7 @@ function Fields({
           </label>
         ))}
       </div>
+      {!confirm&&<Processes name={name} initial={env?.workers}/>}
     </fieldset>
   );
 }
@@ -167,7 +193,10 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
   const [vps, setVps] = useState(plan?.vps ?? (servers.length === 1 ? servers[0] : ""));
   const ports = suggestedPorts(plans.filter(p=>p.plan.vps===vps && p.id!==project?.id)
     .flatMap(p=>p.plan.environments.map(env=>env.hostPort)));
+  const [branch,setBranch]=useState(""),[profile,detect]=useState<Profile>(),[detection,describe]=useState("");
+  const [portOverride,setPort]=useState<string>();
   function selectRepo(value:string) {
+    setBranch("");detect(undefined);setPort(undefined);
     if (!plan && (!name || name === appName(repo))) setName(appName(value));
     choose(value);
     setBranches(undefined);
@@ -175,6 +204,18 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
   }
   const nameForDomain = name;
   const selected = repos?.find((r) => r.fullName === repo);
+  const production=plan?.environments.find(e=>e.name==="production");
+  const source=branch||production?.branch||selected?.defaultBranch;
+  useEffect(()=>{
+    detect(undefined);describe("");
+    if(!selected||!source||draft)return;
+    let alive=true;
+    describe("Detecting framework and build settings…");
+    request<Profile>("/api/github/profile",{repository:selected.fullName,branch:source}).then(info=>{
+      if(alive){detect(info);describe("")}
+    }).catch(e=>{if(alive)describe(e.message)});
+    return ()=>{alive=false};
+  },[selected,source,draft]);
   useEffect(() => {
     if (draft) return;
     let alive = true;
@@ -226,6 +267,7 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
       environments: (dev ? ["production", "development"] : ["production"]).map((name) => ({
         name,
         branch: data.get(name + ".branch"),
+        workers:JSON.parse(String(data.get(name+".workers")||"[]")),
         internal: data.get(name + ".mode")==="internal",
         homepageCheck: data.has(name + ".homepageCheck") || data.get(name + ".mode")==="internal",
         domain: data.get(name + ".domain"),
@@ -331,11 +373,23 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
             min={1}
             max={65535}
             required
-            defaultValue={plan?.appPort ?? 3000}
+            value={portOverride??plan?.appPort??profile?.port??3000}
+            onChange={e=>setPort(e.target.value)}
           />
         </label>
       </div>
-      {!draft && <p className="vps-note">{servers.includes(vps) ? "Registered VPS selected. " : "Connect the VPS agent before deployment. "}Use a root Dockerfile or a Node.js project with a root package.json. Set the container port to match your app.</p>}
+      {!draft&&<section className="vps-note" aria-live="polite">
+        {profile&&<><strong>{profile.framework} · {source} · {profile.sha.slice(0,7)}</strong>
+          <p>{profile.build} → {profile.start}</p>{profile.warning&&<p>{profile.warning}</p>}
+          {profile.compose&&<p>Found {profile.compose}. Use the multi-service workflow below to deploy the entire stack.</p>}</>}
+        {detection||(!profile?"Select a connected repository for automatic detection. Manual repositories are detected on the VPS.":"")}
+        <small>Match the app to the container port. Public apps need DNS verification before HTTPS is enabled.</small>
+      </section>}
+      {!draft&&<details className="repo-controls">
+        <summary>Docker Compose & multi-service projects</summary>
+        <p>For one web image, add workers below. For multiple images, download the CLI, run <code>vps-launchpad setup</code> and choose Multi-service project → GitHub. Review the Compose services and deploy, then import the stack from the server.</p>
+        <a href="/api/cli/download">Download Launchpad CLI</a>
+      </details>}
       {github && !github.connected && (
         <a href="#github" onClick={close}>
           Connect GitHub to select a repository
@@ -374,6 +428,8 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
           {(name === "production" || dev) && (
             <Fields
               name={name}
+              onBranch={name==="production"?setBranch:undefined}
+              home={name==="production"?profile?.homepage:undefined}
               env={plan?.environments.find((e) => e.name === name)}
               projectName={nameForDomain}
               managed={platformOwner && vps.trim()==="187.7.23.201"}
@@ -400,7 +456,7 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
         <button
           type="submit"
           className="button primary"
-          disabled={busy || loading || (!!github?.connected && (!selected || !branches?.length))}
+          disabled={busy || profile?.framework==="Docker Compose" || detection.startsWith("Detecting") || loading || (!!github?.connected && (!selected || !branches?.length))}
         >
           {project ? "Save changes" : draft ? "Import project" : "Create project & review deployment"}
         </button>

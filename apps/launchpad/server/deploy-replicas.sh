@@ -99,6 +99,32 @@ health_on_port() {
   return 1
 }
 
+
+# Keep a healthy upstream throughout single-replica HTTP upgrades. The temporary
+# service uses the release image but never enters the saved replica configuration.
+protected_handoff() {
+  local candidate="$work/handoff.yml"
+  echo 'VPS_STAGE Starting candidate'
+  allocate_replicas 2
+  render_replicas "$active" "$candidate"
+  compose "$candidate" config --quiet
+  compose "$candidate" up -d --no-deps app_2
+  health_on_port "${replica_ports[1]}"
+  check_cancelled
+  touch "$pending/proxy-touched" "$pending/handoff"
+  echo 'VPS_STAGE Routing candidate'
+  route_replicas 0
+  sleep 2
+  compose "$active" up -d --no-deps app
+  health_on_port "$host_port"
+  replica_ports=("$host_port")
+  route_replicas
+  sleep 2
+  health_on_port "$host_port"
+  compose "$active" up -d --no-recreate --remove-orphans
+  echo 'VPS_STAGE Handoff complete'
+}
+
 allocate_replicas() {
   local wanted=$1 port
   for ((port=20000; ${#replica_ports[@]} < wanted && port <= 20511; port++)); do

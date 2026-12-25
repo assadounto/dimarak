@@ -111,3 +111,22 @@ assert.match(formatConnection(connected,"external","env"),/^DATABASE_URL="postgr
 assert.match(formatConnection({...connected,engine:"redis"},"external","python"),/REDIS_URL.*rediss:/);
 assert.equal(formatConnection({...connected,engine:"mysql"},"external","url"),"");
 assert.match(formatConnection({...connected,engine:"mongo"},"external","node"),/mongodb:.*tls=true/);
+import {progressStage} from "../src/components/BuildMonitor";
+assert.equal(progressStage("13:10:00 UTC  Preparing source\n13:10:08 UTC  Build step 2 CACHED").index,2);
+assert.equal(progressStage("13:10:30 UTC  Rolling update").label,"Rolling update");
+assert.equal(progressStage("13:10:40 UTC  Updating HTTPS").index,5);
+assert.equal(progressStage("unrelated text Checking app health").index,0);
+const privateView=render(<BuildMonitor status="running" owner={false} result="hidden value"/>);
+assert.ok(!privateView.includes("hidden value")&&!privateView.includes("Copy deployment log"));
+const complete=render(<BuildMonitor status="succeeded" created_at="2026-12-24T10:00:00Z" finished_at="2026-12-24T10:02:15Z"/>);
+assert.ok(complete.includes("2m 15s")&&complete.includes("Deployment complete"));
+
+assert.equal(progressStage("10:00:01 UTC  Fetching GitHub source").index,1);
+assert.equal(progressStage("10:00:02 UTC  #3 Compiled successfully in 5s").index,2);
+const testBuild=render(<BuildMonitor testBuild status="succeeded" result="Compiled successfully"/>);
+assert.ok(testBuild.includes("Test build passed")&&!testBuild.includes("Deployment complete"));
+
+import {explainFailure,timeline} from "../src/components/BuildMonitor";
+assert.match(explainFailure("npm error code ERESOLVE")||"",/peer dependencies/);
+assert.match(explainFailure("Rollback incomplete. The next deployment will retry recovery.")||"",/Recovery/);
+assert.equal(timeline("10:00:01 UTC  Preparing source\n10:00:03 UTC  Building image\n10:00:04 UTC  #4 DONE").length,2);

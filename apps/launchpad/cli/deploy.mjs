@@ -13,6 +13,7 @@ const withPortCheck = script => script.replace('# __LAUNCHPAD_PORT_CHECK__', () 
   .replace('# __LAUNCHPAD_ENV_SOURCE__', () => envSource);
 const serverHelpers = readScript('server-prerequisites.sh');
 const remoteScript = withPortCheck(readScript('deploy-remote.sh'))
+  .replace('# __LAUNCHPAD_AUTOMATIC_BUILD__', () => readScript('automatic-build.py'))
   .replace('# __LAUNCHPAD_SERVER_HELPERS__', () => serverHelpers)
   .replace('# __LAUNCHPAD_RESTORE_HELPERS__', () => readScript('deploy-restore.sh'))
   .replace('# __LAUNCHPAD_REPLICA_HELPERS__', () => readScript('deploy-replicas.sh'))

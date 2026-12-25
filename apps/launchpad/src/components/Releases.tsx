@@ -1,10 +1,11 @@
+import {BuildMonitor} from "./BuildMonitor";
 import {Pipeline} from "./Pipeline";
 import {useEffect,useState} from "react";
 import {request} from "../../../../packages/ui/Dashboard";
 import type {Project,Plan} from "./PlanForm";
 type Target=Plan["environments"][number];
 type Report={watch?:{sha:string;checked:string;error:string};framework?:string;build?:string;start?:string;warning?:string;id?:string};
-export function Releases({project,target,shared,latest,refresh}:{latest?:{status:string;result?:string};refresh:()=>void;project:Project;target:Target;shared:boolean}){
+export function Releases({project,target,shared,latest,refresh}:{latest?:{id:string;status:string;result?:string};refresh:(showRun?:boolean)=>void;project:Project;target:Target;shared:boolean}){
   const [access,setAccess]=useState<{kind:string;install?:string;url?:string;running?:string;checked?:string}>();
   const [expire,setExpire]=useState(false);
   const [watch,set]=useState<Report["watch"]>(),[profile,show]=useState<Report>(),[pr,number]=useState("");
@@ -57,12 +58,12 @@ export function Releases({project,target,shared,latest,refresh}:{latest?:{status
       <div className="option-group"><label><input type="checkbox" checked={expire} onChange={e=>setExpire(e.target.checked)}/><span>Remove route and stop preview when PR closes</span><small>Checks every five minutes with GitHub read access. Editing or redeploying the preview keeps it online. Files are retained.</small></label></div>
       <button className="button secondary" disabled={busy}>Create preview</button></form></>}
     {error&&<p role="alert">{error}</p>}
-  </section><RevisionPicker key={access?.kind} snapshot={access} linked={!!access?.kind} project={project} target={target} refresh={refresh} latest={latest} automatic={!!watch}/>{target.name==="production"&&<Pipeline project={project} automatic={!!watch}/>}</>;
+  </section><RevisionPicker key={access?.kind} snapshot={access} linked={!!access?.kind} project={project} target={target} refresh={refresh} latest={latest} automatic={!!watch}/>{target.name==="production"&&<Pipeline refresh={refresh} project={project} automatic={!!watch}/>}</>;
 }
 
 type Commit={sha:string;title:string;date?:string};
 function RevisionPicker({project,target,latest,refresh,automatic,linked,snapshot}:{snapshot?:{running?:string;checked?:string};linked:boolean;
-  project:Project;target:Target;latest?:{status:string;result?:string};refresh:()=>void;automatic:boolean
+  project:Project;target:Target;latest?:{id:string;status:string;result?:string};refresh:(showRun?:boolean)=>void;automatic:boolean
 }){
   const [branches,list]=useState<string[]>([]);
   const [branch,choose]=useState(target.branch);
@@ -87,7 +88,7 @@ function RevisionPicker({project,target,latest,refresh,automatic,linked,snapshot
     wait(true);tell("");
     try{
       await request(base+"/jobs",{environment:target.name,version:project.version,operation,latest:sha===commits[0]?.sha,selectedBranch:branch,selectedCommit:sha,approval:project.plan.app});
-      tell("Queued "+sha.slice(0,8)+". Follow progress in Logs.");refresh();
+      tell("Queued "+sha.slice(0,8)+".");refresh(operation==="deploy");
     }catch(e){tell((e as Error).message)}finally{wait(false)}
   }
   return <section className="px-card">
@@ -108,7 +109,7 @@ function RevisionPicker({project,target,latest,refresh,automatic,linked,snapshot
         <button className="button primary" disabled={pending||automatic||!sha} onClick={()=>run("deploy")}>{sha===commits[0]?.sha?"Deploy latest":"Deploy"} {sha.slice(0,8)}</button></div>
       {automatic&&<small>Disable auto-deploy to deploy a selected commit manually.</small>}
     </>}
-    {latest&&<div className="build-monitor"><strong>Last test · {latest.status}</strong><pre tabIndex={0}>{latest.result||"No output yet."}</pre></div>}
+    {latest&&<BuildMonitor key={latest.id} {...latest} testBuild/>}
     {message&&<p role="status">{message}</p>}
   </section>
 }

@@ -4,6 +4,18 @@ import { isHostname, normalizeHostname } from './dns.mjs';
 import { readSharedPlan } from './server-projects.mjs';
 import { listProjects, saveProject } from './projects.mjs';
 
+export function normalizeWorkers(workers=[]){
+  if(!Array.isArray(workers)||workers.length>6)throw Error("Choose up to six background processes.");
+  const names=new Set();
+  return workers.map(w=>{
+    if(!w||typeof w.name!=="string"||!/^[a-z][a-z0-9-]{0,23}$/.test(w.name)||names.has(w.name)||
+       typeof w.command!=="string"||w.command.length>300||!/^[A-Za-z0-9_./:@=,+-]+(?: +[A-Za-z0-9_./:@=,+-]+)*$/.test(w.command)||
+       !Number.isInteger(w.minutes)||w.minutes<0||w.minutes>43200)throw Error("Check process names, command arguments and schedule.");
+    names.add(w.name);
+    return {name:w.name,command:w.command,minutes:w.minutes};
+  });
+}
+
 export function normalizeWebPlan(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Enter a project plan.');
   const repository = String(input.repository ?? '').trim();
@@ -29,9 +41,12 @@ export function normalizeWebPlan(input) {
       actions: env.actions === true,
     };
   });
+  const processes=environments.map((_,i)=>normalizeWorkers(input.environments[i].workers));
   try {
     const { ssh, ...plan } = readSharedPlan(JSON.stringify({ repository, app, appPort, environments }), vps);
     for (const env of plan.environments) {
+      const workers=processes[input.environments.findIndex(e=>e.name===env.name)];
+      if(workers?.length)env.workers=workers;
       if (input.environments.find(item=>item.name===env.name)?.homepageCheck === true || env.domain.endsWith('.internal.invalid')) env.homepageCheck = true;
     }
     return { ...plan, sshPort };

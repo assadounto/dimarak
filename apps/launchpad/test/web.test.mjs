@@ -33,6 +33,7 @@ test('validates a plan using the Launchpad deployment schema', () => {
 test('workspace access, owner-only edits, one-use plan import, and logout', { timeout: 30000 }, async t => {
   const secret = 'web-test-service-secret-with-32-chars';
   const contexts = { a: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Alice', platformOwner: true, role: 'owner' }, b: { workspaceId: 'B', workspaceName: 'Beta', name: 'Bob', role: 'owner' }, member: { workspaceId: 'A', workspaceName: 'Alpha', name: 'Member', role: 'member' } };
+  const notices=[];
   const grants = new Map();
   const central = createServer(async (req, res) => {
     const input = JSON.parse(await new Promise(resolve => { let data = ''; req.on('data', chunk => data += chunk); req.on('end', () => resolve(data)); }));
@@ -40,6 +41,9 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
     if (req.headers.authorization === `Bearer ${secret}` && req.url.endsWith('/redeem') && contexts[input.code]) {
       grants.set(input.code, contexts[input.code]); result = { ...contexts[input.code], grant: input.code, expiresAt: new Date(Date.now() + 60000).toISOString() };
     } else if (req.headers.authorization === `Bearer ${secret}` && req.url.endsWith('/access')) result = grants.get(input.grant);
+    if(req.headers.authorization===`Bearer ${secret}`&&req.url==='/api/internal/vpspad/deployment'){
+      notices.push(input);result={accepted:true};
+    }
     res.writeHead(result ? 200 : 401, { 'Content-Type': 'application/json' }).end(JSON.stringify(result || {}));
   });
   await new Promise(resolve => central.listen(0, '127.0.0.1', resolve));
@@ -237,6 +241,12 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal(release.payload.environment.internal,true);
   assert.equal((await deploy()).status,400);
   await agentCall('/agent/finish',{id:enrolled.id,jobId:release.id,success:true,result:'Test release.'},enrolled.credential);
+  for(let i=0;i<50&&!notices.length;i++)await new Promise(done=>setTimeout(done,20));
+  assert.deepEqual(notices,[{workspace:"A",job:release.id,app:"internal-demo",environment:"production",status:"succeeded",plan:internal.id}]);
+  const details="/api/plans/"+internal.id+"/jobs?deployment="+release.id;
+  assert.equal((await (await call(details,a)).json()).jobs[0].result,"Test release.");
+  assert.equal((await (await call(details,member)).json()).jobs[0].result,"");
+  assert.equal((await call(details,b)).status,404);
   const secretDb="c".repeat(64);
   assert.equal((await call(stackPath,a,'POST',{...instance,template:'mongo',credential:secretDb})).status,202);
   const dbJob=await polling();

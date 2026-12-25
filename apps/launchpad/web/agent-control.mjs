@@ -67,6 +67,9 @@ export function agentControl(db, serviceSecret) {
       status TEXT NOT NULL, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
       result TEXT NOT NULL DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS deployment_notifications (
+      job TEXT PRIMARY KEY, retry INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0
+    );
     CREATE INDEX IF NOT EXISTS agent_jobs_queue ON agent_jobs(agent_id,status,created_at);
   `);
   function sample(agent,input){
@@ -224,7 +227,7 @@ export function agentControl(db, serviceSecret) {
         (operation==='service-start'?['exited','created'].includes(s.state):s.state==='running')))
       throw new Error('Refresh the inventory and select a managed app container.');
     const installing=operation==='template-install';
-    if(installing&&(!['wordpress','postgres','mysql','redis','mongo','n8n'].includes(template)||
+    if(installing&&(!['wordpress','postgres','mysql','redis','mongo','n8n','directus','pocketbase','supabase'].includes(template)||
       typeof instance!=='string'||!/^[a-z][a-z0-9-]{0,23}$/.test(instance)||
       !Number.isInteger(port)||port<1024||port>65535))
       throw new Error('Enter a valid template, lowercase instance name and port between 1024 and 65535.');
@@ -359,6 +362,8 @@ export function agentControl(db, serviceSecret) {
     db.exec('BEGIN IMMEDIATE');
     try{
       const accepted=complete(agent,id,success,result);
+      if(accepted)db.prepare(`INSERT OR IGNORE INTO deployment_notifications(job)
+        SELECT id FROM agent_jobs WHERE id=? AND operation='deploy' AND status IN ('succeeded','failed')`).run(id);
       db.exec('COMMIT');
       return accepted;
     }catch(error){db.exec('ROLLBACK');throw error;}
@@ -410,6 +415,10 @@ export function agentControl(db, serviceSecret) {
       throw new Error('Deployment already queued or running. Check operation history.');
     }
     const payload = { app: plan.app, repository: plan.repository, appPort: plan.appPort, environment: env, email: email || '' };
+    if(operation==='deploy'&&options.handoff===true){
+      if(env.internal||env.domain.endsWith('.internal.invalid'))throw Error('A handoff needs a public route.');
+      payload.handoff=true;
+    }
     // Older helpers reject an empty domain before doing any work.
     if (env.domain === plan.app + '-' + env.name + '.internal.invalid') {
       payload.environment = {...env, internal: true, domain: ''};
@@ -526,16 +535,17 @@ export function agentControl(db, serviceSecret) {
     const row = db.prepare("SELECT j.agent_id,j.status,j.result,a.address FROM agent_jobs j JOIN agents a ON a.id=j.agent_id WHERE j.workspace_id=? AND j.id=? AND j.operation='discover'").get(workspace, id);
     return row || null;
   }
-  function jobs(workspace, planId) {
+  function jobs(workspace, planId, selected='') {
     return db.prepare(`WITH recent AS (
         SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? AND (operation<>'autoscale' OR status<>'succeeded' OR result NOT LIKE 'Stable%') ORDER BY created_at DESC,rowid DESC LIMIT 50
       ), releases AS (
         SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? AND operation='deploy' ORDER BY created_at DESC,rowid DESC LIMIT 25
       ) SELECT id,operation,status,created_at,started_at,finished_at,result,payload FROM agent_jobs
-        WHERE id IN (SELECT id FROM recent UNION SELECT id FROM releases) ORDER BY created_at DESC,rowid DESC`)
-      .all(workspace, planId,workspace,planId).map(({payload,...job})=>{
-        const {environment,repository,app,appPort,sourceBranch,trigger,cancel}=JSON.parse(payload);
-        return {...job,cancelling:!!cancel,environment:environment.name,branch:sourceBranch||environment.branch,trigger,domain:environment.domain,
+        WHERE id IN (SELECT id FROM recent UNION SELECT id FROM releases UNION
+          SELECT id FROM agent_jobs WHERE workspace_id=? AND plan_id=? AND operation='deploy' AND id=?) ORDER BY created_at DESC,rowid DESC`)
+      .all(workspace, planId,workspace,planId,workspace,planId,selected).map(({payload,...job})=>{
+        const {environment,repository,app,appPort,sourceBranch,trigger,cancel,revision,handoff}=JSON.parse(payload);
+        return {...job,...(job.operation==='deploy'?{revision,handoff}:{}),cancelling:!!cancel,environment:environment.name,branch:sourceBranch||environment.branch,trigger,domain:environment.domain,
           hostPort:environment.hostPort,appPort,app,repository};
       });
   }

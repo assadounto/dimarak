@@ -218,7 +218,15 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
       const file=await api(folder+'/package.json?ref='+sha,token);
       pkg=JSON.parse(Buffer.from(file.content,'base64').toString());
     }
-    return {repo,sha,files,pkg};
+    let python;
+    const entry=['main.py','app.py','server.py'].find(f=>files.includes(f));
+    if(entry&&!files.includes('Dockerfile')&&!files.includes('manage.py')){
+      const file=await api(folder+'/'+entry+'?ref='+sha,token);
+      if(file.type==='file'&&file.encoding==='base64'&&file.size<=262144){
+        python=Buffer.from(file.content,'base64').toString('utf8').match(/\b(FastAPI|Starlette|Flask)\s*\(/)?.[1];
+      }
+    }
+    return {repo,sha,files,pkg,python};
   }
   function appJwt(config) {
     const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
