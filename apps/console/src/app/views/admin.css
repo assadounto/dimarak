@@ -131,3 +131,107 @@
   .admin-shell .platform-ui-mobile {width:40px;height:44px;}
   .admin-shell .platform-ui-row time {font-size:12px;}
 }
+
+/* Directory and upcoming work */
+.console .cp.directory{display:grid;max-width:none;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
+.console .directory .cp-heading{margin:0}
+.console .directory .cp-heading h1{font-size:var(--title-size);font-weight:750}
+.console .directory .cp-actions button{min-height:42px;padding-inline:16px}
+.directory-metrics b,.directory-metrics small{display:block}
+.directory-metrics small{margin-top:4px}
+.console .directory-metrics svg{box-sizing:content-box;padding:12px}
+.console .directory-metrics>div:last-child svg{background:var(--soft);color:var(--muted)}
+.directory-grid{display:grid;gap:var(--gap);align-items:start;grid-template-columns:minmax(0,2.1fr) minmax(290px,1fr)}
+.console .directory-grid .cp-box{padding:var(--panel-space)}
+.console .directory-grid .cp-box>*+*{margin-top:0}
+.console .directory-grid .cp-box>.cp-line{margin-bottom:18px}
+.directory-filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}
+.console .directory-filters label{display:flex;flex:1 1 165px;align-items:center;position:relative}
+.directory-filters label svg{position:absolute;left:11px;pointer-events:none;color:var(--muted)}
+.console .directory-filters label input{padding-left:34px}
+.console .directory-filters select{flex:1 1 110px;width:auto;max-width:164px}
+.console .directory-filters select:first-of-type{flex-basis:150px}
+.console .directory :is(.dir-labels,.dir-person){
+  display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.2fr) .75fr minmax(78px,1fr) 18px;
+  align-items:center;gap:10px;padding:12px 10px;
+}
+.console .directory .dir-labels{
+  background:var(--soft);border-radius:8px;font-size:12px;line-height:1.4;color:var(--muted);font-weight:600
+}
+.console .directory :is(.dir-person,.dir-task){
+  border:none;border-bottom:1px solid var(--line);border-radius:0;width:100%;background:transparent;
+  text-align:left;font-weight:400;color:var(--ink);min-height:76px;
+}
+.console .directory :is(.dir-person,.dir-task):hover{background:var(--soft);border-radius:8px}
+.console .directory :is(.dir-person,.dir-task):last-child{border-bottom:none}
+.console .directory .dir-task{display:grid;grid-template-columns:minmax(0,1fr) auto 16px;padding:16px 0;gap:8px}
+.console .directory :is(.dir-person,.dir-task) small{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px}
+.console .directory :is(.dir-person,.dir-task) b{font-size:14px;font-weight:650}
+.console .directory :is(.dir-name,.dir-dept){display:flex;gap:9px;align-items:center;min-width:0}
+.dir-dept svg{flex-shrink:0;color:var(--muted)}
+.dir-avatar{width:36px;height:36px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:650;font-size:12px;color:var(--blue);background:var(--selected)}
+.dir-person:nth-child(2n) .dir-avatar{background:var(--soft);color:var(--ink)}
+.dir-access{font-weight:600;background:var(--soft);color:var(--muted);border-radius:20px;padding:4px 9px;font-size:12px;justify-self:start}
+.dir-access[data-support=true]{color:var(--good);background:color-mix(in srgb,var(--good) 10%,var(--surface))}
+.dir-count span{display:none}
+.console .directory .dir-switch{border:0;color:var(--blue);padding:4px 0;min-height:32px;background:transparent}
+.console .directory [data-overdue=true]{color:#bc3a22}
+[data-theme=dark] .console .directory [data-overdue=true]{color:#ffab9b}
+.directory .dir-empty{display:grid;gap:12px;justify-items:center;text-align:center;padding:32px 10px;color:var(--muted)}
+.console .directory .dir-empty button{justify-self:center}
+.directory-dialog{
+  position:fixed;inset:0;margin:auto;box-sizing:border-box;max-height:90dvh;overflow:auto;
+  width:min(610px,calc(100% - 28px));padding:var(--panel-space);color:var(--ink);
+  background:var(--surface);border-radius:18px;box-shadow:0 24px 72px #08143030;border:1px solid var(--line);
+}
+.directory-dialog::backdrop{background:#10182d66}
+.directory-dialog form{margin-top:14px}
+@media(max-width:1260px){
+  .directory-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:720px){
+  .console .directory .dir-labels,.console .directory .dir-person>svg,.console .directory .dir-dept svg{display:none}
+  .console .directory .dir-person{grid-template-columns:minmax(0,1fr) auto;padding:14px 0;gap:6px}
+  .dir-person .dir-name{grid-area:1/1}
+  .dir-person .dir-dept{grid-area:2/1;padding-left:45px;font-size:12px;color:var(--muted)}
+  .dir-person .dir-access{grid-area:1/2;justify-self:end}
+  .dir-person .dir-count{grid-area:2/2;text-align:right;font-size:12px}
+  .dir-count span{display:inline}
+  .console .directory .cp-actions button{padding-inline:10px}
+  .console .directory-filters select{max-width:none}
+  .directory-filters label{min-width:100%}
+}
+@media(max-width:370px){
+  .console .directory .cp-actions button{font-size:13px;padding-inline:8px}
+  .console .directory .dir-person .dir-avatar{display:none}
+  .dir-person .dir-dept{padding-left:0}
+}
+
+.console.admin-shell .platform-ui-top .platform-ui-tools .portal-find{
+ display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--soft);
+ color:var(--muted);width:clamp(205px,22vw,340px);height:38px;padding:0 12px;
+ border-radius:10px;font:inherit;font-size:14px;
+}
+.platform-ui-tools .portal-find kbd{margin-left:auto;font:inherit;font-size:12px}
+.platform-ui-tools button[aria-label^=Refresh]{display:grid;place-items:center;width:36px;height:36px;border-radius:9px}
+.platform-ui-tools button[aria-label^=Refresh]:hover{background:var(--soft)}
+.portal-results{height:min(520px,80dvh);max-width:calc(100% - 24px)}
+.portal-results>div,.portal-results a{display:flex;align-items:center;padding:12px;gap:12px}
+.portal-results a{justify-content:space-between;border-radius:8px}
+.portal-results a:hover,.portal-results a:focus-visible{background:var(--selected);color:var(--blue)}
+.portal-results>div{border-bottom:1px solid var(--line);margin-bottom:12px}
+.console .platform-ui-tools .portal-results input{flex:1;min-width:0;background:transparent;border:none;font-size:16px;color:var(--ink)}
+.console .platform-ui-tools .portal-results button{display:grid;place-items:center;width:36px;height:36px}
+@media(max-width:1060px){
+ .console.admin-shell .platform-ui-top .platform-ui-tools .portal-find{width:36px;justify-content:center;padding:0}
+ .portal-find span,.portal-find kbd,.platform-ui-top .portal-initials{display:none}
+}
+@media(max-width:620px){
+ .platform-ui-top>span,.platform-ui-top>svg{display:none}
+ .console.admin-shell .platform-ui-top{gap:4px}
+ .console.admin-shell .platform-ui-tools{gap:3px}
+}
+@media(max-width:370px){
+ .console.admin-shell .platform-ui-top{padding-inline:6px}
+ .console.admin-shell .platform-ui-top strong{font-size:12px}
+}

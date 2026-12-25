@@ -2,7 +2,8 @@
 import {useEffect,useState} from "react";
 import {LayoutDashboard,ClipboardList,Headphones,BriefcaseBusiness,Wallet,ShieldCheck,Menu,X,LogOut,RefreshCw,ArrowLeft,ChevronRight} from "lucide-react";
 import {ThemeSwitch} from "../../../../../packages/ui/ThemeSwitch";
-import {Logo} from "../components/ui";
+import {PortalSearch} from "./PortalSearch";
+import {Logo,initials} from "../components/ui";
 import {request} from "../request";
 import type {Account} from "../types";
 import {Auth} from "./Auth";
@@ -69,7 +70,7 @@ export function Portal({staff}:{staff:boolean}){
    <header className="platform-ui-top">
     <button className="platform-ui-mobile" aria-label="Open menu" aria-controls="portal-rail" aria-expanded={open} onClick={()=>menu(true)}><Menu/></button>
     <strong>{title}</strong><ChevronRight size={14}/><span>{nav.find(([id])=>id===view)?.[1]}</span>
-    <div className="platform-ui-tools"><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/></div>
+    <div className="platform-ui-tools"><PortalSearch pages={nav}/><button aria-label="Refresh" onClick={()=>reload(n=>n+1)}><RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={a.name}>{initials(a.name)}</span></div>
    </header>
    <div className="platform-ui-content">
     {error&&<p role="alert">{error}</p>}

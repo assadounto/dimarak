@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {PortalSearch} from "./PortalSearch";
 import {Directory} from "./Directory";
 import {Operations} from "./Operations";
 import {Pipeline,Finance} from "./Business";
@@ -19,6 +20,7 @@ import { Auth } from "./Auth";
 
 const sections = [
   ["overview","Dashboard",LayoutDashboard,"Platform overview","Monitor account growth, workspace activity and access."],
+  ["staff","Staff & tasks",Users,"Staff & tasks","Manage staff access, departments and internal to-dos."],
   ["accounts","Users",Users,"Users","Find accounts and manage their platform access."],
   ["workspaces","Workspaces",Building2,"Workspaces","Review owners, membership, pending invitations and enabled apps."],
   ["applications","Applications",Grid2X2,"Applications","See which products are enabled across workspaces."],
@@ -32,7 +34,6 @@ const sections = [
   ["projects","Project CRM",Briefcase,"Client projects","Manage quotes, delivery and payment verification."],
   ["portfolio","Portfolio",Briefcase,"Portfolio","Save drafts and publish case studies to dimarak.com."],
   ["team","Team",Users,"Team profiles","Manage the people shown on Dimarak’s About page."],
-  ["staff","Staff & tasks",Users,"Company staff","Manage staff access, departments and internal to-dos."],
   ["admins","Administrators",ShieldCheck,"Administrators","Only the platform owner can grant or revoke admin access."],
   ["sessions","Sessions",Activity,"Active sessions","View signed-in accounts and end their Dimarak app sessions."],
   ["audit","Audit log",History,"Audit log","Review role changes and session actions across the platform."],
@@ -110,11 +111,11 @@ export function Admin() {
       <header className="platform-ui-top"><button aria-label="Open admin navigation" className="platform-ui-mobile" aria-expanded={open}
         aria-controls="admin-rail" onClick={()=>setOpen(true)}><Menu/></button>
         <ShieldCheck size={18}/><strong>Company</strong><ChevronRight size={14}/><span>{label}</span>
-        <div className="platform-ui-tools"><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
-          <RefreshCw size={17}/></button><ThemeSwitch/></div>
+        <div className="platform-ui-tools"><PortalSearch pages={sections}/><button title="Refresh data" aria-label="Refresh data" onClick={()=>setRefresh(n=>n+1)}>
+          <RefreshCw size={17}/></button><ThemeSwitch/><span className="dir-avatar portal-initials" title={account.name}>{initials(account.name)}</span></div>
       </header>
       <div className="platform-ui-content">
-        <div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>
+        {section!=="staff"&&<div className="platform-ui-title"><h1>{title}</h1><p>{description}</p></div>}
         {error && <p className="alert" role="alert">{error}</p>}
         {section==="staff"?<Directory refresh={refresh}/>:(section==="support"||section==="billing"||section==="analytics"||section==="automation")?<Operations key={section} area={section} staff refresh={refresh}/>:section==="pipeline"?<Pipeline refresh={refresh}/>:section==="finance"?<Finance refresh={refresh}/>:section==="projects"?<Projects staff refresh={refresh}/>:section==="team"?<TeamEditor refresh={refresh}/>:section==="portfolio"?<PortfolioEditor refresh={refresh}/>:section==="enquiries"?<Enquiries refresh={refresh}/>:<SectionContent key={section} section={section} account={account} refresh={refresh}/>}
       </div>
