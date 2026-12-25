@@ -47,6 +47,7 @@ export function automation(db,github,queue,access){
       for(const row of db.prepare('SELECT p.*,w.env,w.repo,w.branch,w.sha,w.checked FROM watches w JOIN plans p ON p.id=w.plan').all()){
         const plan=JSON.parse(row.config);
         const env=plan.environments.find(e=>e.name===row.env);
+        if(env?.archived)continue;
         let sha=row.sha,error='';
         try{
           if(access?.get(row)?.source.kind==='public'&&Date.now()-Date.parse(row.checked)<360000)continue;

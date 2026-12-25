@@ -27,7 +27,7 @@ if [[ ! $app =~ ^[a-z0-9][a-z0-9-]{0,39}$ ||
       ! $host_port =~ ^[0-9]{1,5}$ || ! $app_port =~ ^[0-9]{1,5}$ ||
       ! $repository =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ||
       ! $commit =~ ^[0-9a-f]{40}$ ||
-      ! $postgres =~ ^[01]$ || ! $redis =~ ^[01]$ || ! $prisma =~ ^[01]$ || ! $operation =~ ^(deploy|scale|restore|routes|build-check)$ || ! $requested =~ ^[1-8]$ ]]; then
+      ! $postgres =~ ^[01]$ || ! $redis =~ ^[01]$ || ! $prisma =~ ^[01]$ || ! $operation =~ ^(deploy|scale|restore|routes|build-check|lifecycle)$ || ! $requested =~ ^[1-8]$ ]]; then
   echo "Invalid deployment settings." >&2
   exit 1
 fi
@@ -38,7 +38,7 @@ done
 
 exec 9>/run/lock/vps-launchpad.lock
 flock -n 9 || { echo "Another Launchpad deployment is running. Retry after it finishes." >&2; exit 1; }
-[[ $operation == restore || ! -f /usr/local/lib/vps-launchpad/blocked-targets/$project ]] ||
+[[ $operation == restore || $operation == lifecycle || ! -f /usr/local/lib/vps-launchpad/blocked-targets/$project ]] ||
   { echo "This environment is archived or deleted." >&2; exit 1; }
 
 work=$(mktemp -d)
@@ -54,6 +54,12 @@ route_upstreams=()
 # __LAUNCHPAD_SERVICE_HELPERS__
 # __LAUNCHPAD_REPLICA_HELPERS__
 # __LAUNCHPAD_RESTORE_HELPERS__
+
+if [[ $operation == lifecycle ]]; then
+  [[ ${LAUNCHPAD_WEB_ROUTES:-} == 1 ]] || exit 1
+  # __LAUNCHPAD_DASHBOARD_LIFECYCLE__
+  exit 1
+fi
 
 compose() {
   local compose_file=$1
@@ -727,6 +733,7 @@ fi
 # The route is ready. Commit its hostname before clearing the rollback journal.
 install -m 0644 "$work/owner" "$directory/.owner.next"
 mv -fT -- "$directory/.owner.next" "$directory/.launchpad-owner"
+rm -f -- "$directory/.route-retired"
 # Rename before deleting so a terminated cleanup cannot leave half a backup.
 clear_pending
 transaction=0

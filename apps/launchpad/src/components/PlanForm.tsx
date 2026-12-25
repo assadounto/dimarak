@@ -10,6 +10,7 @@ export const services = {
 type ProcessSpec={name:string;command:string;minutes:number};
 type Profile={framework:string;port:number;build:string;start:string;warning:string;homepage:boolean;compose?:string;sha:string};
 type Environment = {
+  archived?:boolean;
   workers?:ProcessSpec[];
   name: "production" | "development";
   hostPort: number;
@@ -204,6 +205,7 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
   }
   const nameForDomain = name;
   const selected = repos?.find((r) => r.fullName === repo);
+  const [includeProduction,setIncludeProduction]=useState(!plan||plan.environments.some(e=>e.name==="production"));
   const production=plan?.environments.find(e=>e.name==="production");
   const source=branch||production?.branch||selected?.defaultBranch;
   useEffect(()=>{
@@ -264,7 +266,7 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
       vps: data.get("vps"),
       sshPort: Number(data.get("sshPort")),
       appPort: Number(data.get("appPort")),
-      environments: (dev ? ["production", "development"] : ["production"]).map((name) => ({
+      environments: [...(includeProduction?["production"]:[]),...(dev?["development"]:[])].map((name) => ({
         name,
         branch: data.get(name + ".branch"),
         workers:JSON.parse(String(data.get(name+".workers")||"[]")),
@@ -419,13 +421,14 @@ export function PlanForm({ platformOwner, plans, project, draft, close, saved, s
       {loading && <p role="status">Checking GitHub…</p>}
       {(["production", "development"] as const).map((name) => (
         <div key={name}>
+          {name==="production"&&!production&&plan&&<label className="toggle"><input type="checkbox" checked={includeProduction} onChange={e=>setIncludeProduction(e.target.checked)}/> Add production</label>}
           {name === "development" && (
             <label className="toggle">
               <input type="checkbox" checked={dev} onChange={(e) => setDev(e.target.checked)} /> Add a
               separate staging / development environment
             </label>
           )}
-          {(name === "production" || dev) && (
+          {(name === "production" ? includeProduction : dev) && (
             <Fields
               name={name}
               onBranch={name==="production"?setBranch:undefined}

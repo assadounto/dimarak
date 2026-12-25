@@ -40,6 +40,7 @@ import { serverState, type Agent } from "./Servers";
 import { useState, useEffect, useRef } from "react";
 import { request } from "../../../../packages/ui/Dashboard";
 import { services, type Project } from "./PlanForm";
+import {DangerZone} from "./DangerZone";
 import {BuildMonitor,progressStage} from "./BuildMonitor";
 export {BuildMonitor};
 
@@ -55,6 +56,10 @@ type Job = {
 const operations = {
   "project-start":"Resume",
   "project-stop":"Pause",
+  "project-preview":"Review changes",
+  "project-archive":"Archive",
+  "project-delete":"Delete environment",
+  "project-unarchive":"Restore settings",
   "project-restart":"Restart",
   "env-bulk":"Import app.env",
   "build-check":"Test build",
@@ -77,14 +82,14 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 export function ProjectPage({
-  deployment,tab,platformOwner,refreshProject,agent,plans,
+  deployment,tab,platformOwner,refreshProject,agent,plans,canManage,
   project,
   owner,
   connect,
   edit,
   remove,
 }: {
-  deployment?:string;plans?:Project[];
+  deployment?:string;plans?:Project[];canManage?:boolean;
   agent?:import("./Servers").Agent; tab?:string; platformOwner:boolean; refreshProject:()=>Promise<void>;
   project: Project;
   owner: boolean;
@@ -108,6 +113,7 @@ export function ProjectPage({
   const pinned=deployment?jobs?.find(j=>j.id===deployment&&j.operation==="deploy"):undefined;
   const target = plan.environments.find(env => env.name===(pinned?.environment||environment)) ?? plan.environments[0];
   const internal = target.domain.endsWith(".internal.invalid");
+  const publicUrl=internal?undefined:"https://"+target.domain+"/";
   const destination = internal ? "127.0.0.1:"+target.hostPort : target.domain;
   const deploying = jobs?.some(job=>job.operation==="deploy" && ["queued","running"].includes(job.status));
   const server=status;
@@ -225,9 +231,10 @@ export function ProjectPage({
   const active=!!live && (target.routed||live.domain===(internal?"":target.domain)) && live.app===plan.app &&
     live.repository===plan.repository && live.branch===target.branch && live.hostPort===target.hostPort && live.appPort===plan.appPort;
   const hash=commit(live);
+  const domainLink=publicUrl?<a className="px-link px-public-url" href={publicUrl} target="_blank" rel="noopener noreferrer">{destination}<ArrowUpRight size={15}/></a>:<strong>{destination}</strong>;
   const lifecycle=current?.find(j=>j.operation.startsWith("project-")||j.operation==="preview-cleanup");
-  const paused=current?.find(j=>j.status==="succeeded"&&(j.operation.startsWith("project-")||["deploy","scale","preview-cleanup"].includes(j.operation)))?.operation;
-  const state=paused==="project-stop"?"Paused":paused==="preview-cleanup"?"Preview closed":last?.status==="succeeded"?(active?"Deployed":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
+  const paused=current?.find(j=>j.status==="succeeded"&&(["project-start","project-stop","project-restart"].includes(j.operation)||["deploy","scale","preview-cleanup"].includes(j.operation)))?.operation;
+  const state=target.archived?"Archived":paused==="project-stop"?"Paused":paused==="preview-cleanup"?"Preview closed":last?.status==="succeeded"?(active?"Deployed":"Changes pending"):last?.status??(jobs?"Not deployed":"Loading");
   const host=useHostname(project,target,owner&&!internal,live?.id);
   const httpsReady=!!host.data?.expires&&!host.error&&!host.checking&&host.data.ready;
   const routeInstalled=target.routed||live?.domain===target.domain;
@@ -284,8 +291,8 @@ export function ProjectPage({
                 </div>
               </form>
   );
-  const open=!internal&&(target.routed||live?.domain===target.domain) && (!owner||httpsReady);
-  const deployButton=owner && (server==="Not connected"||server==="Enrollment expired"?
+  const open=!target.archived&&!internal&&(target.routed||live?.domain===target.domain) && (!owner||httpsReady);
+  const deployButton=owner && !target.archived && (server==="Not connected"||server==="Enrollment expired"?
       <button className="button primary" onClick={connect}>Connect VPS</button>:
       <button className="button primary" disabled={busy||server!=="Online"||deploying||!jobs||!!syncError}
         onClick={()=>inspect(true)}><ArrowUp size={16}/>{deploying?"Deploying…":active?"Redeploy":"Deploy"}</button>);
@@ -323,10 +330,19 @@ export function ProjectPage({
         <section className="px-card">
           <div className="px-bar"><h2>{title(target.name)} deployment</h2><Badge value={state}/></div>
           <div className="px-deploy">
-            <div className="px-art" aria-hidden="true"><span>{plan.app.slice(0,2).toUpperCase()}</span></div>
+            {publicUrl&&!target.archived&&paused!=="project-stop"&&paused!=="preview-cleanup"?
+              <a className="px-homepage" href={publicUrl} target="_blank" rel="noopener noreferrer" aria-label={"Open "+target.domain+" in a new tab"}>
+                <span className="px-chrome" aria-hidden="true"><i/><i/><i/><ArrowUpRight size={14}/></span>
+                <span className="px-viewport" aria-hidden="true" inert>
+                  {(jobs||syncError)&&<iframe key={target.name+target.domain} loading="lazy" referrerPolicy="no-referrer" tabIndex={-1}
+                    title={target.domain+" homepage preview"}
+                    src={"/api/plans/"+id+"/homepage?environment="+target.name+"&version="+project.version+"&release="+(live?.id||"current")}/>}
+                </span>
+              </a>:
+              <div className="px-art" aria-hidden="true"><span>{plan.app.slice(0,2).toUpperCase()}</span></div>}
             <div className="px-meta">
               <div><small>{internal?"Internal address":"Primary domain"}</small>
-                <div className="px-row"><a className="px-link" href={path("domains")}>{destination}</a><CopyValue value={internal?destination:"https://"+destination} label="address"/></div></div>
+                <div className="px-row">{domainLink}<CopyValue value={internal?destination:"https://"+destination} label="address"/></div></div>
               <div><small>Source</small><div className="px-row"><GitBranch size={15}/>{target.branch}
                 {hash&&active&&<a className="px-link" href={repo+"/commit/"+hash} target="_blank" rel="noreferrer"><GitCommitHorizontal size={16}/>{hash.slice(0,7)}</a>}</div></div>
               <div><small>Last successful deployment</small><div className="px-row"><Clock3 size={15}/>{live?date(live.finished_at||live.created_at):"None recorded"}</div></div>
@@ -347,7 +363,7 @@ export function ProjectPage({
           <a href="#agents" className="px-link">Manage servers <ChevronRight size={15}/></a>
         </aside>
         <aside className="px-card"><h2><Globe2 size={18}/>Domain</h2>
-          <strong>{destination}</strong>
+          {domainLink}
           {owner&&!internal&&<div className="px-row"><Badge value={host.checking?"Checking":host.error?"Unavailable":host.data?.ready?"DNS verified":"DNS pending"}/>
             <Badge value={certificate}/></div>}
           {internal&&<p>Private on this VPS. Choose a hostname to publish.</p>}
@@ -412,11 +428,11 @@ export function ProjectPage({
         {owner&&<section className="px-card"><ImportEnv version={project.version} app={plan.app} sources={(plans??[project]).filter(p=>p.plan.vps===plan.vps).flatMap(p=>p.plan.environments.filter(e=>p.plan.app!==plan.app||e.name!==target.name).map(e=>({id:p.id,app:p.plan.app,env:e.name})))} jobs={current} key={id+target.name} url={url} environment={target.name} refresh={()=>refresh(n=>n+1)}/></section>}
         {owner&&agent&&<ProjectDatabases key={agent.id+target.name} agent={agent} project={project} environment={target.name} refresh={refreshProject}/>}
         {owner&&<Runtime key={target.name+project.version} project={project} environment={target.name}/>}
-        {owner&&<section className="px-card"><h2>Delete project plan</h2><p>Removes this plan from your workspace. Running services and public routes stay on the VPS.</p><div><button className="button danger" onClick={remove}>Delete plan</button></div></section>}
+        {owner&&<DangerZone key={id+target.name+project.version} project={project} env={target} remove={remove} refresh={refreshProject} canManage={!!canManage} enabled={!busy&&server==="Online"&&!!jobs&&!jobs.some(j=>["queued","running"].includes(j.status))}/>}
       </div>
       {owner&&<aside className="px-card"><h2>Environment controls</h2><p>Changes apply to {target.name}. Check the result under Logs.</p>
         <div className="px-row">{([["project-stop",Pause],["project-start",Play],["project-restart",RotateCw]] as const).map(([op,Icon])=>
-          <button className="button secondary" key={op} disabled={busy||deploying||server!=="Online"||current?.some(j=>["queued","running"].includes(j.status))} onClick={()=>queue(op)}><Icon size={15}/>{operations[op]}</button>)}</div>
+          <button className="button secondary" key={op} disabled={target.archived||busy||deploying||server!=="Online"||current?.some(j=>["queued","running"].includes(j.status))} onClick={()=>queue(op)}><Icon size={15}/>{operations[op]}</button>)}</div>
         <p>Only app replicas are affected. Deployments can start paused apps again.</p>
         {lifecycle&&<div className="px-row">{operations[lifecycle.operation as Operation]} <Badge value={lifecycle.status}/></div>}
         {form||tools(internal?["env-set","backup"]:["env-set","scale","backup"])}

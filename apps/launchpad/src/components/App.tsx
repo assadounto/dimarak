@@ -13,6 +13,7 @@ import {
 } from "../../../../packages/ui/Dashboard";
 import {Assigned,type SharedProject} from "./Assigned";
 import { StackProject } from "./StackProject";
+import {MaintenanceHistory} from "./DangerZone";
 import { ProjectPage } from "./Operations";
 import { useWorkflows } from "./Workflows";
 import type { Project as Plan } from "./PlanForm";
@@ -86,6 +87,7 @@ function Plans({ plans, agents, owner }: { plans: Plan[]; agents:Agent[]; owner:
   );
 }
 function Projects({
+  canManage,
   plans,
   owner,
   agents,
@@ -95,6 +97,7 @@ function Projects({
   owner: boolean;
   agents: Agent[];
   overview: boolean;
+  canManage:boolean;
 }) {
   if (overview) return <DeploymentOverview plans={plans} owner={owner} agents={agents} />;
   return (
@@ -119,6 +122,7 @@ function Projects({
         </div>
         <Plans agents={agents} plans={plans} owner={owner} />
       </section>
+      {canManage&&<MaintenanceHistory/>}
     </>
   );
 }
@@ -321,7 +325,7 @@ export default function Launchpad() {
               {error && <p role="alert">{error}</p>}
               <section id="view" aria-live="polite">
                 {page==="projects" && id ? project ?
-                  <ProjectPage deployment={tab==="deployments"?deployment:undefined} plans={data.plans} agent={owner?data.agents.find(a=>a.address===project.plan.vps):undefined} key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
+                  <ProjectPage canManage={data.workspace.role==="owner"} deployment={tab==="deployments"?deployment:undefined} plans={data.plans} agent={owner?data.agents.find(a=>a.address===project.plan.vps):undefined} key={id} project={project} tab={tab} owner={owner} platformOwner={data.workspace.platformOwner===true}
                     refreshProject={refresh} {...actions(project)} />
                   : owner && host && stack ? <StackProject key={id} agent={host} link={stack} refresh={refresh}/>
                   : <div className="empty"><h2>Project unavailable</h2><p>Check your workspace or return to the project list.</p><a className="button secondary" href="#projects">All projects</a></div>
@@ -340,7 +344,7 @@ export default function Launchpad() {
                 ) : page === "github" ? (
                   <Integration plans={data.plans} key={page + revision} owner={owner} />
                 ) : (
-                  <Projects agents={data.agents} plans={data.plans} owner={owner} overview={page === "overview"} />
+                  <Projects canManage={data.workspace.role==="owner"} agents={data.agents} plans={data.plans} owner={owner} overview={page === "overview"} />
                 )}
               </section>
             </div>

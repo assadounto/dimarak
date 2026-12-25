@@ -1,3 +1,4 @@
+import {maintenance,guardLifecycle,finishLifecycle} from './lifecycle.mjs';
 import {isIPv4} from "node:net";
 import { randomBytes, randomUUID, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { teamFiles } from '../cli/deploy.mjs';
@@ -379,6 +380,7 @@ export function agentControl(db, serviceSecret) {
       setTimeout(()=>connectionResults.delete(id),45000).unref();
     }
     const output = transient?'':['console-run','database-read'].includes(row.operation)?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace','env-copy','env-restore'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    if(maintenance.has(row.operation)&&row.operation!=='project-preview'&&success===true)finishLifecycle(db,row,payload);
     if(row.operation==='routes' && success===true){
       const plan=db.prepare('SELECT config FROM plans WHERE id=? AND workspace_id=? AND version=?').get(row.plan_id,row.workspace_id,payload.version);
       if(!plan) throw new Error('Project changed during routing.');
@@ -404,7 +406,7 @@ export function agentControl(db, serviceSecret) {
     if(!changed.changes)throw new Error('This deployment is no longer active.');
   }
   function queue(workspace, planId, plan, operation, environment, email, options = {}, githubSource) {
-    if (!['autoscale','project-start','project-stop','project-restart','preview-cleanup','build-check','env-copy','env-restore','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
+    if (!maintenance.has(operation)&&!['autoscale','project-start','project-stop','project-restart','preview-cleanup','build-check','env-copy','env-restore','env-replace','build-env-replace','env-check','build-env-set','build-env-bulk','env-bulk','cleanup','routes','deploy','info','logs','doctor','monitor','scale','env-set','backup'].includes(operation)) throw new Error('Unsupported operation.');
     const env = plan.environments.find(e => e.name === environment);
     if (!env) throw new Error('Environment not found.');
     if (email && (email.length > 254 || !/^[a-z0-9][a-z0-9.!_+%-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email))) throw new Error('Enter a valid HTTPS certificate contact email.');
@@ -415,6 +417,8 @@ export function agentControl(db, serviceSecret) {
       throw new Error('Deployment already queued or running. Check operation history.');
     }
     const payload = { app: plan.app, repository: plan.repository, appPort: plan.appPort, environment: env, email: email || '' };
+    if(maintenance.has(operation)||db.prepare("SELECT 1 FROM sqlite_master WHERE name='plans'").get())
+      Object.assign(payload,guardLifecycle(db,workspace,planId,plan,operation,env,options));
     if(operation==='deploy'&&options.handoff===true){
       if(env.internal||env.domain.endsWith('.internal.invalid'))throw Error('A handoff needs a public route.');
       payload.handoff=true;

@@ -27,7 +27,7 @@ export function normalizeWebPlan(input) {
   if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(app)) throw new Error('Use 1–40 lowercase letters, numbers, and hyphens for the app name.');
   if ((!isIP(vps) && !isHostname(vps)) || vps.includes('%')) throw new Error('Enter a VPS IP address or hostname.');
   if (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535) throw new Error('SSH port must be between 1 and 65535.');
-  if (!Array.isArray(input.environments) || !input.environments.some(env => env?.name === 'production')) throw new Error('A production environment is required.');
+  if (!Array.isArray(input.environments) || !input.environments.length) throw new Error('An environment is required.');
   const environments = input.environments.map(env => {
     if (!env || typeof env !== 'object') throw new Error('Invalid environment.');
     const domain = env.internal === true ? app + '-' + env.name + '.internal.invalid' : normalizeHostname(String(env.domain ?? '').trim());

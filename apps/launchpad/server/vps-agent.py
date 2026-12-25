@@ -1934,6 +1934,30 @@ def execute(job, config):
     runtime["LAUNCHPAD_REDIRECT"] = "1" if env.get("redirect") is True else "0"
     runtime.update(LAUNCHPAD_WEB_ROUTES="1", LAUNCHPAD_ALIASES=" ".join(aliases))
     common = [app, env["name"], env["domain"], str(env["hostPort"]), str(payload["appPort"]), repo]
+    if operation in ("project-preview", "project-archive", "project-unarchive", "project-delete"):
+        action = operation[8:]
+        if action != "preview" and payload.get("confirm") != app + "/" + env["name"]:
+            return False, "Environment confirmation required."
+        if action != "preview" and not 0 <= time.time() - payload.get("approved", 0) < 600:
+            return False, "Confirmation expired. Review the project again."
+        runtime.update(LP_ACTION=action, LP_JOB=job["id"], LP_PROOF=payload.get("proof", ""),
+                       LP_REMOVE_DATA="1" if payload.get("removeData") is True else "0",
+                       LP_PLAN=json.dumps(dict(app=app, repository=repo, environments=[env], appPort=payload["appPort"])))
+        args = ["bash", str(ROOT / "deploy.sh"), *common, "0"*40, "", "0", "0", "0", "lifecycle"]
+        preview = None
+        with subprocess.Popen(args, env=runtime, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as proc:
+            for line in proc.stdout:
+                if line.startswith("LP "):
+                    print(json.dumps({"progress": line[3:260].strip()}), flush=True)
+                elif line.startswith("LP_PREVIEW "):
+                    _, proof, archived, images, count, services, *volumes = line.split()
+                    preview = json.dumps(dict(proof=proof, archived=archived=="1", images=int(images), services=int(services), volumes=volumes))
+            if proc.wait():
+                return False, "Stopped. Check deployment ownership, shared volumes, route and backup space before retrying."
+        if action=="preview":
+            return (True, preview) if preview else (False, "No deployment preview.")
+        return True, {"archive":"Archived", "unarchive":"Restored. Redeploy to go live.", "delete":"Environment deleted"}[action]
     with tempfile.TemporaryDirectory(prefix="dimarak-job-") as directory:
         directory = Path(directory)
         if operation == "cleanup":
@@ -2165,7 +2189,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "stack-release", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "stack-release", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "project-preview", "project-archive", "project-unarchive", "project-delete", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)
@@ -2205,7 +2229,7 @@ def invoke_helper(job, config):
                     response = entry
             if process.wait() or not response:
                 raise ValueError("No result.")
-            if history:
+            if history and job["operation"] != "project-preview":
                 response["result"] += "\n" + "\n".join(history)
             return response
         finally:

@@ -1,3 +1,5 @@
+import {homepage,renderPreview} from './home-preview.mjs';
+import {maintenance} from './lifecycle.mjs';
 import {agentSync,release as agentRelease} from './agent-sync.mjs';
 import {sshSetup} from './ssh-setup.mjs';
 import {monitor} from './monitor.mjs';
@@ -141,7 +143,7 @@ async function readBody(req,limit=64000) {
   }
   return JSON.parse(input);
 }
-const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('routes','preview-cleanup') AND status IN ('queued','running')").get(id);
+const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('routes','preview-cleanup','project-delete','project-archive','project-unarchive') AND status IN ('queued','running')").get(id);
 function validateRoutes(plan,id,workspace){
   const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(id).map(row=>JSON.parse(row.config));
   const pending=db.prepare("SELECT payload FROM agent_jobs WHERE operation='routes' AND status IN ('queued','running') AND plan_id<>?").all(id);
@@ -277,7 +279,7 @@ const server = createServer(async (req, res) => {
         return json(res, 200, { job });
       }
       if(path==='/agent/progress'&&typeof input.progress==='string'){
-        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND (operation IN ('deploy','build-check') OR (operation='logs' AND json_extract(payload,'$.follow')=1))").run(input.progress.slice(-12000),input.jobId,agent.id);
+        const changed=db.prepare("UPDATE agent_jobs SET result=? WHERE id=? AND agent_id=? AND status='running' AND (operation IN ('deploy','build-check','project-archive','project-delete','project-unarchive') OR (operation='logs' AND json_extract(payload,'$.follow')=1))").run(input.progress.slice(-12000),input.jobId,agent.id);
         return json(res,changed.changes?200:409,{accepted:!!changed.changes,cancel:!!db.prepare("SELECT 1 FROM agent_jobs WHERE id=? AND agent_id=? AND json_extract(payload,'$.cancel')=1").get(input.jobId,agent.id)});
       }
       if (path === '/agent/finish') {
@@ -336,6 +338,15 @@ const server = createServer(async (req, res) => {
     }
     const scoped=path.match(/^\/api\/plans\/([a-f0-9-]{36})(?:\/|$)/);
     if(scoped&&workspace.role!=='owner'&&policy.restricted(scoped[1]))return json(res,404,{error:'Project not found.'});
+    if(scoped&&path==='/api/plans/'+scoped[1]+'/homepage'&&req.method==='GET'){
+      const row=getPlan(workspace.workspaceId,scoped[1]);
+      if(!row)return json(res,404,{error:'Project not found.'});
+      const query=new URL(req.url,origin).searchParams,plan=JSON.parse(row.config);
+      const env=plan.environments.find(e=>e.name===query.get('environment'));
+      if(!env||query.get('version')!==String(row.version))return renderPreview(res,null);
+      const preview=await homepage(secret,row.id,plan,env).catch(()=>null);
+      return renderPreview(res,preview);
+    }
     if(scoped&&path.endsWith('/policy')&&req.method==='POST'){
       if(workspace.role!=='owner')return json(res,403,{error:'Owner required.'});
       const row=getPlan(workspace.workspaceId,scoped[1]);
@@ -695,6 +706,19 @@ const server = createServer(async (req, res) => {
         return json(res,202,{id});
       } catch(error){return json(res,400,{error:error.code?'DNS lookup failed. Check your records and retry.':error.message});}
     }
+    if(path==='/api/maintenance'&&req.method==='GET'&&membershipRole==='owner'){
+      const jobs=db.prepare(`SELECT id,operation,status,result,created_at,
+        json_extract(payload,'$.app') app,json_extract(payload,'$.environment.name') environment
+        FROM agent_jobs WHERE workspace_id=? AND operation IN ('project-archive','project-unarchive','project-delete')
+        ORDER BY created_at DESC LIMIT 20`).all(workspace.workspaceId);
+      return json(res,200,{jobs});
+    }
+    const lifecycleJob=path.match(/^\/api\/maintenance\/([a-f0-9-]{36})$/);
+    if(lifecycleJob&&req.method==='GET'&&membershipRole==='owner'){
+      const job=db.prepare("SELECT operation,status,result FROM agent_jobs WHERE workspace_id=? AND id=?").get(workspace.workspaceId,lifecycleJob[1]);
+      if(job&&maintenance.has(job.operation))return json(res,200,job);
+      return json(res,404,{error:'Operation not found.'});
+    }
     const jobMatch = path.match(/^\/api\/plans\/([a-f0-9-]{36})\/jobs$/);
     if (jobMatch && ['GET', 'POST'].includes(req.method)) {
       const row = getPlan(workspace.workspaceId, jobMatch[1]);
@@ -709,6 +733,15 @@ const server = createServer(async (req, res) => {
       try {
         const input = await readBody(req);
         const plan = JSON.parse(row.config);
+        if(maintenance.has(input.operation)){
+          if(membershipRole!=='owner'||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))
+            return json(res,403,{error:'Use the workspace owner account in the dashboard.'});
+          const agent=agents.list(workspace.workspaceId).find(a=>a.address===plan.vps);
+          if(!agent||sync.status(workspace.workspaceId,agent.id).state!=='current')
+            throw Error('Wait for an idle, up-to-date agent. Check Sync agents in VPS servers.');
+          const id=agents.queue(workspace.workspaceId,row.id,plan,input.operation,input.environment,'',input);
+          return json(res,202,{id});
+        }
         if(input.operation==='cancel'){
           agents.cancel(workspace.workspaceId,row.id,input.jobId);
           return json(res,202,{accepted:true});
@@ -785,6 +818,10 @@ const server = createServer(async (req, res) => {
       if (!getPlan(workspace.workspaceId, match[1])) return json(res, 404, { error: 'Project plan not found.' });
       let input;
       try { input = await readBody(req); } catch (error) { return json(res, 400, { error: error.message }); }
+      if(db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND status IN ('queued','running')").get(match[1]))
+        return json(res,409,{error:'Wait for pending project operations before removing this plan.'});
+      if(JSON.parse(getPlan(workspace.workspaceId,match[1]).config).environments.some(e=>e.archived))
+        return json(res,409,{error:'Restore or delete archived environments before removing the plan.'});
       if(pendingRoute(match[1]))return json(res,409,{error:'Wait for routing to finish.'});
       const changed = db.prepare('DELETE FROM plans WHERE workspace_id=? AND id=? AND version=?').run(workspace.workspaceId, match[1], Number(input.version));
       if (!changed.changes) return json(res, 409, { error: 'This plan changed. Refresh and try again.' });
@@ -801,6 +838,7 @@ const server = createServer(async (req, res) => {
           const old=getPlan(workspace.workspaceId,match[1]);
           if(old){
             const saved=JSON.parse(old.config);
+            if(saved.environments.some(e=>e.archived))throw Error('Restore archived environments before editing the project.');
             for(const prev of saved.environments){
               if(!prev.routed&&!prev.aliases?.length)continue;
               const env=plan.environments.find(e=>e.name===prev.name);

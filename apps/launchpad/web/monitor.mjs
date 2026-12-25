@@ -39,7 +39,7 @@ export function monitor(db,secret,check=probe,config=process.env,send=fetch){
         const settings=JSON.parse(row.settings);
         if(!settings.monitor)continue;
         const plan=JSON.parse(row.config),target=plan.environments.find(e=>e.name===row.env);
-        if(!target)continue;
+        if(!target||target.archived)continue;
         const issues=[];
         let health;
         try{health=await check(secret,row,plan,target);}catch{health='Health check failed';}
