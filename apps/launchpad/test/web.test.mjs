@@ -380,6 +380,7 @@ test('workspace access, owner-only edits, one-use plan import, and logout', { ti
   assert.equal((await submit({operation:'preview-cleanup'})).status,400);
   assert.equal((await submit({operation:'env-bulk',lines:[['PORT','80']]})).status,400);
   const lines=[['DB_USER','private-bulk-value'],['EMPTY','']];
+  assert.equal((await submit({operation:'env-bulk',lines,version:999})).status,400);
   assert.equal((await submit({operation:'env-bulk',lines})).status,202);
   const bulk=await polling();
   assert.deepEqual(JSON.parse(bulk.payload.value),lines);

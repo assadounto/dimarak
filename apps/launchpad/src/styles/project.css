@@ -326,6 +326,24 @@
 .project-page .run-check svg{color:#b77921}
 .project-page .run-check[data-ok=true] svg{color:var(--good)}
 .project-page .run-check span{color:var(--muted)}
+.deploy-env,.deploy-env .env-list,.deploy-env .env-scroll>div{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.deploy-env{padding:14px 0;border-bottom:var(--px-line)}
+.deploy-env :is(.px-bar,.px-row),.deploy-env .env-counts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.deploy-env .env-counts button{font:inherit;font-size:13px;color:var(--ink);background:var(--soft);border:1px solid transparent;padding:7px 11px;border-radius:9px;cursor:pointer}
+.deploy-env .env-counts button:is(:hover,[aria-pressed=true]){border-color:currentColor}
+.deploy-env .env-counts [data-kind=Configured]{color:var(--good)}
+.deploy-env .env-counts [data-kind=Managed]{color:var(--accent)}
+.deploy-env .env-counts :is([data-kind=Required],[data-kind=Conflict]){color:var(--danger,#bd3838)}
+.deploy-env .env-counts b{margin-left:5px}
+.deploy-env .env-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.deploy-env .env-add,.deploy-env .env-list{padding:16px;background:var(--soft);border:var(--px-line);border-radius:14px}
+.deploy-env :is(input,textarea,select){width:100%;min-width:0}
+.deploy-env .env-scroll{max-height:335px;overflow:auto;overscroll-behavior:contain}
+.deploy-env .env-scroll>div+div{margin-top:18px}
+.deploy-env .env-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:var(--px-line)}
+.deploy-env .env-item>div{min-width:0}
+.deploy-env .env-item code{font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.deploy-env .env-item small{display:block;margin-top:3px}
 .project-page .run-preflight{gap:10px;overflow-wrap:anywhere}
 .run-preflight .dns-fix{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border:var(--px-line);border-left:3px solid #d99124;padding:16px;border-radius:12px;background:var(--soft)}
 .run-preflight .dns-fix p,.run-preflight [role=alert] p{margin:0;font-size:14px;line-height:1.55}

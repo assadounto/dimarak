@@ -1,3 +1,24 @@
+// Only key names and explicit per-key annotations leave the server.
+export function templateKeys(body){
+  const keys=new Map();
+  let hint;
+  for(const line of body.split(/\r?\n/)){
+    const pair=line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{0,127})\s*=(.*)$/);
+    if(pair){
+      const hash=pair[2].lastIndexOf('#');
+      const value=pair[2].slice(0,hash).trim();
+      const tag=hash>0&&/\s/.test(pair[2][hash-1])&&/^(?:"[^"]*"|'[^']*'|[^#'"]*)$/.test(value)
+        ?pair[2].slice(hash+1).trim().match(/^@?(required|optional)$/i)?.[1]:undefined;
+      const kind=(tag||hint||'').toLowerCase();
+      keys.set(pair[1],keys.has(pair[1])&&keys.get(pair[1])!==kind?'':kind);
+    }
+    hint=line.match(/^\s*#\s*@?(required|optional)\s*$/i)?.[1];
+  }
+  if(!keys.size||keys.size>1000)throw Error('Expected 1 to 1000 template keys.');
+  const byKind=kind=>[...keys.keys()].filter(name=>keys.get(name)===kind);
+  return {names:[...keys.keys()],required:byKind('required'),optional:byKind('optional')};
+}
+
 import { createHash, createCipheriv, createDecipheriv, createSign, createPrivateKey, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -201,6 +222,10 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     const {sha}=await api(base+'/commits/'+encodeURIComponent(branch),token);
     if(!/^[a-f0-9]{40}$/.test(sha))throw new Error('GitHub returned an invalid revision.');
     if(!inspect)return {repo,sha};
+    return inspectSource(repo,sha,token,inspect,root);
+  }
+  async function inspectSource(repo,sha,token,inspect,root){
+    const base='/repos/'+repo.fullName;
     const folder=base+'/contents'+(root?'/'+root:'');
     const files=(await api(folder+'?ref='+sha,token)).filter(f=>f.type==='file').map(f=>f.name);
     if(inspect==='env-template'){
@@ -209,9 +234,7 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
       const file=await api(folder+'/'+template+'?ref='+sha,token);
       if(file.type!=='file'||file.encoding!=='base64'||file.size>262144)throw Error('Unsupported template file.');
       const body=Buffer.from(file.content,'base64').toString('utf8');
-      const names=[...new Set([...body.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]{0,127})[ \t]*=/gm)].map(m=>m[1]))];
-      if(!names.length||names.length>1000)throw Error('Expected 1 to 1000 template keys.');
-      return {sha,template,names};
+      return {sha,template,...templateKeys(body)};
     }
     let pkg={};
     if(files.includes('package.json')&&!files.includes('Dockerfile')){
@@ -304,5 +327,9 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if(commits[0]?.sha!==ref.commit.sha)throw Error('Refresh the branch.');
     return {source:{...source,branch},commits,token};
   }
-  return { stackSource,grantStack, commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
+  async function linkedTemplate(workspace,repository,branch,source,root){
+    const {commits,token}=await stackSource(workspace,repository,branch,source);
+    return inspectSource({fullName:repository},commits[0].sha,token,'env-template',root);
+  }
+  return { linkedTemplate,stackSource,grantStack, commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
 }

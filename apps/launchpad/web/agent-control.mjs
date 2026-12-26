@@ -517,6 +517,9 @@ export function agentControl(db, serviceSecret) {
         payload.revision=options.revision;
       }
       const lines=options.lines;
+      if(operation==='env-bulk'&&Array.isArray(lines)&&lines.some(pair=>Array.isArray(pair)&&
+        ((env.postgres&&pair[0]==='DATABASE_URL')||(env.redis&&pair[0]==='REDIS_URL'))))
+        throw Error('Launchpad supplies the connection URL for enabled managed services.');
       if(!Array.isArray(lines)||!lines.length||lines.length>100||Buffer.byteLength(JSON.stringify(lines))>24000)
         throw new Error('Import up to 100 variables and 24 KB at once.');
       const seen=new Set();

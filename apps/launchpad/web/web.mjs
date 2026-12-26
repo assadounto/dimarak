@@ -642,7 +642,10 @@ const server = createServer(async (req, res) => {
         }
         if(action==='commits')return json(res,200,{commits:projectGit.get(row)?(await projectGit.inspect(row,branch)).commits:await github.commits(wid,plan.repository,branch)});
         if(action==='env-template'){
-          const result=await github.source(wid,plan.repository,target.branch,'env-template',policy.read(row.id,environment).root);
+          const entry=projectGit.get(row),root=policy.read(row.id,environment).root;
+          const result=entry?await github.linkedTemplate(wid,plan.repository,target.branch,entry.source,root)
+            :await github.source(wid,plan.repository,target.branch,'env-template',root);
+          if(entry&&projectGit.get(row)?.version!==entry.version)throw Error('Repository connection changed.');
           return json(res,200,result);
         }
         if(action==='inspect'){
@@ -767,6 +770,8 @@ const server = createServer(async (req, res) => {
           agents.cancel(workspace.workspaceId,row.id,input.jobId);
           return json(res,202,{accepted:true});
         }
+        if(['env-bulk','build-env-bulk'].includes(input.operation)&&input.version!==undefined&&input.version!==row.version)
+          throw Error('Project settings changed. Refresh before saving variables.');
         if(input.operation==='autoscale')throw new Error('Use runtime settings for automatic scaling.');
         if(input.operation==='preview-cleanup')throw new Error('Reserved for closed previews.');
         if(input.operation==='routes')throw new Error('Use domain controls.');

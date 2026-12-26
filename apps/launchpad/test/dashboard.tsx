@@ -3,6 +3,7 @@ Object.assign(globalThis,{React});
 import {renderToStaticMarkup as render} from "react-dom/server";
 import assert from "node:assert/strict";
 import {Marketplace} from "../src/components/Marketplace";
+import {keyGroups} from "../src/components/DeploymentEnv";
 import {Servers} from "../src/components/Servers";
 import {ProjectPage,BuildMonitor} from "../src/components/Operations";
 for(const status of ["queued","running","succeeded","failed","cancelled"]){
@@ -16,6 +17,15 @@ const agent={id:"local",address:"187.7.23.201",pending:false,lastSeen:now,checke
 const project={id:"local",version:1,updatedAt:now,dns:[],plan:{app:"xonbay-web",repository:"Dimarak-Limited-HQ/xonbay-web",
   vps:agent.address,appPort:3000,sshPort:22,environments:[{name:"production" as const,domain:"xonbay-web.deploy.dimarak.com",
   aliases:["shop.example.org"],hostPort:13000,branch:"vps-preview",postgres:false,redis:false,actions:false,prisma:false}]}};
+const groups=keyGroups({...project.plan.environments[0],postgres:true,redis:true},
+ {names:["PORT","DATABASE_URL","REDIS_URL","OAUTH","SECRET","PUBLIC_VALUE","UNMARKED"],required:["SECRET"],optional:["OAUTH"]},
+ {runtime:{SECRET:"matched",REDIS_URL:"matched"},build:["PUBLIC_VALUE"],empty:{"app.env":["SECRET"],"build.env":[]},replicas:1});
+assert.deepEqual(groups.Managed.map(r=>r.name).sort(),["DATABASE_URL","NODE_ENV","PORT"]);
+assert.deepEqual(groups.Conflict.map(r=>r.name),["REDIS_URL"]);
+assert.equal(groups.Required[0].name,"SECRET");
+assert.equal(groups.Optional[0].name,"OAUTH");
+assert.equal(groups["Needs review"][0].name,"UNMARKED");
+assert.equal(groups.Configured[0].build,true);
 const options={canSync:true,owner:true,agents:[agent],refresh:async()=>{},plans:[project]};
 for(const tab of ["overview","services","monitoring","infrastructure","terminal","files","projects","databases","storage","backups","cleanup","logs","security","settings"]){
  const view=render(<Servers {...options} id="local" tab={tab}/>);

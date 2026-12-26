@@ -2,13 +2,13 @@ import {useEffect,useRef,useState} from "react";
 import {CircleCheck,TriangleAlert,Clock3,ShieldCheck} from "lucide-react";
 import {request} from "../../../../packages/ui/Dashboard";
 import {Records,type Result} from "./Domains";
-import {compareKeys} from "./ImportEnv";
+import {DeploymentEnv,type SavedKeys,type Template} from "./DeploymentEnv";
 import type {Project,Plan} from "./PlanForm";
 
 export type PortChange={portCheck:string;nextPort:number;version:number};
 type Check={id:string;status:string;result?:string};
 type Profile={framework?:string;build?:string;start?:string;warning?:string;sha?:string};
-type Audit={profile?:Profile;names?:string[];doctor?:string;env?:string;errors:string[]};
+type Audit={profile?:Profile;template?:Template;doctor?:string;env?:string;errors:string[]};
 type Env=Plan["environments"][number];
 
 type DomainCheck=Result&{issues:string[];unavailable?:boolean};
@@ -48,6 +48,7 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
   close:()=>void;deploy:(protectedRun:boolean,change?:PortChange)=>void
 }){
   const [audit,set]=useState<Audit>(),[handoff,protect]=useState(false);
+  const [editing,lock]=useState(false);
   const base="/api/plans/"+project.id;
   const internal=target.domain.endsWith(".internal.invalid");
   const dns=useDeploymentDns(base,target.name,project.version,internal);
@@ -68,11 +69,11 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
       }
       const [profile,template,doctor,env]=await Promise.all([
         read<Profile>("/releases",{action:"inspect"},"Build inspection"),
-        read<{names:string[]}>("/releases",{action:"env-template"},"Repository template"),
+        read<Template>("/releases",{action:"env-template"},"Repository template"),
         read<{id:string}>("/jobs",{operation:"doctor"},"VPS checks"),
         read<{id:string}>("/jobs",{operation:"env-check"},"Variable verification")
       ]);
-      if(active)set({profile,names:template?.names,doctor:doctor?.id,env:env?.id,errors});
+      if(active)set({profile,template,doctor:doctor?.id,env:env?.id,errors});
     }
     void run();
     return ()=>{active=false;clearTimeout(timer)};
@@ -90,15 +91,11 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
   const portOK=!!change||!!port?.startsWith("PASS");
   const profile=audit?.profile;
   const invalid=/^(Missing script|Clear the script)/.test(profile?.build||"");
-  let variables:string[]|undefined,replicas:number|undefined;
+  let report:SavedKeys|undefined;
   try{
-    if(env?.status==="succeeded"&&env.result){
-      const report=JSON.parse(env.result);
-      replicas=report.replicas;
-      if(audit?.names?.length)variables=[...new Set([...compareKeys(audit.names,[...Object.keys(report.runtime||{}),...report.build||[]]).missing,
-        ...report.empty["app.env"],...report.empty["build.env"]])];
-    }
+    if(env?.status==="succeeded"&&env.result)report=JSON.parse(env.result);
   }catch{/* Unreadable results stay unverified. */}
+  const replicas=report?.replicas;
   const canProtect=eligible&&replicas===1&&!change;
   const dnsPending=!internal&&!dns.checks&&!dns.error;
   const blockers=[
@@ -110,22 +107,23 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
     doctor&&!waiting(doctor)&&doctor.status!=="succeeded"&&!otherFailure&&"VPS checks failed. Review the diagnostics and retry.",
     doctor?.status==="succeeded"&&!portOK&&(port||"Could not verify the app port. Retry checks.")
   ].filter(Boolean);
-  const blocked=!!blockers.length||!ready||pending;
+  const blocked=editing||!!blockers.length||!ready||pending;
   const failures=dns.checks?.filter(d=>!d.ready)||[];
   const rows=[
     ["DNS routing",internal?"Private environment":ready?"Verified · "+dns.checks?.map(d=>d.domain).join(", "):dns.error?"DNS check unavailable":failures.map(d=>d.domain+" · "+(d.unavailable?"Lookup failed":"Routing needs attention")).join(", "),ready],
     ["App port "+(change?.nextPort||target.hostPort)+" → "+project.plan.appPort,change?"Port "+target.hostPort+" is busy. Launchpad will use "+change.nextPort+" and save it only after a successful deployment.":port||"Could not verify the app port. Retry checks.",portOK],
     ["Web proxy · 80 / 443",internal?"Private deployment · no public listener needed":proxy||"Proxy status unavailable",internal||proxy?.startsWith("PASS")||proxy?.startsWith("INFO")],
     ["Build configuration",profile?.build?[profile.framework,profile.build,profile.start,profile.warning].filter(Boolean).join(" · "):"Could not inspect the repository",!!profile?.build&&!invalid&&!profile.warning],
-    ["Environment keys",!variables?"No template comparison available · optional":variables.length?"Missing or empty · "+variables.join(", "):"Template keys present",variables?.length===0]
   ] as const;
   return <section ref={panel} className="px-card run-preflight">
     <div className="px-bar"><h2><ShieldCheck size={18}/>Deployment checks</h2><small>{target.name} · {target.branch}</small></div>
     {rows.map(([name,detail,ok],i)=>{
-      const loading=i===0?dnsPending:(!audit||(i===1||i===2)&&audit.doctor&&waiting(doctor)||i===4&&audit.env&&waiting(env));
+      const loading=i===0?dnsPending:(!audit||(i===1||i===2)&&audit.doctor&&waiting(doctor));
       const Icon=loading?Clock3:ok?CircleCheck:TriangleAlert;
       return <div className="run-check" key={name} data-ok={ok}><Icon size={17}/><strong>{name}</strong><span>{loading?"Checking…":detail}</span></div>
     })}
+    <DeploymentEnv {...{base,target,report,jobs,lock}} version={project.version} template={audit?.template}
+      loading={!!pending} disabled={!!hold} refresh={()=>{set(undefined);repeat(n=>n+1)}}/>
     {!ready&&!dnsPending&&<div className="dns-fix">
       <div className="px-bar"><strong>Deployment paused for DNS verification</strong>
         <button className="button secondary" disabled={dns.checking} onClick={dns.retry}>{dns.checking?"Checking…":"Recheck DNS"}</button></div>
@@ -141,11 +139,11 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
     {pending&&<small role="status">{!audit?"Inspecting repository and starting checks…":audit.doctor&&waiting(doctor)?"Waiting for the VPS agent to check ports and services…":"Waiting for the VPS agent to check environment keys…"}</small>}
     {doctor?.result&&<details><summary>VPS diagnostics</summary><pre>{doctor.result}</pre></details>}
     {audit?.errors.length?<small>{audit.errors.join(" · ")}</small>:null}
-    <small>Checks use the saved branch. Template keys may be optional or provided by managed services. Review any warnings before continuing.</small>
+    <small>{editing?"Finish saving or discard your edits to continue.":"Checks use the saved branch. Review any warnings before continuing."}</small>
     {canProtect&&<label className="handoff-option"><input type="checkbox" checked={handoff} onChange={e=>protect(e.target.checked)}/>Keep traffic online with a temporary second replica. Use only for apps that can run twice and have spare capacity.</label>}
     {replicas!==undefined&&replicas>1&&<small>Existing replicas roll one at a time when the route and port mapping are unchanged.</small>}
     <div className="px-row"><button className="button primary" disabled={!!blocked} onClick={()=>deploy(handoff&&canProtect,change)}>{change?"Deploy on port "+change.nextPort:"Continue to deploy"}</button>
-      {(pending?delayed:!!(blockers.length||audit?.errors.length))&&<button className="button secondary" disabled={!!hold} onClick={()=>repeat(n=>n+1)}>Retry checks</button>}
-      <button className="button secondary" onClick={close}>Cancel</button></div>
+      {(pending?delayed:!!(blockers.length||audit?.errors.length))&&<button className="button secondary" disabled={editing||!!hold} onClick={()=>repeat(n=>n+1)}>Retry checks</button>}
+      <button className="button secondary" disabled={editing} onClick={close}>Cancel</button></div>
   </section>
 }
