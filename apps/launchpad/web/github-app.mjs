@@ -19,6 +19,7 @@ export function templateKeys(body){
   return {names:[...keys.keys()],required:byKind('required'),optional:byKind('optional')};
 }
 
+import {archiveScan,scanCache} from './env-scan.mjs';
 import { createHash, createCipheriv, createDecipheriv, createSign, createPrivateKey, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -300,7 +301,7 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if(!response.token)throw Error('GitHub grant unavailable.');
     return response.token;
   }
-  async function stackSource(workspace,repository,branch,source){
+  async function stackSource(workspace,repository,branch,source,headOnly=false){
     if(!source){
       try{
         const r=await api('/repos/'+repository,null);
@@ -322,14 +323,38 @@ export function githubApp(db, secret, origin, { configuration, fetcher = fetch }
     if(!/^[A-Za-z0-9_./-]{1,200}$/.test(branch)||branch.includes('..'))throw Error('Invalid branch.');
     const ref=await api(path+'/branches/'+encodeURIComponent(branch),token);
     if(ref.name!==branch||!/^([a-f0-9]{40})$/.test(ref.commit.sha))throw Error('Branch unavailable.');
+    if(headOnly)return {sha:ref.commit.sha,token,source};
     const rows=await api(path+'/commits?per_page=20&sha='+ref.commit.sha,token);
     const commits=rows.filter(r=>/^[a-f0-9]{40}$/.test(r.sha)).map(r=>({sha:r.sha,title:String(r.commit.message).split('\n')[0].slice(0,120),date:r.commit.committer?.date}));
     if(commits[0]?.sha!==ref.commit.sha)throw Error('Refresh the branch.');
     return {source:{...source,branch},commits,token};
   }
-  async function linkedTemplate(workspace,repository,branch,source,root){
-    const {commits,token}=await stackSource(workspace,repository,branch,source);
-    return inspectSource({fullName:repository},commits[0].sha,token,'env-template',root);
+  // Coalesce overlapping checks only. Every later scan resolves fresh authorization and branch state.
+  const resolving=new Map();
+  function environmentRevision(workspace,repository,branch,entry){
+    const key=JSON.stringify([workspace,repository,branch,entry]);
+    if(!resolving.has(key)){
+      const task=entry?stackSource(workspace,repository,branch,entry,true).then(({sha,token,source})=>
+        ({id:source.id,sha,token})):
+        source(workspace,repository,branch).then(async({repo,sha})=>({id:repo.id,sha,token:await userToken(workspace)}));
+      resolving.set(key,task.finally(()=>resolving.delete(key)));
+    }
+    return resolving.get(key);
   }
-  return { linkedTemplate,stackSource,grantStack, commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
+  async function linkedTemplate(workspace,repository,branch,source,root){
+    const {sha,token}=await environmentRevision(workspace,repository,branch,source);
+    return inspectSource({fullName:repository},sha,token,'env-template',root);
+  }
+  const scans=scanCache();
+  async function scanEnvironment(workspace,repository,branch,entry,root=''){
+    const {id,sha,token}=await environmentRevision(workspace,repository,branch,entry);
+    return scans(workspace,id,sha,root,async()=>{
+      const res=await fetcher('https://api.github.com/repos/'+repository+'/tarball/'+sha,
+        {headers:headers(token),redirect:'manual',signal:AbortSignal.timeout(8000)});
+      await res.body?.cancel();
+      if(res.status!==302)throw Error('Archive unavailable.');
+      return archiveScan(res.headers.get('location'),root);
+    });
+  }
+  return { scanEnvironment,linkedTemplate,stackSource,grantStack, commits, pullState, source, status, register, registered, start, complete, repositories, repositoryManagers, branches, deploymentToken, disconnect };
 }

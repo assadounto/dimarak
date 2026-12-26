@@ -26,6 +26,13 @@ assert.equal(groups.Required[0].name,"SECRET");
 assert.equal(groups.Optional[0].name,"OAUTH");
 assert.equal(groups["Needs review"][0].name,"UNMARKED");
 assert.equal(groups.Configured[0].build,true);
+const detected=keyGroups(project.plan.environments[0],{names:["OTHER"],optional:["OTHER"]},
+  {runtime:{VITE_TITLE:"matched"},build:[],empty:{"app.env":[],"build.env":[]},replicas:1},
+  [{name:"VITE_TITLE",kind:"review",via:"Vite",build:true},{name:"API",kind:"default",via:"Node",build:false},
+   {name:"OTHER",kind:"required",via:"Guard",build:false},{name:"LOGIN",kind:"required",via:"Zod",build:false}]);
+assert.equal(detected.Required[0].name,"LOGIN");
+assert.equal(detected["Has default"][0].name,"API");
+assert.deepEqual(detected["Needs review"].map(r=>r.name),["OTHER","VITE_TITLE"]);
 const options={canSync:true,owner:true,agents:[agent],refresh:async()=>{},plans:[project]};
 for(const tab of ["overview","services","monitoring","infrastructure","terminal","files","projects","databases","storage","backups","cleanup","logs","security","settings"]){
  const view=render(<Servers {...options} id="local" tab={tab}/>);

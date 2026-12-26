@@ -641,10 +641,18 @@ const server = createServer(async (req, res) => {
           return json(res,201,{id});
         }
         if(action==='commits')return json(res,200,{commits:projectGit.get(row)?(await projectGit.inspect(row,branch)).commits:await github.commits(wid,plan.repository,branch)});
+        if(action==='env-scan'){
+          const entry=projectGit.get(row),root=policy.read(row.id,environment).root;
+          try{
+            const result=await github.scanEnvironment(wid,plan.repository,target.branch,entry?.source,root);
+            if(projectGit.get(row)?.version!==entry?.version||getPlan(wid,row.id)?.version!==version||
+                policy.read(row.id,environment).root!==root)throw Error();
+            return json(res,200,result);
+          }catch{return json(res,503,{error:'Source scan unavailable. Template and VPS checks still apply.'});}
+        }
         if(action==='env-template'){
           const entry=projectGit.get(row),root=policy.read(row.id,environment).root;
-          const result=entry?await github.linkedTemplate(wid,plan.repository,target.branch,entry.source,root)
-            :await github.source(wid,plan.repository,target.branch,'env-template',root);
+          const result=await github.linkedTemplate(wid,plan.repository,target.branch,entry?.source,root);
           if(entry&&projectGit.get(row)?.version!==entry.version)throw Error('Repository connection changed.');
           return json(res,200,result);
         }

@@ -57,6 +57,11 @@ test('GitHub App authorization, repository access and scoped deployment token', 
   const scoped=await app.stackSource('workspace-b','developer/app','main',grant);
   assert.equal(scoped.token,'scoped-token');
   assert.equal(scoped.source.id,34);
+  const beforeScan=calls.length;
+  const head=await app.stackSource('workspace-b','developer/app','main',grant,true);
+  assert.equal(head.sha,'a'.repeat(40));
+  assert.equal(calls.slice(beforeScan).some(c=>c.url.includes('/commits?')),false);
+  await assert.rejects(app.stackSource('workspace-b','developer/app','main',{...grant,id:44},true));
   await assert.rejects(app.grantStack('workspace-b','session',projectState,'code','developer/app','project:'));
   db.close();
 });
