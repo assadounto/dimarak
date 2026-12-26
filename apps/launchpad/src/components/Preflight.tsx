@@ -113,7 +113,7 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
   const blocked=!!blockers.length||!ready||pending;
   const failures=dns.checks?.filter(d=>!d.ready)||[];
   const rows=[
-    ["DNS and ownership",internal?"Private environment":ready?"Verified · "+dns.checks?.map(d=>d.domain).join(", "):dns.error?"DNS check unavailable":failures.map(d=>d.domain+" · "+(d.unavailable?"Lookup failed":!d.verified&&d.pointsHere?"TXT verification needed":!d.verified?"Routing and TXT verification needed":"Routing needs attention")).join(", "),ready],
+    ["DNS routing",internal?"Private environment":ready?"Verified · "+dns.checks?.map(d=>d.domain).join(", "):dns.error?"DNS check unavailable":failures.map(d=>d.domain+" · "+(d.unavailable?"Lookup failed":"Routing needs attention")).join(", "),ready],
     ["App port "+(change?.nextPort||target.hostPort)+" → "+project.plan.appPort,change?"Port "+target.hostPort+" is busy. Launchpad will use "+change.nextPort+" and save it only after a successful deployment.":port||"Could not verify the app port. Retry checks.",portOK],
     ["Web proxy · 80 / 443",internal?"Private deployment · no public listener needed":proxy||"Proxy status unavailable",internal||proxy?.startsWith("PASS")||proxy?.startsWith("INFO")],
     ["Build configuration",profile?.build?[profile.framework,profile.build,profile.start,profile.warning].filter(Boolean).join(" · "):"Could not inspect the repository",!!profile?.build&&!invalid&&!profile.warning],
@@ -132,11 +132,7 @@ export function Preflight({project,target,jobs,domainsHref,eligible,hold,close,d
       {dns.error&&<p>{dns.error}</p>}
       {failures.map(d=><div key={d.domain}>
         <p>{d.issues.join(" ")}</p>
-        {!d.unavailable&&d.mode==="custom"&&<>
-          {d.pointsHere&&<small>Routing is correct. Leave the address records unchanged.</small>}
-          <Records data={{...d,records:d.records.filter(r=>r.type==="TXT"?!d.verified:!d.pointsHere)}}/>
-          {!d.verified&&<small>If your provider appends the zone name, remove that suffix from the name above. For example, use <b>_dimarak</b> for the root domain.</small>}
-        </>}
+        {!d.unavailable&&d.mode==="custom"&&<Records data={d}/>}
       </div>)}
       <small role="status">Rechecking every 12 seconds. Continue unlocks when all required checks pass. <a className="px-link" href={domainsHref}>Open Domains →</a></small>
     </div>}

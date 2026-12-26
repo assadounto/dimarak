@@ -4,7 +4,7 @@ import {request} from "../../../../packages/ui/Dashboard";
 import {type Project,type Plan} from "./PlanForm";
 
 type Env=Plan["environments"][number];
-export type Result={addresses?:string[];checkedAt?:string;provider?:boolean;domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
+export type Result={addresses?:string[];checkedAt?:string;provider?:boolean;domain:string;mode:string;pointsHere:boolean;ready:boolean;expires:string|null;
   records:{type:string;name:string;value:string}[]};
 const suffix=".deploy.dimarak.com";
 
@@ -57,9 +57,9 @@ export function useHostname(project:Project,target:Env,enabled:boolean,release?:
 export function Records({data}:{data?:Result}){
   if(!data?.records.length)return null;
   return <div className="dns-records">
-    <p>Use the records below at your DNS provider. Keep the TXT record after verification.</p>
+    <p>Use the records below at your DNS provider.</p>
     {data.records.map(r=>{
-      const ok=r.type==="TXT"?data.verified:data.pointsHere;
+      const ok=data.pointsHere;
       return <div className="dns-record" key={r.type}>
         <div className="px-bar"><strong>{r.type} record</strong><small>{ok?"Verified":"Check this record"}</small></div>
         {[r.name,r.value].map((v,i)=><div className="dns-field" key={i}><small>{i?"Value":"Name"}</small>
@@ -70,15 +70,13 @@ export function Records({data}:{data?:Result}){
 }
 
 function StatusRows({data,name,vps,checking,error,preview=false}:{data?:Result;name:string;vps:string;checking:boolean;error?:string;preview?:boolean}){
-  const managed=name.endsWith(suffix);
   const rows:[string,boolean|undefined,string][]=[
     ["DNS routing",data?.pointsHere,data?.pointsHere?"Points to "+vps:data?.addresses?.length?"Found "+data.addresses.join(", ")+" · Expected "+vps:"Waiting for "+vps],
-    ...(!managed?[["Ownership",data?.verified,data?.verified?"TXT verified":"Add the TXT record"] as [string,boolean|undefined,string]]:[]),
     ...(!preview?[["HTTPS",!!data?.expires,data?.expires?"Valid until "+new Date(data.expires).toLocaleDateString():"Certificate pending"] as [string,boolean,string]]:[])
   ];
   return <div className="dns-report" aria-busy={checking}>
     {rows.map(([title,ok,text])=>{
-      const Icon=title==="HTTPS"?ShieldCheck:title==="Ownership"?LockKeyhole:Network;
+      const Icon=title==="HTTPS"?ShieldCheck:Network;
       const State=ok?CircleCheck:!data||title==="HTTPS"?Clock3:CircleAlert;
       return <div className="dns-step" key={title}><strong><Icon size={16}/>{title}</strong>
         <span className={ok?"confirmed":""}><State size={15}/><span title={text}>{data?text:checking?"Checking…":"Unavailable"}</span></span></div>
@@ -195,7 +193,7 @@ export function Domains(props:Props){
             <Records data={preview}/></>:<div className="dns-placeholder">
             {saving?<RefreshCw className="dns-spin" size={22}/>:<Globe2 size={22}/>}
             <strong>{saving?"Checking DNS…":"Verify your hostname"}</strong>
-            <p>{saving?"Looking up routing and ownership.":mode==="managed"?"Check that your subdomain points to this VPS.":"Verify DNS to see the routing and ownership records you need."}</p></div>}
+            <p>{saving?"Checking DNS routing.":mode==="managed"?"Check that your subdomain points to this VPS.":"Check DNS to see the records you need."}</p></div>}
         </div>
         <div className="px-row"><button className="button primary dns-submit" disabled={busy}>{saving?(actionName==="add"?"Connecting…":actionName==="dns"?"Creating…":"Checking…"):ready?"Connect domain":preview?.domain===next?"Recheck DNS":"Verify DNS"}</button>
           <button type="button" className="button secondary" disabled={saving} onClick={()=>{edit(false);fail("");setPreview(undefined)}}>Cancel</button></div>

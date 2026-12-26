@@ -13,40 +13,28 @@ test('managed names require a shared server, platform authorization and an avail
   assert.throws(()=>validateDomains(plan(host),true,[plan(host)]));
   validateDomains(plan('store.example.com'),false,[]);
 });
-test('custom hostname proof is scoped to the project and all destination records must match',async()=>{
-  const env=plan('store.example.com').environments[0];
-  const info=domainInfo('secret','p',env,sharedAddress);
-  const resolver={resolve4:async()=>[sharedAddress],resolve6:async()=>[],resolveTxt:async()=>[[info.records[1].value]]};
-  const check=target=>checkDomain(target,sharedAddress,false,resolver).then(v=>v.ready);
-  assert.equal(await check(info),true);
-  assert.equal(await check(domainInfo('secret','other',env,sharedAddress)),false);
-  resolver.resolve6=async()=>['2001:db8::1'];
-  assert.equal(await check(info),false);
-  resolver.resolve6=async()=>[];
-  resolver.resolveTxt=async()=>[];
-  assert.equal(await check(info),false);
-  const managed=domainInfo('secret','p',plan(host).environments[0],sharedAddress);
-  assert.equal(await check(managed),true);
-  resolver.resolve4=async()=>[];
-  assert.equal(await check(managed),false);
-});
-
-test('preflight isolates missing ownership, conflicting addresses and transient failures on aliases',async()=>{
+test('public deployments check every DNS address without requesting TXT, including on shared VPSs',async()=>{
   const target={name:'production',domain:'store.example.com',aliases:['www.example.com']};
-  const proof=name=>domainInfo('secret','p',{...target,domain:name},sharedAddress).records[1].value;
-  const resolver={resolve4:async()=>[sharedAddress],resolve6:async()=>[],resolveTxt:async name=>
-    name.includes('www')?[]:[[proof(target.domain)]]};
-  const check=()=>deploymentDns('secret','p',target,sharedAddress,resolver);
-  const [main,alias]=await check();
-  assert.equal(main.ready,true);
-  assert.deepEqual(alias.issues,['Verify ownership of www.example.com with the TXT record at _dimarak.www.example.com.']);
-  resolver.resolveTxt=async name=>[[proof(name.slice(9))]];
-  assert.ok((await check()).every(s=>s.ready));
-  resolver.resolve6=async()=>['2001:db8::1'];
-  assert.match((await check())[0].issues[0],/2001:db8/);
-  resolver.resolve6=async()=>{throw Error('timeout')};
-  assert.equal((await check())[0].unavailable,true);
-  assert.ok((await deploymentDns('secret','p',{domain:'demo-production.internal.invalid'},sharedAddress,resolver))[0].ready);
+  for(const vps of [sharedAddress,'185.97.144.164']){
+    const info=domainInfo(target,vps);
+    assert.deepEqual(info.records,[{type:'A',name:target.domain,value:vps}]);
+    const resolver={resolve4:async()=>[vps],resolve6:async()=>[]};
+    const check=()=>deploymentDns(target,vps,resolver);
+    assert.ok((await check()).every(s=>s.ready&&s.issues.length===0));
+    resolver.resolve6=async name=>name===target.domain?[]:['2001:db8::1'];
+    const [main,alias]=await check();
+    assert.ok(main.ready&&!alias.ready);
+    assert.match(alias.issues[0],/www.example.com.*2001:db8/);
+    resolver.resolve6=async()=>[];
+    resolver.resolve4=async()=>[];
+    assert.equal((await checkDomain(info,vps,false,resolver)).ready,false);
+    resolver.resolve4=async()=>{throw Error('timeout')};
+    assert.equal((await check())[0].unavailable,true);
+    assert.ok((await deploymentDns({domain:'demo-production.internal.invalid'},vps,resolver))[0].ready);
+  }
+  assert.equal(domainInfo(target,'vps.example.org').records[0].type,'CNAME');
+  assert.equal(domainInfo(target,'2001:db8::1').records[0].type,'AAAA');
+  assert.deepEqual(domainInfo({domain:host},sharedAddress).records,[]);
 });
 
 test('add, promote and remove hostnames without altering the original plan',()=>{
@@ -98,11 +86,11 @@ test('routing policies allow local paths and prevent loops and external redirect
 test('DNS provisioning is scoped to the workspace and zone and refuses overwrite',async()=>{
  const {createRecords}=await import('../web/domains.mjs');
  const conf={VPS_DNS_WORKSPACE:'w',VPS_DNS_ZONE:'example.org',VPS_DNS_ZONE_ID:'a'.repeat(32),VPS_DNS_TOKEN:'fake'};
- const info=domainInfo('secret','p',plan('a.example.org').environments[0],sharedAddress);
+ const info=domainInfo(plan('a.example.org').environments[0],sharedAddress);
  let writes=0,conflict=false;
  const send=async(url,init)=>{if(init.method==='POST')writes++;return {ok:true,json:async()=>({success:true,result:conflict?[{type:'A',content:'other'}]:[]})}};
  await assert.rejects(createRecords('wrong',info,conf,send));
  await assert.rejects(createRecords('w',{...info,domain:'badexample.org'},conf,send));
  conflict=true;await assert.rejects(createRecords('w',info,conf,send));assert.equal(writes,0);
- conflict=false;await createRecords('w',info,conf,send);assert.equal(writes,2);
+ conflict=false;await createRecords('w',info,conf,send);assert.equal(writes,1);
 });

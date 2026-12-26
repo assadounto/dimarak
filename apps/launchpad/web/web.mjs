@@ -46,7 +46,7 @@ const agents = agentControl(db, secret);
 const sync=agentSync(db);
 const setup=sshSetup(agents,origin);
 const policy=policies(db,agents);
-const health=monitor(db,secret);
+const health=monitor(db);
 const healthTimer=setInterval(()=>health.tick().catch(()=>console.error('Monitor check failed')),300000);
 healthTimer.unref();
 const schedule=setInterval(()=>{
@@ -157,7 +157,7 @@ function validateRoutes(plan,id,workspace){
   validateDomains(plan,workspace.platformOwner===true,others);
 }
 async function verifyTarget(row,plan,target) {
-  const failed=(await deploymentDns(secret,row.id,target,plan.vps)).find(s=>!s.ready);
+  const failed=(await deploymentDns(target,plan.vps)).find(s=>!s.ready);
   if(failed)throw new Error(failed.issues.join(' '));
 }
 const capacityTimer=setInterval(()=>policy.autoscale(verifyTarget).catch(()=>console.error('Capacity check failed')),300000);
@@ -361,7 +361,7 @@ const server = createServer(async (req, res) => {
       const query=new URL(req.url,origin).searchParams,plan=JSON.parse(row.config);
       const env=plan.environments.find(e=>e.name===query.get('environment'));
       if(!env||query.get('version')!==String(row.version))return renderPreview(res,null);
-      const preview=await homepage(secret,row.id,plan,env).catch(()=>null);
+      const preview=await homepage(plan,env).catch(()=>null);
       return renderPreview(res,preview);
     }
     if(scoped&&path.endsWith('/policy')&&req.method==='POST'){
@@ -464,7 +464,7 @@ const server = createServer(async (req, res) => {
         if(action==='certificate'){
           if(plan.vps!==server.address||![target.domain,...(target.aliases||[])].includes(domain)||domain.endsWith('.internal.invalid'))
             throw new Error('Select a published hostname on this VPS.');
-          const result=await checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps,true);
+          const result=await checkDomain(domainInfo({...target,domain},plan.vps),plan.vps,true);
           return json(res,200,{ready:result.ready,expires:result.expires||null});
         }
         if(action!=='migrate'||plan.vps===server.address||!server.lastSeen||Date.now()-Date.parse(server.lastSeen)>120000)
@@ -703,22 +703,22 @@ const server = createServer(async (req, res) => {
         if(!env) return json(res,400,{error:'Environment not found.'});
         if(action==='preflight'){
           if(version!==row.version)throw Error('Project settings changed. Refresh the project.');
-          return json(res,200,{checks:await deploymentDns(secret,row.id,env,plan.vps)});
+          return json(res,200,{checks:await deploymentDns(env,plan.vps)});
         }
         if(!action) {
           const name=domain??env.domain;
           if(![env.domain,...(env.aliases||[])].includes(name)) throw new Error('Unknown hostname.');
-          return json(res,200,await checkDomain(domainInfo(secret,row.id,{...env,domain:name},plan.vps),plan.vps,true));
+          return json(res,200,await checkDomain(domainInfo({...env,domain:name},plan.vps),plan.vps,true));
         }
         if(version!==row.version) throw new Error('Refresh the project before editing domains.');
         const next=routeChange(plan,environment,action==='dns'?'preview':action,domain,{redirect,rules});
         validateRoutes(next,row.id,workspace);
         if(action!=='remove'){
-          const info=domainInfo(secret,row.id,{...env,domain},plan.vps);
+          const info=domainInfo({...env,domain},plan.vps);
           if(action==='dns')await createRecords(workspace.workspaceId,info);
           const status=await checkDomain(info,plan.vps);
           if(action==='preview'||action==='dns')return json(res,200,{...status,provider:!!providerFor(workspace.workspaceId,info)});
-          if(!status.ready)throw new Error('Verify DNS and ownership first.');
+          if(!status.ready)throw new Error('Check that all DNS addresses point to this VPS.');
         }
         if(getPlan(workspace.workspaceId,row.id)?.version!==version || db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND operation IN ('deploy','scale','autoscale','routes','preview-cleanup') AND status IN ('queued','running')").get(row.id))
           throw new Error('Wait for pending changes and refresh the project.');

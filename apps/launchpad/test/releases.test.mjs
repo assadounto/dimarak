@@ -91,7 +91,7 @@ test('monitor deduplicates simulated outages, scopes dashboard reports and sends
  const agent=agents.redeem(agents.enroll('w',plan.vps).enrollment);
  agents.sample(agent,{cpu:10,memory:40,disk:50,uptime:1,rx:2,tx:3,memoryGiB:4,diskGiB:80});
  let health='HTTP 503';const mail=[];
- const healthCheck=monitor(db,'secret',async()=>health,{VPS_RESEND_KEY:'fake',VPS_ALERT_FROM:'test@example.org'},
+ const healthCheck=monitor(db,async()=>health,{VPS_RESEND_KEY:'fake',VPS_ALERT_FROM:'test@example.org'},
    async(url,options)=>{mail.push(JSON.parse(options.body));return {ok:true}});
  const settings={cpu:0,memory:0,hour:2,minute:10,operation:'off',monitor:true,email:'owner@example.org'};
  policy.save('x','production',settings);

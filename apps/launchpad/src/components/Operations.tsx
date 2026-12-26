@@ -386,7 +386,7 @@ export function ProjectPage({
       {owner&&!internal&&<div className="run-certificate" aria-label="Certificate status">
         <div className="px-bar"><strong><Globe2 size={15}/> HTTPS</strong><Badge value={certificate}/></div>
         <small role="status">{host.error?"Verification failed. Retrying automatically.":host.checking?"Verifying DNS and HTTPS…":updatingRoute?"The VPS is updating routing. We’ll verify the certificate when it finishes.":httpsReady&&routeInstalled?
-          "Valid until "+new Date(host.data!.expires!).toLocaleDateString():!host.data?.ready?"Checking DNS routing and ownership automatically.":routeInstalled?
+          "Valid until "+new Date(host.data!.expires!).toLocaleDateString():!host.data?.ready?"Checking DNS routing automatically.":routeInstalled?
           "The release is routed. Checking for a valid certificate automatically.":"Certificate checks continue after routing."}</small>
         {host.data?.checkedAt&&<small>Last checked {new Date(host.data.checkedAt).toLocaleTimeString()}</small>}
       </div>}

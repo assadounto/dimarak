@@ -1,5 +1,4 @@
 import { isHostname } from '../cli/dns.mjs';
-import { createHmac } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { connect } from 'node:tls';
@@ -65,13 +64,11 @@ export function routeChange(plan, environment, action, domain, options={}) {
   return next;
 }
 
-export function domainInfo(secret,id,env,vps) {
+export function domainInfo(env,vps) {
   const domain = env.domain;
   const mode = internal(domain) ? 'internal' : managed(domain) ? 'managed' : 'custom';
-  const proof = createHmac('sha256',secret).update(JSON.stringify(['domain-proof',id,env.name,domain,vps])).digest('hex').slice(0,32);
   const records = mode === 'custom' ? [
-    {type:isIP(vps)===6?'AAAA':isIP(vps)?'A':'CNAME',name:domain,value:vps},
-    {type:'TXT',name:'_dimarak.'+domain,value:'dimarak-verification='+proof}
+    {type:isIP(vps)===6?'AAAA':isIP(vps)?'A':'CNAME',name:domain,value:vps}
   ] : [];
   return {domain,mode,records};
 }
@@ -102,27 +99,24 @@ export async function checkDomain(info,vps,checkTLS=false,resolver=new Resolver(
   const addresses=async host=>isIP(host)?[host]:(await Promise.all([
     lookup(()=>resolver.resolve4(host)),lookup(()=>resolver.resolve6(host))
   ])).flat();
-  const [actual,expected,txt]=await Promise.all([addresses(info.domain),addresses(vps),
-    info.mode==='managed'?[]:lookup(()=>resolver.resolveTxt(info.records[1].name))]);
+  const [actual,expected]=await Promise.all([addresses(info.domain),addresses(vps)]);
   const pointsHere=actual.length>0 && actual.every(ip=>expected.includes(ip));
-  const verified=info.mode==='managed' || txt.some(parts=>parts.join('')===info.records[1].value);
-  const ready=pointsHere && verified;
+  const ready=pointsHere;
   const ip=actual.find(publicAddress);
   const expires=checkTLS && ready && ip ? await certificate(info.domain,ip) : null;
-  return {...info,pointsHere,verified,ready,expires,addresses:actual.slice(0,8),checkedAt:new Date().toISOString()};
+  return {...info,pointsHere,ready,expires,addresses:actual.slice(0,8),checkedAt:new Date().toISOString()};
 }
 
-// Preview and final deployment use the same saved hostnames and ownership rules.
-export async function deploymentDns(secret,id,target,vps,resolver){
+// Preview and final deployment use the same saved hostnames and routing rules.
+export async function deploymentDns(target,vps,resolver){
   return Promise.all([target.domain,...(target.aliases||[])].map(async domain=>{
-    const info=domainInfo(secret,id,{...target,domain},vps);
+    const info=domainInfo({...target,domain},vps);
     try{
       const status=await checkDomain(info,vps,false,resolver);
       const issues=[];
       if(!status.ready){
-        if(!status.pointsHere)issues.push('Point '+domain+' to '+vps+
+        issues.push('Point '+domain+' to '+vps+
           (status.addresses.length?' (currently '+status.addresses.join(', ')+').':' (no address found).'));
-        if(!status.verified)issues.push('Verify ownership of '+domain+' with the TXT record at '+info.records[1].name+'.');
       }
       return {...status,issues};
     }catch{

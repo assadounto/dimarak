@@ -39,10 +39,10 @@ function socialImage(html,origin){
   }
 }
 
-export async function homepage(secret,id,plan,env,verify=checkDomain,read=probe){
+export async function homepage(plan,env,verify=checkDomain,read=probe){
   if(!env||env.archived||env.domain.endsWith('.internal.invalid')||!isHostname(env.domain))return null;
   const domain=env.domain;
-  const state=await verify(domainInfo(secret,id,env,plan.vps),plan.vps);
+  const state=await verify(domainInfo(env,plan.vps),plan.vps);
   const ip=state.addresses?.find(publicAddress);
   if(!state.ready||!ip)return null;
   const origin='https://'+domain;
@@ -51,7 +51,7 @@ export async function homepage(secret,id,plan,env,verify=checkDomain,read=probe)
     const to=new URL(headers.location,origin);
     if(to.origin===origin)return {origin,frame:true};
     if(to.protocol==='https:'&&env.aliases?.includes(to.hostname)&&!to.port&&isHostname(to.hostname)){
-      const alias=await verify(domainInfo(secret,id,{...env,domain:to.hostname},plan.vps),plan.vps);
+      const alias=await verify(domainInfo({...env,domain:to.hostname},plan.vps),plan.vps);
       if(alias.ready&&alias.addresses?.some(publicAddress))return {origin:to.origin,frame:true};
     }
     return null;

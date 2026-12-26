@@ -14,10 +14,10 @@ const probe=async(domain,ip)=>{
 test('preview only loads verified public environments',async()=>{
   const forbidden=()=>assert.fail('unexpected external request');
   for(const target of [undefined,{...env,archived:true},{...env,domain:'app.internal.invalid'}])
-    assert.equal(await homepage('key','id',plan,target,forbidden,forbidden),null);
+    assert.equal(await homepage(plan,target,forbidden,forbidden),null);
   for(const result of [{ready:false,addresses:[plan.vps]},{ready:true,addresses:['127.0.0.1','169.254.169.254']}])
-    assert.equal(await homepage('key','id',plan,env,async()=>result,forbidden),null);
-  const info=await homepage('key','id',plan,env,verified,probe);
+    assert.equal(await homepage(plan,env,async()=>result,forbidden),null);
+  const info=await homepage(plan,env,verified,probe);
   assert.deepEqual(info,{origin:'https://demo.example.org',frame:true});
   renderPreview({writeHead(status,headers){
     assert.equal(status,200);
@@ -28,7 +28,7 @@ test('preview only loads verified public environments',async()=>{
   }},info);
 });
 test('framing restrictions use same-site social artwork only and external redirects are declined',async()=>{
-  const show=(headers,body,statusCode=200)=>homepage('key','id',plan,env,verified,async()=>({headers:{...html,...headers},html:body,statusCode}));
+  const show=(headers,body,statusCode=200)=>homepage(plan,env,verified,async()=>({headers:{...html,...headers},html:body,statusCode}));
   const blocked={'x-frame-options':'DENY'};
   assert.deepEqual(await show(blocked,'<meta property="og:image" content="/share.jpg">'),
     {image:'https://demo.example.org/share.jpg',origin:'https://demo.example.org'});

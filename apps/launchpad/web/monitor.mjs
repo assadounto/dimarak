@@ -2,11 +2,11 @@ import { request } from 'node:https';
 import {isIP} from 'node:net';
 import {publicAddress,domainInfo,checkDomain} from './domains.mjs';
 
-export async function probe(secret,row,plan,target){
+export async function probe(plan,target){
   if(isIP(plan.vps)!==4||!publicAddress(plan.vps)||target.domain.endsWith('.internal.invalid'))
     return 'Requires a public domain and IPv4 VPS';
-  const state=await checkDomain(domainInfo(secret,row.id,target,plan.vps),plan.vps,true);
-  if(!state.ready)return 'DNS or ownership verification failed';
+  const state=await checkDomain(domainInfo(target,plan.vps),plan.vps,true);
+  if(!state.ready)return 'DNS routing verification failed';
   if(!state.expires)return 'HTTPS unavailable';
   return new Promise(resolve=>{
     const req=request({hostname:plan.vps,port:443,servername:target.domain,agent:false,
@@ -20,7 +20,7 @@ export async function probe(secret,row,plan,target){
   });
 }
 
-export function monitor(db,secret,check=probe,config=process.env,send=fetch){
+export function monitor(db,check=probe,config=process.env,send=fetch){
   db.exec(`CREATE TABLE IF NOT EXISTS observations(plan TEXT,env TEXT,checked INTEGER,summary TEXT,mail TEXT,
     PRIMARY KEY(plan,env),FOREIGN KEY(plan) REFERENCES plans(id) ON DELETE CASCADE)`);
   const ready=!!(config.VPS_RESEND_KEY&&config.VPS_ALERT_FROM);
@@ -42,7 +42,7 @@ export function monitor(db,secret,check=probe,config=process.env,send=fetch){
         if(!target||target.archived)continue;
         const issues=[];
         let health;
-        try{health=await check(secret,row,plan,target);}catch{health='Health check failed';}
+        try{health=await check(plan,target);}catch{health='Health check failed';}
         if(health!=='Healthy')issues.push(health);
         const sample=db.prepare('SELECT s.* FROM samples s JOIN agents a ON a.id=s.agent WHERE a.workspace_id=? AND a.address=? ORDER BY s.tick DESC LIMIT 1').get(row.workspace_id,plan.vps);
         if(!sample||Date.now()-sample.tick>600000)issues.push('Telemetry stale');

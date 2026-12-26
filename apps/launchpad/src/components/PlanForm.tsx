@@ -142,7 +142,7 @@ function Fields({
           <label>Custom domain
             <input name={name+".domain"} defaultValue={env && !env.domain.endsWith(".internal.invalid") && !env.domain.endsWith(suffix) ? env.domain : ""}
               placeholder={prod?"app.example.com":"dev.example.com"} required/>
-            <small>Save to get DNS verification records.</small>
+            <small>Save to see where to point your domain.</small>
           </label>}
         {!managed && <small>Dimarak names are managed by the platform owner on the shared VPS.</small>}
         <label>
