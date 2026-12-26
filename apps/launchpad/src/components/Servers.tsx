@@ -1,9 +1,10 @@
 import {AgentSync} from "./AgentSync";
 import {Terminal} from "./Terminal";
 import {Infrastructure,Security,type Grant} from "./Infrastructure";
+import {VpsCare} from "./VpsCare";
 import {Recovery} from "./Recovery";
 import {Files} from "./Files";
-import {SquareTerminal,FolderOpen} from "lucide-react";
+import {Brush,SquareTerminal,FolderOpen} from "lucide-react";
 import {Databases,type DatabaseInfo} from "./Databases";
 import { Activity, Boxes, RefreshCw, Server, ServerCog, Cpu, MemoryStick, HardDrive, Network, ArrowDownLeft, ArrowUpRight, ChevronRight, Clock3, Layers3, Database, Box, Archive, ScrollText, ShieldCheck, Settings2, LayoutDashboard, FolderGit2, Container, Info, RotateCcw, Play, Square, Download, Plus, Search } from "lucide-react";
 import { useState, useEffect, useId } from "react";
@@ -122,7 +123,7 @@ function ServerCard({agent,owner,refresh,compact}:{compact?:boolean;agent:Agent;
     </>
   </section>;
 }
-const navigation={Overview:LayoutDashboard,Monitoring:Activity,Infrastructure:Network,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
+const navigation={Overview:LayoutDashboard,Monitoring:Activity,Infrastructure:Network,Services:Boxes,Terminal:SquareTerminal,Files:FolderOpen,Projects:FolderGit2,Databases:Database,Storage:HardDrive,Backups:Archive,Cleanup:Brush,Logs:ScrollText,Security:ShieldCheck,Settings:Settings2};
 const sections=Object.keys(navigation) as (keyof typeof navigation)[];
 const metrics=[["cpu","CPU",Cpu,"#7561e4"],["memory","Memory",MemoryStick,"#2584cf"],["disk","Disk",HardDrive,"#119986"]] as const;
 const stamp=(v:string|number)=>new Date(v).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
@@ -219,7 +220,7 @@ export function Servers({agents,owner,refresh,id,tab,plans,canSync}:{canSync?:bo
       <div className="px-head"><div className="px-row"><span className="px-mark"><Server size={25}/></span><div><h1>{agent.address}</h1><small>Last contact {agent.lastSeen?stamp(agent.lastSeen):"pending"}</small></div><State agent={agent}/></div>
         <button className="button secondary" onClick={()=>void refresh()}><RefreshCw size={15}/>Refresh</button></div>
       <div className="host-layout">
-        <nav className="host-nav" aria-label="Server sections">{sections.filter(name=>owner||["Projects","Overview"].includes(name)).map(name=>{const Icon=navigation[name];return <a key={name} aria-current={page===name?"page":undefined} href={path+"/"+name.toLowerCase()}><Icon size={17}/>{name}</a>})}</nav>
+        <nav className="host-nav" aria-label="Server sections">{sections.filter(name=>name==="Cleanup"?owner&&canSync:owner||["Projects","Overview"].includes(name)).map(name=>{const Icon=navigation[name];return <a key={name} aria-current={page===name?"page":undefined} href={path+"/"+name.toLowerCase()}><Icon size={17}/>{name}</a>})}</nav>
         <div className="px-stack">
           {page==="Overview"&&<>
             <section className="px-card host-facts">
@@ -238,6 +239,7 @@ export function Servers({agents,owner,refresh,id,tab,plans,canSync}:{canSync?:bo
             {agent.links?.map(s=><a className="px-link" key={s.id} href={"#projects/"+s.id}>{s.name} · CLI stack →</a>)}
             {items.map(p=><a className="px-link" key={p.id} href={"#projects/"+p.id}>{p.plan.app} · {p.plan.repository} →</a>)}</section>}
           {owner&&page==="Databases"&&<Databases serviceName={serviceName} key={agent.id+tab} agent={agent} projects={items} detected={databases} refresh={refresh} online={serverState(agent)==="Online"}/>}
+          {owner&&canSync&&["Backups","Security","Cleanup"].includes(page)&&<VpsCare key={agent.id+page} {...{agent,page,refresh}}/>}
           {owner&&page==="Backups"&&<Recovery agent={agent} items={items} refresh={refresh} online={serverState(agent)==="Online"}/>}
           {owner&&page==="Storage"&&<section className="px-card"><h2><Box size={19}/>Docker volumes</h2>
             {agent.host?.volumes.map(name=><code key={name}>{name}</code>)}

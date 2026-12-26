@@ -1,3 +1,10 @@
+.vps-care {overflow-wrap:anywhere}
+.vps-care .care-file {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;padding-top:15px;border-top:var(--px-line)}
+.vps-care small {display:block;margin-top:6px}
+.vps-care .care-confirm {padding:18px;border-radius:12px;background:var(--soft);border:var(--px-line)}
+.vps-care .care-confirm input {display:block;width:100%;margin-top:10px}
+.vps-care>.button {justify-self:start}
+.vps-care summary {cursor:pointer;font-weight:600}
 .agent-sync .px-card,.agent-sync form,.agent-sync .sync-target{display:grid;gap:14px;justify-items:stretch}
 .agent-sync .sync-target{border-top:1px solid var(--line);padding-top:14px}
 .agent-sync .sync-target code{white-space:normal;overflow-wrap:anywhere;font-size:12px}

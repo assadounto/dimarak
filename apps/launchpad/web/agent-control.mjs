@@ -1,3 +1,4 @@
+import {finishRestore} from './host-care.mjs';
 import {availableCandidates,choosePort,commitPort} from './auto-port.mjs';
 import {maintenance,guardLifecycle,finishLifecycle} from './lifecycle.mjs';
 import {isIPv4} from "node:net";
@@ -381,6 +382,7 @@ export function agentControl(db, serviceSecret) {
       setTimeout(()=>connectionResults.delete(id),45000).unref();
     }
     const output = transient?'':['console-run','database-read'].includes(row.operation)?seal(String(result??'').slice(0,20000)):row.operation==='env-check'?environmentSummary(success,result):['env-set','env-bulk','build-env-set','build-env-bulk','env-replace','build-env-replace','env-copy','env-restore'].includes(row.operation) ? (success === true ? 'Environment saved. Redeploy to apply it.' : 'Could not save the variable.') : String(result ?? '').slice(0, 64000);
+    if(row.operation==='deleted-restore'&&success===true)finishRestore(db,row.workspace_id,payload);
     if(row.operation==='deploy'&&payload.previousPort&&success===true)commitPort(db,row,payload);
     if(maintenance.has(row.operation)&&row.operation!=='project-preview'&&success===true)finishLifecycle(db,row,payload);
     if(row.operation==='routes' && success===true){

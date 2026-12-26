@@ -4,6 +4,8 @@ export function guardLifecycle(db,workspace,id,plan,op,env,options){
   const changing=maintenance.has(op);
   const row=db.prepare('SELECT version,config FROM plans WHERE workspace_id=? AND id=?').get(workspace,id);
   if(!row)throw Error('Project not found.');
+  if(db.prepare("SELECT 1 FROM agent_jobs WHERE operation='deleted-restore' AND status IN ('queued','running') AND json_extract(payload,'$.restore.id')=?").get(id))
+    throw Error('Wait for project recovery to finish.');
   const saved=JSON.parse(row.config);
   const target=saved.environments.find(item=>item.name===env.name);
   if(!target||saved.app!==plan.app||saved.vps!==plan.vps||saved.repository!==plan.repository)

@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dnsRecords } from '../cli/dns.mjs';
+import {queueCare,careResult} from './host-care.mjs';
 import { exportWebPlan, normalizeWebPlan } from '../cli/web-plan.mjs';
 import {allows,assignedProjects,assignedAction} from './assigned.mjs';
 import {projectAccess} from './project-access.mjs';
@@ -143,10 +144,15 @@ async function readBody(req,limit=64000) {
   }
   return JSON.parse(input);
 }
-const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND (operation IN ('routes','preview-cleanup','project-delete','project-archive','project-unarchive') OR (operation='deploy' AND json_extract(payload,'$.previousPort') IS NOT NULL)) AND status IN ('queued','running')").get(id);
+const pendingRoute=id=>db.prepare("SELECT 1 FROM agent_jobs WHERE operation='deleted-restore' AND status IN ('queued','running') AND json_extract(payload,'$.restore.id')=?").get(id)||db.prepare("SELECT 1 FROM agent_jobs WHERE plan_id=? AND (operation IN ('routes','preview-cleanup','project-delete','project-archive','project-unarchive') OR (operation='deploy' AND json_extract(payload,'$.previousPort') IS NOT NULL)) AND status IN ('queued','running')").get(id);
 function validateRoutes(plan,id,workspace){
+  const restoring=db.prepare("SELECT payload FROM agent_jobs WHERE operation='deleted-restore' AND status IN ('queued','running')").all();
+  for(const row of restoring){
+    const {restore}=JSON.parse(row.payload);
+    if(restore.plan.vps===plan.vps||restore.id===id)throw Error('Wait for project recovery to finish.');
+  }
   const others=db.prepare('SELECT config FROM plans WHERE id<>?').all(id).map(row=>JSON.parse(row.config));
-  const pending=db.prepare("SELECT payload FROM agent_jobs WHERE operation='routes' AND status IN ('queued','running') AND plan_id<>?").all(id);
+  const pending=db.prepare("SELECT payload FROM agent_jobs WHERE operation IN ('routes','deleted-restore') AND status IN ('queued','running') AND plan_id<>?").all(id);
   for(const row of pending)others.push({environments:[JSON.parse(row.payload).environment]});
   validateDomains(plan,workspace.platformOwner===true,others);
 }
@@ -318,6 +324,19 @@ const server = createServer(async (req, res) => {
         return json(res,403,{error:'Use the HTTPS dashboard.'});
       try{return json(res,200,await sync.update(wid,sessionId(sessionKey(req)),await readBody(req,24576)));}
       catch(error){return json(res,400,{error:/^(Review the server|Check your SSH|Enter root credentials|Registration mismatch|Update failed|No matching heartbeat|SSH host key changed|SSH login failed|Sync limit reached|Sync interrupted)/.test(error.message)?error.message:'Could not verify the VPS. Check SSH on port 22.'});}
+    }
+    const care=path.match(/^\/api\/agents\/([a-f0-9-]{36})\/care(?:\/([a-f0-9-]{36}))?$/);
+    if(care){
+      if(workspace.role!=='owner'||!origin.startsWith('https://'))return json(res,403,{error:'Use the owner account over HTTPS.'});
+      try{
+        const wid=workspace.workspaceId;
+        if(req.method==='GET'&&care[2])return json(res,200,careResult(db,wid,care[1],care[2]));
+        if(req.method!=='POST'||care[2]||req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))
+          return json(res,403,{error:'Use the dashboard.'});
+        const input=await readBody(req,4096);
+        if(sync.status(wid,care[1]).state!=='current')throw Error('Sync the VPS agent first.');
+        return json(res,202,queueCare(db,workspace,care[1],input,validateRoutes));
+      }catch(error){return json(res,400,{error:error.message});}
     }
     const membershipRole=workspace.role;
     if(workspace.role==='admin'){workspace.role='owner';workspace.platformOwner=false;}

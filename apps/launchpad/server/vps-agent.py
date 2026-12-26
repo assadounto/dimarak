@@ -1892,7 +1892,256 @@ def replica_cpu(project, count):
     return sum(values)/len(values)
 
 
+
+# Owner maintenance uses only signed operations, never caller-supplied paths.
+CARE_BACKUPS = Path("/var/backups/dimarak-projects")
+CARE_APPS = Path("/opt/apps")
+CARE_SETTINGS = ("fs.protected_hardlinks", "fs.protected_symlinks", "kernel.dmesg_restrict")
+CARE_CONF = Path("/etc/sysctl.d/99-dimarak-launchpad.conf")
+
+
+class CareError(Exception):
+    pass
+
+
+def require_care(ok, message="VPS state changed. Run another review."):
+    if not ok:
+        raise CareError(message)
+
+
+def care_run(*args):
+    return subprocess.check_output(args, text=True, timeout=30, stderr=subprocess.DEVNULL).strip()
+
+
+def care_backups():
+    require_care(CARE_BACKUPS.resolve() == CARE_BACKUPS)
+    if not CARE_BACKUPS.exists():
+        return []
+    info = CARE_BACKUPS.stat()
+    require_care(info.st_uid == 0 and not info.st_mode & 0o077, "Check private backup directory permissions.")
+    files = []
+    for path in CARE_BACKUPS.glob("*.tar.gz"):
+        match = re.fullmatch(r"[a-z0-9-]{1,40}-(?:production|development)-([a-f0-9-]{36})\.tar\.gz", path.name)
+        if not match or path.is_symlink() or not path.is_file():
+            continue
+        info = path.stat()
+        if info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
+            continue
+        files.append(dict(name=path.name, id=match[1], size=info.st_size, date=int(info.st_mtime),
+                          stamp=f"{info.st_dev}-{info.st_ino}-{info.st_ctime_ns}"))
+    return sorted(files, key=lambda f: (-f["date"], f["name"]))
+
+
+def care_volume(project, kind, existing, created):
+    name = project + "_" + kind
+    if not existing:
+        nonce = secrets.token_hex(16)
+        care_run("docker", "volume", "create", "--label", "com.docker.compose.project="+project,
+                 "--label", "com.docker.compose.volume="+kind, "--label", "dimarak.restore="+nonce, name)
+    volume = json.loads(care_run("docker", "volume", "inspect", name))[0]
+    labels = volume.get("Labels") or {}
+    if not existing:
+        require_care(labels.get("dimarak.restore") == nonce)
+        created.append(name)
+    mount = Path(volume["Mountpoint"])
+    require_care(volume["Driver"] == "local" and not volume.get("Options") and
+                 labels.get("com.docker.compose.project") == project and labels.get("com.docker.compose.volume") == kind
+                 and mount.is_absolute() and mount.parts[-3:] == ("volumes", name, "_data")
+                 and mount.resolve() == mount and mount.is_dir()
+                 and not care_run("docker", "ps", "-aq", "--filter", "volume="+name),
+                 "A data volume is attached or has unexpected ownership.")
+    if not existing:
+        require_care(not any(mount.iterdir()))
+    return mount
+
+
+def restore_archive(path, payload):
+    import tarfile
+    app, repo, env, _ = checked_payload(payload)
+    project = app + "-" + env["name"]
+    target = CARE_APPS / app / env["name"]
+    base = Path("/usr/local/lib/vps-launchpad")
+    require_care(target.resolve() == target and not os.path.lexists(target) and
+                 not any(os.path.lexists(p) for p in (base/"blocked-targets"/project, base/"team-targets"/project,
+                                                       base/("deploy-"+project))) and
+                 not care_run("docker", "ps", "-aq", "--filter", "label=com.docker.compose.project="+project),
+                 "The target already exists or is managed elsewhere.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    for directory in (CARE_APPS, target.parent):
+        require_care(directory.stat().st_uid == 0 and not directory.stat().st_mode & 0o022)
+    allowed = {".launchpad-owner", "app.env", "build.env", ".app.env.launchpad-values",
+               ".build.env.launchpad-values", "postgres.env", "redis.env"}
+    prefix = f"opt/apps/{app}/{env['name']}/"
+    existing = set(care_run("docker", "volume", "ls", "-q").splitlines())
+    created, volumes = [], {}
+    try:
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp, tarfile.open(path, "r:gz") as archive:
+            stage = Path(temp)/"restore"
+            stage.mkdir(mode=0o700)
+            plan = None
+            for item in archive:
+                name = item.name
+                require_care(not name.startswith("/") and ".." not in name.split("/"))
+                if name == "plan.json":
+                    require_care(plan is None and item.isfile() and item.size <= 131072)
+                    plan = json.load(archive.extractfile(item))
+                    require_care(plan == dict(app=app, repository=repo, appPort=payload["appPort"], environments=[env]))
+                    continue
+                if name.startswith(prefix) and name[len(prefix):] in allowed:
+                    require_care(item.isfile() and item.size <= 16777216)
+                    with (stage/name[len(prefix):]).open("xb") as out:
+                        os.fchmod(out.fileno(), 0o600)
+                        shutil.copyfileobj(archive.extractfile(item), out)
+                    continue
+                match = re.fullmatch(r".+/volumes/"+re.escape(project)+r"_(pgdata|redisdata)/_data(?:/(.*))?", name)
+                if not match:
+                    continue
+                kind, relative = match.groups()
+                present = project+"_"+kind in existing
+                if kind not in volumes:
+                    require_care(not relative and item.isdir() and not (present and payload["removeData"]),
+                                 "A replacement data volume exists. Use the latest matching backup or restore manually.")
+                    volumes[kind] = care_volume(project, kind, present, created)
+                if present:
+                    continue
+                require_care((item.isdir() or item.isfile()) and 0 <= item.uid <= 65535 and 0 <= item.gid <= 65535)
+                dest = volumes[kind]/(relative or "")
+                require_care(not relative or all(part not in ("", ".", "..") for part in relative.split("/")))
+                if item.isdir():
+                    if relative:
+                        dest.mkdir()
+                else:
+                    with dest.open("xb") as out:
+                        shutil.copyfileobj(archive.extractfile(item), out)
+                os.chown(dest, item.uid, item.gid)
+                os.chmod(dest, item.mode & 0o777)
+            require_care(plan and (stage/".launchpad-owner").read_text().splitlines() ==
+                         [repo, env["domain"], str(env["hostPort"])])
+            for kind, credential in (("pgdata","postgres.env"), ("redisdata","redis.env")):
+                require_care((project+"_"+kind not in existing or kind in volumes) and
+                             (kind not in volumes or (stage/credential).is_file()), "Data and credentials do not match.")
+            require_care(not os.path.lexists(target))
+            stage.rename(target)
+    except Exception:
+        for name in created:
+            with contextlib.suppress(Exception):
+                care_run("docker", "volume", "rm", name)
+        raise
+
+
+def care_images(projects):
+    items = []
+    for app, env, repo in projects:
+        require_care(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", app) and env in ("production","development"))
+        project = app+"-"+env
+        directory = CARE_APPS/app/env
+        owner = directory/".launchpad-owner"
+        if owner.resolve() != owner or not owner.is_file() or owner.read_text().splitlines()[:1] != [repo]:
+            continue
+        configs = [p for p in directory.glob("*.y*ml*") if p.is_file() and not p.is_symlink()]
+        if not configs:
+            continue
+        protected = "\n".join(p.read_text() for p in configs)
+        listing = care_run("docker","image","ls","--no-trunc","--format","{{.Repository}}:{{.Tag}} {{.ID}}",project)
+        releases = [line.split() for line in listing.splitlines() if re.fullmatch(
+            re.escape(project)+r":[0-9a-f]{40}-[A-Za-z0-9]+ sha256:[0-9a-f]{64}",line)]
+        for ref, digest in releases[3:]:
+            if ref not in protected and not care_run("docker","ps","-aq","--filter","ancestor="+digest):
+                items.append(dict(ref=ref,digest=digest))
+                if len(items) == 40:
+                    return items
+    return items
+
+
+def care_security():
+    settings = {}
+    for key in CARE_SETTINGS:
+        try:
+            settings[key] = care_run("sysctl","-n",key)
+        except (OSError, subprocess.SubprocessError):
+            settings[key] = "unknown"
+    ssh = {}
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        for line in care_run("sshd","-T").splitlines():
+            key, _, value = line.partition(" ")
+            if key in ("passwordauthentication","permitrootlogin","maxauthtries"):
+                ssh[key] = value
+    return dict(settings=settings, ssh=ssh, changes=[k for k,v in settings.items() if v=="0"])
+
+
+def care_harden(changes):
+    require_care(changes and changes == care_security()["changes"])
+    require_care(CARE_CONF.resolve() == CARE_CONF)
+    old = CARE_CONF.read_text() if CARE_CONF.exists() else ""
+    require_care(all(line in {k+" = 1" for k in CARE_SETTINGS} for line in old.splitlines()),
+                 "Existing system policy is managed separately.")
+    applied = []
+    with tempfile.TemporaryDirectory(dir=CARE_CONF.parent) as temp:
+        conf = Path(temp)/"policy"
+        conf.write_text("".join(k+" = 1\n" for k in CARE_SETTINGS if k in changes or k+" = 1" in old.splitlines()))
+        try:
+            for key in changes:
+                care_run("sysctl","-w",key+"=1")
+                applied.append(key)
+                require_care(care_run("sysctl","-n",key) == "1")
+            conf.replace(CARE_CONF)
+        except Exception:
+            for key in applied:
+                with contextlib.suppress(Exception):
+                    care_run("sysctl","-w",key+"=0")
+            raise CareError("Policy update failed. Review live settings before retrying.")
+
+
+def host_care(operation, payload):
+    try:
+        with open("/run/lock/vps-launchpad.lock","a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            require_care(-30 <= time.time()-payload["approved"] < 300, "Approval expired. Run a fresh review.")
+            if operation == "host-review":
+                if payload["section"] == "backups":
+                    files = care_backups()
+                    offset = payload["page"]*50
+                    report = dict(files=files[offset:offset+50], more=len(files)>offset+50)
+                elif payload["section"] == "cleanup":
+                    usage = shutil.disk_usage("/")
+                    report = dict(images=care_images(payload["projects"]),free=usage.free,total=usage.total)
+                else:
+                    report = care_security()
+                return True, json.dumps(report)
+            if operation == "host-harden":
+                care_harden(payload["changes"])
+                return True, "Kernel protections applied and verified."
+            if operation == "host-cleanup":
+                images = care_images(payload["projects"])
+                require_care(images and images == payload["images"])
+                count = 0
+                for image in images:
+                    ref = image["ref"]
+                    if (care_run("docker","image","inspect","--format","{{.Id}}",ref) == image["digest"]
+                            and not care_run("docker","ps","-aq","--filter","ancestor="+image["digest"])):
+                        care_run("docker","image","rm","--no-prune",ref)
+                        count += 1
+                return True, f"Removed {count} of {len(images)} release tags."
+            file = payload["file"]
+            require_care(file in care_backups())
+            path = CARE_BACKUPS/file["name"]
+            if operation == "deleted-purge":
+                path.unlink()
+                return True, "Recovery archive permanently deleted."
+            require_care(operation == "deleted-restore")
+            restore_archive(path,payload)
+            return True, "Restored offline. Check environment settings and redeploy to enable traffic."
+    except CareError as error:
+        return False, str(error)
+    except BlockingIOError:
+        return False, "VPS busy. Review again after deployment."
+    except Exception:
+        return False, "Operation stopped. Check disk space, ownership and VPS services, then review again."
+
+
 def execute(job, config):
+    if job["operation"] in ("host-review", "host-cleanup", "host-harden", "deleted-purge", "deleted-restore"):
+        return host_care(job["operation"],job["payload"])
     payload, operation = job["payload"], job["operation"]
     if operation == "database-read":
         return database_read(payload)
@@ -2192,7 +2441,7 @@ def privileged_helper():
     if (job.get("version") != 2 or job.get("agentId") != config["id"] or
             type(job.get("expires")) is not int or not now <= job["expires"] <= now + 330 or
             not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", job.get("id", "")) or
-            job.get("operation") not in ("database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "stack-release", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "project-preview", "project-archive", "project-unarchive", "project-delete", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
+            job.get("operation") not in ("host-review", "host-cleanup", "host-harden", "deleted-purge", "deleted-restore", "database-read", "console-run", "autoscale", "access-change", "stack-status", "stack-redeploy", "stack-release", "project-db-start", "project-db-stop", "project-db-restart", "project-db-backup", "project-db-publish", "project-db-unpublish", "database-publish", "database-unpublish", "database-rotate", "service-start", "service-stop", "service-restart", "database-start", "database-stop", "database-restart", "database-backup", "template-install", "discover", "project-stop", "project-start", "project-restart", "project-preview", "project-archive", "project-unarchive", "project-delete", "preview-cleanup", "build-check", "env-copy", "env-restore", "env-replace", "build-env-replace", "env-check", "build-env-bulk", "build-env-set", "env-bulk", "cleanup", "routes", "deploy", "info", "logs", "doctor", "monitor", "scale", "env-set", "backup")):
         raise ValueError("Invalid or expired job.")
     receipts = ROOT / "receipts"
     receipts.mkdir(mode=0o700, exist_ok=True)

@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {queueCare,careResult,finishRestore} from '../web/host-care.mjs';
+
+test('owner recovery requires a recent scoped review, exact confirmation and an unused target',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE agents(id,workspace_id,address,last_seen,auth_hash);
+ CREATE TABLE agent_jobs(id,workspace_id,agent_id,plan_id,operation,payload,status,created_at,result,finished_at);
+ CREATE TABLE plans(id,workspace_id,config,version DEFAULT 1,created_at,updated_at);
+ CREATE TABLE restricted_projects(plan);`);
+ const now=new Date().toISOString(),ws={role:'owner',workspaceId:'w'};
+ db.prepare("INSERT INTO agents VALUES('a','w','203.0.113.1',?,'token')").run(now);
+ const file={id:"deadbeef",name:"demo-production-deadbeef.tar.gz"};
+ const p={app:'demo',repository:'owner/demo',appPort:3000,environment:{name:'production',branch:'main',domain:'demo.example.org',hostPort:13000,archived:true}};
+ db.prepare("INSERT INTO agent_jobs VALUES('deadbeef','w','a','old','project-delete',?,'succeeded',?,'',?)").run(JSON.stringify(p),now,now);
+ const review={operation:'host-review',section:'backups'};
+ const queue=input=>queueCare(db,ws,'a',input,()=>{});
+ assert.throws(()=>queueCare(db,{...ws,role:'admin'},'a',review),/Owner/);
+ const scan=()=>{const {id}=queue(review);
+ db.prepare("UPDATE agent_jobs SET result=?,status='succeeded',finished_at=? WHERE id=?").run(JSON.stringify({files:[file,{id:'other'}]}),now,id);return id};
+ const id=scan();
+ assert.equal(careResult(db,'w','a',id).report.files.length,1);
+ assert.throws(()=>careResult(db,'w','b',id));
+ const input={operation:'deleted-restore',backup:file.id,review:id};
+ assert.throws(()=>queue(input),/confirmation/);
+ input.confirm='RESTORE demo/production deadbeef';
+ db.prepare("INSERT INTO agent_jobs VALUES('newer','w','a','old','project-delete',?,'succeeded',?,'',?)").run(JSON.stringify(p),now,now);
+ const job=queue(input);
+ assert.throws(()=>queue(input),/current/);
+ assert.equal(db.prepare('SELECT count(*) n FROM plans').get().n,0);
+ const data=JSON.parse(db.prepare('SELECT payload FROM agent_jobs WHERE id=?').get(job.id).payload);
+ assert.equal(data.removeData,true); // Never attach a newer retained volume to this older backup.
+ finishRestore(db,'w',data);
+ assert.ok(db.prepare('SELECT * FROM restricted_projects').get());
+ assert.equal(data.restore.plan.environments[0].archived,undefined);
+ db.prepare("UPDATE agent_jobs SET status='succeeded' WHERE id=?").run(job.id);
+ assert.throws(()=>queue(input),/fresh/);
+ input.review=scan();
+ assert.throws(()=>queue(input),/conflicts/);
+ assert.throws(()=>queue({...input,operation:'deleted-purge'}),/confirmation/);
+ db.prepare("UPDATE agent_jobs SET finished_at='2000' WHERE operation='host-review'").run();
+ assert.throws(()=>queue(input),/fresh/);
+ db.close();
+});

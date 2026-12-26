@@ -16,8 +16,8 @@ const agent={id:"local",address:"187.7.23.201",pending:false,lastSeen:now,checke
 const project={id:"local",version:1,updatedAt:now,dns:[],plan:{app:"xonbay-web",repository:"Dimarak-Limited-HQ/xonbay-web",
   vps:agent.address,appPort:3000,sshPort:22,environments:[{name:"production" as const,domain:"xonbay-web.deploy.dimarak.com",
   aliases:["shop.example.org"],hostPort:13000,branch:"vps-preview",postgres:false,redis:false,actions:false,prisma:false}]}};
-const options={owner:true,agents:[agent],refresh:async()=>{},plans:[project]};
-for(const tab of ["overview","services","monitoring","infrastructure","terminal","files","projects","databases","storage","backups","logs","security","settings"]){
+const options={canSync:true,owner:true,agents:[agent],refresh:async()=>{},plans:[project]};
+for(const tab of ["overview","services","monitoring","infrastructure","terminal","files","projects","databases","storage","backups","cleanup","logs","security","settings"]){
  const view=render(<Servers {...options} id="local" tab={tab}/>);
  assert.ok(view.includes('aria-current="page"'));
  assert.ok(view.includes(agent.address));
@@ -31,7 +31,7 @@ for(const tab of ["overview","deployments","domains","logs","settings"]){
 }
 assert.ok(render(<Marketplace {...options}/>).includes("PostgreSQL"));
 assert.ok(!render(<Marketplace {...options} owner={false}/>).includes("Configure"));
-console.log("13 server sections, 5 project tabs and owner/member marketplace views rendered.");
+console.log("14 server sections, 5 project tabs and owner/member marketplace views rendered.");
 
 import {ImportEnv,parseEnv,compareKeys} from "../src/components/ImportEnv";
 assert.deepEqual(parseEnv("export A='a # b'\r\nB= # literal\nC=\nD=x=y # comment"),[["A","a # b"],["B","# literal"],["C",""],["D","x=y"]]);
