@@ -4,7 +4,7 @@ import {request} from "../../../../packages/ui/Dashboard";
 import {type Project,type Plan} from "./PlanForm";
 
 type Env=Plan["environments"][number];
-type Result={addresses?:string[];checkedAt?:string;provider?:boolean;domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
+export type Result={addresses?:string[];checkedAt?:string;provider?:boolean;domain:string;mode:string;pointsHere:boolean;verified:boolean;ready:boolean;expires:string|null;
   records:{type:string;name:string;value:string}[]};
 const suffix=".deploy.dimarak.com";
 
@@ -54,7 +54,7 @@ export function useHostname(project:Project,target:Env,enabled:boolean,release?:
   return {data:enabled&&entry?.identity===identity?entry.data:undefined,error:current?.error,checking:enabled&&!current,recheck:()=>bump(n=>n+1)};
 }
 
-function Records({data}:{data?:Result}){
+export function Records({data}:{data?:Result}){
   if(!data?.records.length)return null;
   return <div className="dns-records">
     <p>Use the records below at your DNS provider. Keep the TXT record after verification.</p>

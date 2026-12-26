@@ -32,7 +32,11 @@ if [[ -e $directory || -L $directory ]]; then
   if [[ -L $directory || ! -f $owner || -L $owner || $(head -n 1 "$owner") != "$repository" ]] ||
      { [[ $operation != port-check && $operation != info && $operation != deploy-log && $operation != doctor ]] &&
        [[ $(head -n 2 "$owner") != "$expected" ]]; }; then
-    echo "VPS deployment settings do not match this saved plan." >&2
+    if [[ $operation == doctor ]]; then
+      echo 'FAIL Project ownership mismatch. Verify the saved repository and environment against the existing VPS deployment before retrying.'
+    else
+      echo "VPS deployment settings do not match this saved plan." >&2
+    fi
     exit 1
   fi
 fi
@@ -86,7 +90,7 @@ if [[ $operation == doctor ]]; then
   if ! command -v docker >/dev/null; then
     echo 'WARN Docker is not installed. Deploy can install it on a supported, fresh VPS.'
   elif ! docker info >/dev/null 2>&1; then
-    echo 'WARN Docker is installed but unavailable. Check its system service before deploying.'
+    echo 'WARN Docker is installed but unavailable. Check the Docker service on this VPS, then run checks again.'
   elif ! docker compose version >/dev/null 2>&1; then
     echo 'WARN Docker Compose is not available. Deploy may install it from configured repositories.'
   else

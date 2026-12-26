@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { routeChange, validateDomains, domainInfo, checkDomain, sharedAddress } from '../web/domains.mjs';
+import { deploymentDns, routeChange, validateDomains, domainInfo, checkDomain, sharedAddress } from '../web/domains.mjs';
 
 const plan = (domain, vps=sharedAddress)=>({vps,environments:[{name:'production',domain}]});
 const host='store.deploy.dimarak.com';
@@ -29,6 +29,24 @@ test('custom hostname proof is scoped to the project and all destination records
   assert.equal(await check(managed),true);
   resolver.resolve4=async()=>[];
   assert.equal(await check(managed),false);
+});
+
+test('preflight isolates missing ownership, conflicting addresses and transient failures on aliases',async()=>{
+  const target={name:'production',domain:'store.example.com',aliases:['www.example.com']};
+  const proof=name=>domainInfo('secret','p',{...target,domain:name},sharedAddress).records[1].value;
+  const resolver={resolve4:async()=>[sharedAddress],resolve6:async()=>[],resolveTxt:async name=>
+    name.includes('www')?[]:[[proof(target.domain)]]};
+  const check=()=>deploymentDns('secret','p',target,sharedAddress,resolver);
+  const [main,alias]=await check();
+  assert.equal(main.ready,true);
+  assert.deepEqual(alias.issues,['Verify ownership of www.example.com with the TXT record at _dimarak.www.example.com.']);
+  resolver.resolveTxt=async name=>[[proof(name.slice(9))]];
+  assert.ok((await check()).every(s=>s.ready));
+  resolver.resolve6=async()=>['2001:db8::1'];
+  assert.match((await check())[0].issues[0],/2001:db8/);
+  resolver.resolve6=async()=>{throw Error('timeout')};
+  assert.equal((await check())[0].unavailable,true);
+  assert.ok((await deploymentDns('secret','p',{domain:'demo-production.internal.invalid'},sharedAddress,resolver))[0].ready);
 });
 
 test('add, promote and remove hostnames without altering the original plan',()=>{

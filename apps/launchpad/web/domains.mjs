@@ -112,6 +112,25 @@ export async function checkDomain(info,vps,checkTLS=false,resolver=new Resolver(
   return {...info,pointsHere,verified,ready,expires,addresses:actual.slice(0,8),checkedAt:new Date().toISOString()};
 }
 
+// Preview and final deployment use the same saved hostnames and ownership rules.
+export async function deploymentDns(secret,id,target,vps,resolver){
+  return Promise.all([target.domain,...(target.aliases||[])].map(async domain=>{
+    const info=domainInfo(secret,id,{...target,domain},vps);
+    try{
+      const status=await checkDomain(info,vps,false,resolver);
+      const issues=[];
+      if(!status.ready){
+        if(!status.pointsHere)issues.push('Point '+domain+' to '+vps+
+          (status.addresses.length?' (currently '+status.addresses.join(', ')+').':' (no address found).'));
+        if(!status.verified)issues.push('Verify ownership of '+domain+' with the TXT record at '+info.records[1].name+'.');
+      }
+      return {...status,issues};
+    }catch{
+      return {...info,ready:false,unavailable:true,issues:['DNS lookup failed for '+domain+'. Retry before editing records.']};
+    }
+  }));
+}
+
 export function providerFor(workspace,info,config=process.env){
   const zone=config.VPS_DNS_ZONE;
   return info.mode==='custom'&&config.VPS_DNS_WORKSPACE===workspace&&zone&&isHostname(zone)&&

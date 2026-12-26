@@ -316,8 +316,8 @@ export function ProjectPage({
     <nav className="px-nav" aria-label="Project sections">{tabs.map(([key,label,Icon])=>
       <a key={key} href={path(key)} aria-current={section===key?"page":undefined}><Icon size={16}/>{label}</a>)}</nav>
     {review&&owner&&<Preflight key={target.name+project.version} project={project} target={target} jobs={current||[]}
-      ready={internal||!!host.data?.ready&&!host.error&&!host.checking} eligible={active&&!internal&&!target.prisma&&paused!=="project-stop"}
-      disabled={!!syncError||busy||server!=="Online"||!!deploying} close={()=>inspect(false)} deploy={(handoff,change)=>queue("deploy",undefined,undefined,handoff,change)}/>}
+      domainsHref={path("domains")} eligible={active&&!internal&&!target.prisma&&paused!=="project-stop"}
+      hold={syncError?"Lost contact with Launchpad. Retrying…":server!=="Online"?"VPS agent "+server+". Reconnect it to continue.":deploying?"Wait for the current deployment to finish.":busy?"Submitting…":""} close={()=>inspect(false)} deploy={(handoff,change)=>queue("deploy",undefined,undefined,handoff,change)}/>}
     {syncError&&<div className="notice" role="alert">Refresh failed · {syncError}. Retrying automatically. <button className="px-link" onClick={()=>refresh(n=>n+1)}>Refresh now</button></div>}
     {pending&&(section!=="deployments"||pending.environment!==target.name||deployment&&pending.id!==deployment)&&<a className="run-banner" href={path("deployments")+"/"+pending.id} onClick={()=>{
       const env=plan.environments.find(e=>e.name===pending.environment);

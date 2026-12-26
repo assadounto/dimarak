@@ -326,7 +326,12 @@
 .project-page .run-check svg{color:#b77921}
 .project-page .run-check[data-ok=true] svg{color:var(--good)}
 .project-page .run-check span{color:var(--muted)}
-.project-page .run-preflight{gap:10px}
+.project-page .run-preflight{gap:10px;overflow-wrap:anywhere}
+.run-preflight .dns-fix{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;border:var(--px-line);border-left:3px solid #d99124;padding:16px;border-radius:12px;background:var(--soft)}
+.run-preflight .dns-fix p,.run-preflight [role=alert] p{margin:0;font-size:14px;line-height:1.55}
+.run-preflight .dns-fix small{display:block;margin-top:6px}
+.run-preflight .dns-fix .dns-records{margin:10px 0}
+.run-preflight .dns-fix .px-bar{flex-wrap:wrap;gap:10px}
 .project-page .run-preflight pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .project-page .run-preflight .handoff-option{display:flex;flex-direction:row;align-items:center;gap:10px}
 .project-page .handoff-option input{width:18px;height:18px;flex:none}

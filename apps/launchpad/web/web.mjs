@@ -5,7 +5,7 @@ import {sshSetup} from './ssh-setup.mjs';
 import {monitor} from './monitor.mjs';
 import {policies} from './policy.mjs';
 import { automation,buildProfile,rollbackCommit,promotionCandidates } from './releases.mjs';
-import { providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
+import { deploymentDns, providerFor, createRecords, routeChange, validateDomains, domainInfo, checkDomain } from './domains.mjs';
 import { serveProduct } from '../web-dist/static.mjs';
 import { createServer } from 'node:http';
 import { randomBytes, randomUUID, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -157,10 +157,8 @@ function validateRoutes(plan,id,workspace){
   validateDomains(plan,workspace.platformOwner===true,others);
 }
 async function verifyTarget(row,plan,target) {
-  for(const domain of [target.domain,...(target.aliases||[])]){
-    const status=await checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps);
-    if(!status.ready)throw new Error('Verify DNS for '+domain+' first.');
-  }
+  const failed=(await deploymentDns(secret,row.id,target,plan.vps)).find(s=>!s.ready);
+  if(failed)throw new Error(failed.issues.join(' '));
 }
 const capacityTimer=setInterval(()=>policy.autoscale(verifyTarget).catch(()=>console.error('Capacity check failed')),300000);
 capacityTimer.unref();
@@ -703,6 +701,10 @@ const server = createServer(async (req, res) => {
         if(limited&&action==='dns')throw Error('Only a workspace administrator may create DNS records.');
         const plan=JSON.parse(row.config), env=plan.environments.find(e=>e.name===environment);
         if(!env) return json(res,400,{error:'Environment not found.'});
+        if(action==='preflight'){
+          if(version!==row.version)throw Error('Project settings changed. Refresh the project.');
+          return json(res,200,{checks:await deploymentDns(secret,row.id,env,plan.vps)});
+        }
         if(!action) {
           const name=domain??env.domain;
           if(![env.domain,...(env.aliases||[])].includes(name)) throw new Error('Unknown hostname.');
@@ -773,9 +775,7 @@ const server = createServer(async (req, res) => {
           const target=plan.environments.find(e=>e.name===input.environment);
           if (!target) throw new Error('Environment not found.');
           validateDomains(plan,workspace.platformOwner===true,[]);
-          const status={ready:(await Promise.all([target.domain,...(target.aliases||[])].map(domain=>
-            checkDomain(domainInfo(secret,row.id,{...target,domain},plan.vps),plan.vps)))).every(s=>s.ready)};
-          if (!status.ready) throw new Error('Verify ownership and routing in Domains before deploying.');
+          await verifyTarget(row,plan,target);
         }
         if(input.operation==='build-check'&&!input.selectedCommit)throw Error('Choose a commit first.');
         const linked=projectGit.get(row);
